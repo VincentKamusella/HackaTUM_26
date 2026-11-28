@@ -138,7 +138,8 @@ def digest_html(d: dict) -> str:
 {
         items(
             [
-                f"{e(p['title'])} ({p['size']} Einträge, Klausurrelevanz {round(p['exam_relevance'] * 100)} %)"
+                f"{e(p['title'])} ({p['size']} {'Eintrag' if p['size'] == 1 else 'Einträge'}, "
+                f"Klausurrelevanz {round(p['exam_relevance'] * 100)} %)"
                 for p in d["top_problems"]
             ]
         )
