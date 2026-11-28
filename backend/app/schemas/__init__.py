@@ -225,3 +225,33 @@ class NotificationOut(ORM):
     material_id: int | None
     read: bool
     created_at: datetime
+
+
+# --- exercises ----------------------------------------------------------------
+class ExerciseIn(BaseModel):
+    topic: str = Field(min_length=2, max_length=256)
+    document_id: int | None = None
+    page: int | None = None
+
+
+class AnswerIn(BaseModel):
+    answer: str = Field(min_length=1, max_length=8000)
+
+
+class ExerciseState(BaseModel):
+    """Hints and solution are only included once revealed (no peeking via the API)."""
+
+    id: int
+    topic: str
+    difficulty: int
+    bloom_level: str
+    statement: str
+    sources: list
+    hints_total: int
+    hints: list[str]
+    solution: str | None
+    answer: str
+    correct: bool | None
+    feedback: str
+    level: float
+    created_at: datetime

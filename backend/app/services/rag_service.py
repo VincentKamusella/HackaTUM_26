@@ -52,7 +52,7 @@ class Hit:
 
     @property
     def is_overview(self) -> bool:
-        return _is_overview(self.kind, self.page, self.heading)
+        return is_overview(self.kind, self.page, self.heading)
 
     def source(self, ref: str) -> dict:
         return {
@@ -76,7 +76,7 @@ _OVERVIEW_HEADINGS = re.compile(
 )
 
 
-def _is_overview(kind: str, page: int, heading: str) -> bool:
+def is_overview(kind: str, page: int, heading: str) -> bool:
     return kind == "slides" and (page == 1 or bool(_OVERVIEW_HEADINGS.match(heading.strip())))
 
 
@@ -182,8 +182,7 @@ async def retrieve(
             page=chunk.page,
             heading=chunk.heading,
             text=chunk.text,
-            score=(1.0 - float(dist))
-            * (OVERVIEW_PENALTY if _is_overview(doc.kind, chunk.page, chunk.heading) else 1.0),
+            score=(1.0 - float(dist)) * (OVERVIEW_PENALTY if is_overview(doc.kind, chunk.page, chunk.heading) else 1.0),
             is_homework=doc.is_homework,
         )
         for chunk, doc, dist in rows.all()

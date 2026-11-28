@@ -15,6 +15,7 @@
       <button class="tab active" data-panel="panel-slides">Folien</button>
       <button class="tab" data-panel="panel-tutor">KI-Tutor</button>
       <button class="tab" data-panel="panel-questions">Fragen</button>
+      <button class="tab" data-panel="panel-exercises">Üben</button>
       <button class="tab" data-panel="panel-materials">Neues Material</button>
     </nav>
 
@@ -109,6 +110,20 @@
         </div>
       </div>
     </section>
+    <!-- Exercise mode -->
+    <section class="tab-panel" id="panel-exercises" data-group="student">
+      <div class="exercise-layout">
+        <aside class="card">
+          <h3>Thema wählen</h3>
+          <p class="small muted">K = Klausurrelevanz aus Altklausuren · Punkte = dein Niveau, die Schwierigkeit passt sich an.</p>
+          <div id="topic-list"></div>
+        </aside>
+        <section class="card" id="exercise-card">
+          <p class="empty">Wähle links ein Thema. Du bekommst eine klausurnahe Aufgabe mit gestuften Tipps statt fertiger Lösung.</p>
+        </section>
+      </div>
+    </section>
+
     <!-- Published material -->
     <section class="tab-panel" id="panel-materials" data-group="student">
       <p class="muted">Von den Lehrenden geprüft und freigegeben, entstanden aus euren Fragen.</p>
@@ -121,6 +136,7 @@
   <script src="/js/tutor.js"></script>
   <script src="/js/questions.js"></script>
   <script src="/js/materials.js"></script>
+  <script src="/js/exercises.js"></script>
   <script src="/js/notifications.js"></script>
   <script src="/js/student.js"></script>
 </body>

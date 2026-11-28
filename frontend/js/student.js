@@ -107,6 +107,7 @@ async function search(q) {
   loadMaterials();
   Tutor.init(course.id, { onSourceClick: window.openSource });
   Questions.init(course.id);
+  Exercises.init(course.id);
 
   connectSocket(course.id, (msg) => {
     if (msg.event.startsWith("question.") && document.getElementById("panel-questions").classList.contains("active")) {
