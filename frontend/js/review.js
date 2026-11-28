@@ -13,6 +13,13 @@ const Review = {
       document.querySelectorAll("#material-filter .btn").forEach((x) => x.classList.toggle("active", x === b));
       this.loadList();
     });
+    const generate = (path, label) => (ev) => withBusy(ev.currentTarget, async () => {
+      const m = await api(`/courses/${this.course.id}/materials/${path}`, { method: "POST", body: path === "exam" ? {} : undefined });
+      toast(`${label} erzeugt – bitte prüfen`);
+      this.open(m.id);
+    });
+    document.getElementById("gen-exam").onclick = generate("exam", "Probeklausur");
+    document.getElementById("gen-tutorial").onclick = generate("tutorial", "Tutoriumsblatt");
     document.getElementById("material-list").addEventListener("click", (ev) => {
       const li = ev.target.closest("[data-material]");
       if (li) this.open(Number(li.dataset.material));
@@ -94,7 +101,7 @@ const Review = {
       </div>
       <p class="small muted">${KIND_NAMES[m.kind]} · ${m.content.engine === "claude" ? "von Claude im Stil der Vorlesung erzeugt" : "Offline-Entwurf aus den Folien"}
         · spart ca. ${m.minutes_saved} Min.</p>
-      <div class="grid grid-2" style="align-items:start">
+      <div class="${["exam", "tutorial"].includes(m.kind) ? "" : "grid grid-2"}" style="align-items:start">
         <div class="material-card">${renderMaterialBody(m, this.accent())}
           <p class="small muted" style="margin-top:8px">Quellen: ${sourceChips(m.sources)}</p>
           ${(m.content.questions || []).length ? `<details class="small"><summary>Zugrunde liegende Fragen (${m.content.questions.length})</summary>
@@ -108,7 +115,7 @@ const Review = {
           <button class="btn ghost" data-act="reject">Verwerfen</button>` : ""}
         ${m.status === "published" ? `<button class="btn secondary" data-act="unpublish">Freigabe zurückziehen</button>` : ""}
         ${m.status === "rejected" ? `<button class="btn secondary" data-act="publish">Doch freigeben</button>` : ""}
-        ${m.kind === "slide" || m.kind === "exercise" || m.kind === "faq" || m.kind === "exam"
+        ${["slide", "exercise", "faq", "exam", "tutorial"].includes(m.kind)
           ? `<a class="btn secondary" href="/api/materials/${m.id}/export.pptx?token=${getToken()}">Als PPTX exportieren</a>` : ""}
         <button class="btn ghost" data-act="delete">Löschen</button>
       </div>`;

@@ -76,3 +76,5 @@ table.data th, table.data td { text-align: left; padding: 4px 6px; border-bottom
 .gauge.warn .gauge-bar > span { background: var(--warn); }
 .gauge.danger .gauge-bar > span { background: var(--danger); }
 .gauge.danger .gauge-value { color: var(--danger); }
+table.coverage td.cell { text-align: center; min-width: 70px; }
+table.coverage tr.gap td:first-child { color: var(--warn); }

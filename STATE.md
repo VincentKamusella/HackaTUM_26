@@ -38,6 +38,7 @@ Tests: `docker compose exec backend pytest -q`
 |---|---------|--------|
 | 10 | Voice mode (Sprechstunde, dictation, read-aloud) | done |
 | 11 | Live confusion signal ("Ich bin raus") | done |
+| 12 | Mock exam with coverage matrix, tutorial generator | done |
 
 ## Current state
 
@@ -73,6 +74,8 @@ Tests: `docker compose exec backend pytest -q`
 - Exercise mode (`services/exercise_service.py`, tab "Üben"): practice topics = content slides with per-topic Klausurrelevanz (similarity to old-exam chunks) and the student's level. Difficulty follows an adaptive level (1–5): solved without hints → harder, solution needed → easier (applied once per exercise). Claude writes new exam-style tasks; offline: cloze on the slide's key terms (levels ≤2) or old-exam tasks (≥3). Graded homework is never a source. Hints 1–3 (Richtung, Methode, erster Schritt) are revealed one by one by the server; the solution is gated until all hints were used or an answer was checked. Grading by Claude (no solution leak) or term coverage offline.
 - Voice mode (`frontend/js/voice.js`, Web Speech API, no backend): mic dictation in tutor and exercises, 🔊 read-aloud per answer/exercise, hands-free "Sprechstunde" loop (listen → ask → speak → listen) that is interruptible (speech start or mic press cancels TTS). Needs Chrome/Edge for recognition.
 - Live signal (`services/live_service.py`, `/api/courses/{id}/live`, WS message `{"type":"confusion"}`): students press "😵 Ich bin raus" in the slide viewer (anonymous, 30 s cooldown, tied to the current slide). Lecturer "Live" tab: share of connected students confused in the last 2 min, per-minute chart, hottest slides of the last 10 min; signals also feed the heatmap.
+- Mock exam (`services/exam_service.py`, "📝 Probeklausur erzeugen"): tasks in the old exam's style and point scheme (Claude: new tasks weighted towards open problem clusters; offline: old-exam + non-graded exercise tasks). Each task is mapped to its lecture via retrieval, then to that lecture's best learning goal; Bloom level via operator verbs. Coverage matrix (learning goals × Bloom levels) flags uncovered goals.
+- Tutorial generator ("👥 Tutoriumsblatt der Woche"): one task per top open cluster (with misconception and tutor hints) plus a timed 90-minute run sheet.
 - Tests: separate `lernloop_test` DB, recreated per run (`backend/tests/conftest.py`).
 
 ## Known limitations

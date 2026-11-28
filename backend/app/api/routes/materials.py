@@ -3,6 +3,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import Response
+from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 
 from app.api.deps import DB, CurrentUser, course_access, get_course_role, is_staff_role
@@ -22,6 +23,7 @@ from app.models import (
 )
 from app.schemas import GenerateIn, MaterialOut, MaterialUpdate, NotificationOut
 from app.services.agent_service import generate_material
+from app.services.exam_service import generate_exam, generate_tutorial
 from app.services.export_service import material_to_pptx
 
 router = APIRouter(tags=["materials"])
@@ -46,6 +48,28 @@ async def generate_for_cluster(cluster_id: int, body: GenerateIn, user: CurrentU
     course = await course_access(db, user, cluster.course_id, staff=True)
     material = await generate_material(db, course, body.kind, cluster=cluster, created_by=user.id)
     await hub.broadcast(course.id, "material.updated", {"id": material.id}, staff_only=True)
+    return material
+
+
+class ExamIn(BaseModel):
+    duration_minutes: int = Field(default=90, ge=30, le=240)
+
+
+@router.post("/courses/{course_id}/materials/exam", response_model=MaterialOut, status_code=201)
+async def generate_mock_exam(course_id: int, user: CurrentUser, db: DB, body: ExamIn | None = None):
+    """Probeklausur with coverage matrix (learning objectives × Bloom levels)."""
+    course = await course_access(db, user, course_id, staff=True)
+    material = await generate_exam(db, course, duration=(body or ExamIn()).duration_minutes, created_by=user.id)
+    await hub.broadcast(course_id, "material.updated", {"id": material.id}, staff_only=True)
+    return material
+
+
+@router.post("/courses/{course_id}/materials/tutorial", response_model=MaterialOut, status_code=201)
+async def generate_tutorial_sheet(course_id: int, user: CurrentUser, db: DB):
+    """Tutoriumsblatt + run sheet from this week's top problem clusters."""
+    course = await course_access(db, user, course_id, staff=True)
+    material = await generate_tutorial(db, course, created_by=user.id)
+    await hub.broadcast(course_id, "material.updated", {"id": material.id}, staff_only=True)
     return material
 
 
