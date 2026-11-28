@@ -11,9 +11,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents import assistant
 from app.core.config import get_settings
 from app.models import Chunk, Cluster, ClusterComment, Course, Document, Question
-from app.services import llm
 from app.services.embedding_service import embed, keywords, tokenize
 from app.services.rag_service import best_topic_hit, course_idf, relevant_hits, retrieve, source_label
 
@@ -121,30 +121,40 @@ async def _label(db: AsyncSession, course: Course, cluster: Cluster, members: li
             or ""
         )
     goals = await _learning_goals(db, cluster.document_id)
-    result = await llm.structured(
-        "You analyse anonymous student questions and comments for the teaching team. Summarise the shared "
-        "comprehension problem precisely. Answer in English.",
-        f"Course: {course.title}\nMapped slide: {heading}\n"
+
+    async def offline(_) -> ClusterLabel:
+        terms = keywords(texts, top=3)
+        n = len(members)
+        topic = {t for t in tokenize(" ".join(texts) + " " + heading) if len(t) >= 5}
+        scored = sorted(goals, key=lambda g: -len(topic & set(tokenize(g))))
+        return ClusterLabel(
+            title=(heading or " · ".join(terms) or texts[0][:60])[:250],
+            summary=f'{n} {"student question" if n == 1 else "student questions"}, e.g. "{texts[0][:140]}"',
+            learning_objective=scored[0] if scored and topic & set(tokenize(scored[0])) else heading,
+            misconception="",
+        )
+
+    result = await assistant.run_task(
+        db,
+        course,
+        task="label_cluster",
+        system="Summarise the shared comprehension problem behind anonymous student questions and comments "
+        "precisely, for the teaching team. Answer in English.",
+        prompt=f"Course: {course.title}\nMapped slide: {heading}\n"
         "Learning goals of the lecture:\n"
         + "\n".join(f"- {g}" for g in goals)
         + "\n\nQuestions and comments:\n"
         + "\n".join(f"- {t}" for t in texts[:25]),
-        ClusterLabel,
+        output=ClusterLabel,
+        offline=offline,
         effort="low",
+        summary=heading or texts[0][:80],
     )
-    if result is not None:
-        cluster.title = result.title[:250]
-        cluster.summary = result.summary
-        cluster.learning_objective = result.learning_objective
-        cluster.misconception = result.misconception
-    else:
-        terms = keywords(texts, top=3)
-        cluster.title = (heading or " · ".join(terms) or texts[0][:60])[:250]
-        n = len(members)
-        cluster.summary = f'{n} {"student question" if n == 1 else "student questions"}, e.g. "{texts[0][:140]}"'
-        topic = {t for t in tokenize(" ".join(texts) + " " + heading) if len(t) >= 5}
-        scored = sorted(goals, key=lambda g: -len(topic & set(tokenize(g))))
-        cluster.learning_objective = scored[0] if scored and topic & set(tokenize(scored[0])) else heading
+    label = result.output
+    cluster.title = label.title[:250]
+    cluster.summary = label.summary
+    cluster.learning_objective = label.learning_objective
+    cluster.misconception = label.misconception
     cluster.labeled_size = len(members)
 
 

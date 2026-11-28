@@ -1,6 +1,5 @@
 import numpy as np
 
-from app.services import clustering_service, llm
 from app.services.clustering_service import ClusterLabel, agglomerate
 
 MEMO = [
@@ -102,19 +101,16 @@ async def test_addressed_cluster_and_recluster_keeps_comments(client, student, p
     assert sum(c["comment_count"] for c in after if c["status"] == "open") >= commented["comment_count"]
 
 
-async def test_llm_labels_cluster(client, student, prof, course_id, monkeypatch):
-    async def fake_structured(system, prompt, schema, **kwargs):
-        assert schema is ClusterLabel and "Questions and comments:" in prompt
-        return ClusterLabel(
-            title="Dijkstra & negative edges",
-            summary="s",
-            learning_objective="lo",
-            misconception="Dijkstra always works",
-        )
-
-    monkeypatch.setattr(llm, "enabled", lambda: True)
-    monkeypatch.setattr(clustering_service.llm, "structured", fake_structured)
+async def test_assistant_labels_cluster(client, student, prof, course_id, fake_claude):
+    label = ClusterLabel(
+        title="Dijkstra & negative edges according to Anna",
+        summary="s",
+        learning_objective="lo",
+        misconception="Dijkstra always works",
+    )
+    calls = fake_claude(lambda spec, prompt, output: label if output is ClusterLabel else None)
     q = await ask(client, student, course_id, "Why does Dijkstra fail with negative edges?")
+    assert any(c["agent"] == "assistant" and "Questions and comments:" in c["prompt"] for c in calls)
     cluster = (await client.get(f"/api/clusters/{q['cluster_id']}", headers=prof)).json()
-    assert cluster["title"] == "Dijkstra & negative edges"
+    assert cluster["title"] == "Dijkstra & negative edges according to a student"  # anonymity guardrail
     assert cluster["misconception"] == "Dijkstra always works"

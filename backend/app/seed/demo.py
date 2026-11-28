@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents import analyst, tutor
 from app.core.security import hash_password
 from app.models import (
     Chunk,
@@ -19,14 +20,12 @@ from app.models import (
     Enrollment,
     Question,
     Role,
-    StudentProblem,
     User,
 )
 from app.seed import content, generate
 from app.services import llm
 from app.services.clustering_service import assign_question, question_embedding, refresh_cluster
 from app.services.document_processor import store_and_ingest
-from app.services.rag_service import answer_question
 
 log = logging.getLogger(__name__)
 
@@ -113,8 +112,8 @@ async def seed_questions(db: AsyncSession, course: Course, users: dict[str, User
             embedding=await question_embedding(db, course.id, text),
             created_at=now - timedelta(days=days_ago),
         )
-        if not llm.enabled():
-            result = await answer_question(db, course, text)
+        if not llm.enabled():  # offline answers cost nothing; the analysing agent observes them as well
+            result = await tutor.answer(db, course, text, user_id=users[author].id)
             question.tutor_answer = {k: result[k] for k in ("answer", "sources", "covered", "homework_mode", "engine")}
         db.add(question)
         await db.commit()
@@ -149,19 +148,17 @@ async def seed_questions(db: AsyncSession, course: Course, users: dict[str, User
                 .limit(1)
             )
         ).first()
-        seen = now - timedelta(days=days_ago)
-        db.add(
-            StudentProblem(
-                user_id=users[author].id,
-                course_id=course.id,
-                topic=topic,
-                kind=kind,
-                description=description,
-                evidence=[{"source": "tutor chat", "text": description, "at": seen.isoformat()}],
-                severity=0.6 if kind == "misconception" else 0.5,
-                refs=[{"document_id": ref.document_id, "page": ref.page}] if ref else [],
-                first_seen=seen,
-                last_seen=seen,
-            )
+        problem = await analyst.record(
+            db,
+            user_id=users[author].id,
+            course_id=course.id,
+            topic=topic,
+            kind=kind,
+            description=description,
+            source="tutor chat",
+            evidence=description,
+            refs=[{"document_id": ref.document_id, "page": ref.page}] if ref else [],
+            weight=0.2 if kind == "misconception" else 0.1,
         )
+        problem.last_seen = now - timedelta(days=days_ago)
     await db.commit()

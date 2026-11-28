@@ -6,10 +6,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents import assistant
 from app.models import Chunk, Cluster, Course, Document, Material
-from app.services import llm
 from app.services.agent_service import (
-    GENERAL_RULES,
     MINUTES_SAVED,
     build_context,
     generate_exercise,
@@ -200,9 +199,16 @@ async def generate_exam(
             .limit(5)
         )
     ).all()
-    result = await llm.structured(
-        f"{GENERAL_RULES}\n\nLECTURER STYLE:\n{style_brief(course)}",
-        f"Create a mock exam ({duration} minutes) in the style, structure and point scheme of the old exam. "
+
+    async def offline(_):
+        return offline_exam(sources, objectives, duration)
+
+    result = await assistant.run_task(
+        db,
+        course,
+        task="mock_exam",
+        system=f"LECTURER STYLE:\n{style_brief(course)}",
+        prompt=f"Create a mock exam ({duration} minutes) in the style, structure and point scheme of the old exam. "
         "New tasks, no copies. Cover as many learning objectives and different Bloom levels as possible. "
         "Weight the students' current problem topics more strongly.\n"
         "LEARNING OBJECTIVES (index: text):\n" + "\n".join(f"{i}: {o}" for i, o in enumerate(objectives)) + "\n"
@@ -210,21 +216,21 @@ async def generate_exam(
         + "\n".join(f"- {t}" for t in focus)
         + "\n\nSOURCES (old exam/exercises):\n"
         + "\n\n".join(f"[S{i}] ({h.label} – {h.heading})\n{h.text}" for i, h in enumerate(sources, 1)),
-        ExamDraft,
-        effort="high",
-        max_tokens=32000,
+        output=ExamDraft,
+        offline=offline,
+        known_sources=sources,
+        summary=f"{duration} minutes",
     )
-    if result is not None:
-        content = result.model_dump()
+    engine = result.engine
+    if engine == "claude":
+        content = result.output.model_dump()
         for task in content["tasks"]:
             idx = task.get("objective_index", -1)
             task["objective_index"] = idx if 0 <= idx < len(objectives) else None
             if task.get("bloom_level") not in BLOOM_LEVELS:
                 task["bloom_level"] = classify_bloom(task["statement"])
-        engine = "claude"
     else:
-        content = offline_exam(sources, objectives, duration)
-        engine = "offline"
+        content = result.output
     await assign_objectives(db, course.id, content["tasks"], objective_rows)
     content["coverage"] = coverage_matrix(content["tasks"], objectives)
     content["total_points"] = sum(t.get("points", 0) for t in content["tasks"])
@@ -255,10 +261,11 @@ async def generate_tutorial(db: AsyncSession, course: Course, *, created_by: int
             .limit(3)
         )
     ).all()
-    tasks, sources = [], []
+    tasks, sources, engines = [], [], set()
     for cluster in clusters:
         ctx = await build_context(db, course, cluster)
-        content, srcs, _ = await generate_exercise(ctx, 3)  # falls back to an offline draft by itself
+        content, srcs, engine = await generate_exercise(ctx, 3)  # falls back to an offline draft by itself
+        engines.add(engine)
         tasks.append(
             {
                 "title": f"Task {len(tasks) + 1}: {cluster.title}",
@@ -285,7 +292,12 @@ async def generate_tutorial(db: AsyncSession, course: Course, *, created_by: int
         course_id=course.id,
         kind="tutorial",
         title="Tutorial sheet: problems of the week",
-        content={"intro": intro, "tasks": tasks, "plan": plan, "engine": "claude" if llm.enabled() else "offline"},
+        content={
+            "intro": intro,
+            "tasks": tasks,
+            "plan": plan,
+            "engine": "claude" if "claude" in engines else "offline",
+        },
         sources=sources[:6],
         minutes_saved=MINUTES_SAVED["tutorial"],
         created_by=created_by,

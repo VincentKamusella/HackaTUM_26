@@ -1,11 +1,12 @@
 from fastapi import APIRouter, Query
 from sqlalchemy import delete, select
 
+from app.agents import tutor
 from app.api.deps import DB, CurrentUser, course_access
 from app.core.ratelimit import rate_limit
 from app.models import TutorMessage
 from app.schemas import SearchHit, TutorAsk, TutorMessageOut
-from app.services.rag_service import answer_question, retrieve
+from app.services.rag_service import retrieve
 
 router = APIRouter(prefix="/courses/{course_id}", tags=["tutor"])
 
@@ -27,7 +28,9 @@ async def ask_tutor(course_id: int, body: TutorAsk, user: CurrentUser, db: DB):
     history = [(m.role, m.content) for m in reversed(previous.all())]
 
     db.add(TutorMessage(course_id=course_id, user_id=user.id, session=body.session, role="user", content=body.question))
-    result = await answer_question(db, course, body.question, history=history, style=body.style)
+    result = await tutor.answer(
+        db, course, body.question, user_id=user.id, history=history, style=body.style, persona=body.persona
+    )
     reply = TutorMessage(
         course_id=course_id,
         user_id=user.id,
@@ -35,7 +38,10 @@ async def ask_tutor(course_id: int, body: TutorAsk, user: CurrentUser, db: DB):
         role="assistant",
         content=result["answer"],
         sources=result["sources"],
-        meta={k: result[k] for k in ("covered", "homework_mode", "verification", "engine")}
+        meta={
+            k: result[k]
+            for k in ("covered", "homework_mode", "verification", "engine", "topic", "research_used", "focus", "run_id")
+        }
         | {"style": body.style, "persona": body.persona},
     )
     db.add(reply)

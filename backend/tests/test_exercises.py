@@ -1,4 +1,3 @@
-from app.services import exercise_service, llm
 from app.services.agent_service import ExerciseDraft
 from app.services.exercise_service import level_delta, lexical_grade, make_cloze
 
@@ -67,9 +66,9 @@ async def test_exercises_are_private(client, student, student2, course_id):
     assert (await client.get(f"/api/exercises/{ex['id']}", headers=student2)).status_code == 404
 
 
-async def test_claude_exercise_path(client, student, course_id, monkeypatch):
-    async def fake_structured(system, prompt, schema, **kwargs):
-        assert schema is ExerciseDraft and "difficulty" in prompt
+async def test_claude_exercise_path(client, student, course_id, fake_claude):
+    def respond(spec, prompt, output):
+        assert output is ExerciseDraft and "difficulty" in prompt and spec.name == "assistant"
         return ExerciseDraft(
             title="t",
             statement="New task",
@@ -80,8 +79,6 @@ async def test_claude_exercise_path(client, student, course_id, monkeypatch):
             source_refs=["S1"],
         )
 
-    monkeypatch.setattr(llm, "enabled", lambda: True)
-    monkeypatch.setattr(exercise_service.llm, "enabled", lambda: True)
-    monkeypatch.setattr("app.services.agent_service.llm.structured", fake_structured)
+    fake_claude(respond)
     ex = (await client.post(f"/api/courses/{course_id}/exercises", headers=student, json={"topic": "Mergesort"})).json()
     assert ex["statement"] == "New task" and ex["difficulty"] == 5  # clamped

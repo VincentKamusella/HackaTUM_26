@@ -2,7 +2,6 @@ import io
 
 from pptx import Presentation
 
-from app.services import agent_service, llm
 from app.services.agent_service import SlideDraft, first_step_hint
 
 
@@ -70,23 +69,19 @@ async def test_edit_and_export_pptx_uses_template(client, student, prof, course_
     assert prs.slide_width == 12192000 or prs.slide_width > 12_000_000  # 16:9 template from the PPTX lecture
 
 
-async def test_claude_slide_uses_style_and_sources(client, student, prof, course_id, monkeypatch):
+async def test_claude_slide_uses_style_and_sources(client, student, prof, course_id, fake_claude):
     cluster_id = await knapsack_cluster(client, student, prof, course_id)
-    seen = {}
-
-    async def fake_structured(system, prompt, schema, **kwargs):
-        seen.update(system=system, prompt=prompt)
-        return SlideDraft(
-            title="Pseudo-polynomial",
-            bullets=["Θ(n·W) depends on the numeric value W [S1]"],
-            example="W = 2^k",
-            speaker_notes="n",
-            source_refs=["S1"],
-        )
-
-    monkeypatch.setattr(llm, "enabled", lambda: True)
-    monkeypatch.setattr(agent_service.llm, "structured", fake_structured)
+    slide = SlideDraft(
+        title="Pseudo-polynomial",
+        bullets=["Θ(n·W) depends on the numeric value W [S1]"],
+        example="W = 2^k",
+        speaker_notes="n",
+        source_refs=["S1", "S99"],
+    )
+    calls = fake_claude(lambda spec, prompt, output: slide if output is SlideDraft else None)
     draft = (await generate(client, prof, cluster_id, "slide")).json()
+    seen = next(c for c in calls if c["output"] is SlideDraft)
     assert "Notation: O notation" in seen["system"] and '"we"' in seen["system"]
     assert "[S1] (Slide 9, Lecture 5" in seen["prompt"]  # mapped slide is the first source
     assert draft["content"]["engine"] == "claude" and draft["sources"][0]["label"] == "Slide 9, Lecture 5"
+    assert len(draft["sources"]) == 1  # the invented ref S99 was dropped by the citation guardrail

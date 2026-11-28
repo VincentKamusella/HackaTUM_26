@@ -11,8 +11,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents import assistant
 from app.models import Chunk, Cluster, Course, Document, Material, Question
-from app.services import llm
 from app.services.embedding_service import tokenize
 from app.services.rag_service import Hit, retrieve
 
@@ -53,6 +53,7 @@ class Context:
     questions: list[str]
     slides: list[Hit]
     tasks: list[Hit]
+    db: AsyncSession | None = None
 
     @property
     def sources(self) -> list[Hit]:
@@ -133,7 +134,7 @@ async def build_context(db: AsyncSession, course: Course, cluster: Cluster | Non
         if not hit.is_overview and all(h.chunk_id != hit.chunk_id for h in slides) and len(slides) < 4:
             slides.append(hit)
     tasks = await retrieve(db, course.id, query, k=2, kinds=["exam", "exercise"], exclude_homework=True)
-    return Context(course, cluster, topic, questions, slides, tasks)
+    return Context(course, cluster, topic, questions, slides, tasks, db=db)
 
 
 # --- offline helpers ------------------------------------------------------------
@@ -255,34 +256,55 @@ def offline_faq(ctx: Context) -> tuple[dict, list[dict]]:
 
 
 # --- generation -------------------------------------------------------------------
-GENERAL_RULES = (
-    "You are the teaching assistant agent of the lecturer. You create material that the lecturer reviews and "
-    "approves. Use only content from the numbered sources, adopt the lecture's notation and terms "
-    "and imitate the style of the slides. List the sources you used as source_refs."
-)
+# --- generation through the teaching-assistant agent's harness ----------------------------------------
+
+
+async def _draft(ctx: Context, kind: str, prompt: str, schema: type[BaseModel], offline, effort: str):
+    """Run a draft task; returns (content, sources, engine). Offline drafts carry their own source list."""
+    offline_sources: list[dict] = []
+
+    async def policy(_):
+        content, srcs = offline()
+        offline_sources.extend(srcs)
+        return content
+
+    result = await assistant.run_task(
+        ctx.db,
+        ctx.course,
+        task=f"draft_{kind}",
+        system=f"LECTURER STYLE:\n{style_brief(ctx.course)}",
+        prompt=prompt,
+        output=schema,
+        offline=policy,
+        known_sources=ctx.sources,
+        effort=effort,
+        summary=ctx.topic,
+    )
+    if result.engine == "offline":
+        return result.output, offline_sources, "offline"
+    return result.output.model_dump(exclude={"source_refs"}), ctx.used(result.output.source_refs), "claude"
 
 
 async def generate_slide(ctx: Context) -> tuple[dict, list[dict], str]:
-    result = await llm.structured(
-        f"{GENERAL_RULES}\n\nLECTURER STYLE:\n{style_brief(ctx.course)}",
-        f"Create ONE additional explanatory slide that resolves exactly this comprehension problem.\n"
+    return await _draft(
+        ctx,
+        "slide",
+        "Create ONE additional explanatory slide that resolves exactly this comprehension problem.\n"
         f"Topic: {ctx.topic}\n"
         + (f"Typical misconception: {ctx.cluster.misconception}\n" if ctx.cluster and ctx.cluster.misconception else "")
         + "Student questions and comments:\n"
         + "\n".join(f"- {q}" for q in ctx.questions)
         + f"\n\nSOURCES:\n{ctx.source_block()}",
         SlideDraft,
-        effort="high",
+        lambda: offline_slide(ctx),
+        "high",
     )
-    if result is None:
-        return *offline_slide(ctx), "offline"
-    content = result.model_dump(exclude={"source_refs"})
-    return content, ctx.used(result.source_refs), "claude"
 
 
 async def generate_exercise(ctx: Context, difficulty: int = 2) -> tuple[dict, list[dict], str]:
-    result = await llm.structured(
-        f"{GENERAL_RULES}\n\nLECTURER STYLE:\n{style_brief(ctx.course)}",
+    content, sources, engine = await _draft(
+        ctx,
+        "exercise",
         f'Create ONE new, exam-relevant exercise on "{ctx.topic}" with difficulty {difficulty}/5. '
         "Follow the structure, wording and point logic of the old exam tasks in the sources, but use new "
         "numbers/examples. Give exactly three graduated hints: (1) direction, (2) method, (3) first step – none of "
@@ -290,27 +312,25 @@ async def generate_exercise(ctx: Context, difficulty: int = 2) -> tuple[dict, li
         + ("Student questions:\n" + "\n".join(f"- {q}" for q in ctx.questions) if ctx.questions else "")
         + f"\n\nSOURCES:\n{ctx.source_block()}",
         ExerciseDraft,
-        effort="high",
+        lambda: offline_exercise(ctx, difficulty),
+        "high",
     )
-    if result is None:
-        return *offline_exercise(ctx, difficulty), "offline"
-    content = result.model_dump(exclude={"source_refs"})
-    content["hints"] = (content["hints"] + ["", "", ""])[:3]
-    content["difficulty"] = max(1, min(5, content["difficulty"]))
-    return content, ctx.used(result.source_refs), "claude"
+    content["hints"] = [*content["hints"], "", "", ""][:3]
+    content["difficulty"] = max(1, min(5, int(content.get("difficulty", difficulty))))
+    return content, sources, engine
 
 
 async def generate_faq(ctx: Context) -> tuple[dict, list[dict], str]:
-    result = await llm.structured(
-        f"{GENERAL_RULES}\n\nLECTURER STYLE:\n{style_brief(ctx.course)}",
-        "Write an FAQ entry: the shared question behind these student questions and a short, "
-        "source-based answer.\n" + "\n".join(f"- {q}" for q in ctx.questions) + f"\n\nSOURCES:\n{ctx.source_block()}",
+    return await _draft(
+        ctx,
+        "faq",
+        "Write an FAQ entry: the shared question behind these student questions and a short, source-based answer.\n"
+        + "\n".join(f"- {q}" for q in ctx.questions)
+        + f"\n\nSOURCES:\n{ctx.source_block()}",
         FaqDraft,
-        effort="medium",
+        lambda: offline_faq(ctx),
+        "medium",
     )
-    if result is None:
-        return *offline_faq(ctx), "offline"
-    return result.model_dump(exclude={"source_refs"}), ctx.used(result.source_refs), "claude"
 
 
 GENERATORS = {"slide": generate_slide, "exercise": generate_exercise, "faq": generate_faq}

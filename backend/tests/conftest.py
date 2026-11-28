@@ -86,3 +86,26 @@ def _reset_rate_limits():
     from app.core.ratelimit import reset
 
     reset()
+
+
+@pytest.fixture
+def fake_claude(monkeypatch):
+    """Simulate Claude inside the agent harness: `fake_claude(lambda spec, prompt, output: ...)`.
+
+    The responder returns an instance of `output` (or None to force the offline policy). Calls are recorded.
+    """
+    from app.agents import harness
+    from app.services import llm
+
+    calls = []
+
+    def install(responder):
+        async def loop(spec, ctx, prompt, output):
+            calls.append({"agent": spec.name, "system": spec.system, "prompt": prompt, "output": output})
+            return responder(spec, prompt, output)
+
+        monkeypatch.setattr(llm, "enabled", lambda: True)
+        monkeypatch.setattr(harness, "_claude_loop", loop)
+        return calls
+
+    return install

@@ -7,9 +7,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents import assistant
 from app.models import Chunk, Course, Document, Material
-from app.services import llm
-from app.services.agent_service import GENERAL_RULES, MINUTES_SAVED, split_task, style_brief
+from app.services.agent_service import MINUTES_SAVED, split_task, style_brief
 from app.services.rag_service import Hit
 
 _SUBTASK = re.compile(r"^([a-z])\)", re.M)
@@ -117,20 +117,26 @@ async def generate_variants(
         raise LookupError("task not found")
     match = re.search(r"\((\d+)\s*(points?|Punkte?)\)", task.heading + task.text)
     points = int(match.group(1)) if match else 10
-    result = await llm.structured(
-        f"{GENERAL_RULES}\n\nLECTURER STYLE:\n{style_brief(course)}",
-        f"Create {count} variants of this task: same learning objectives, difficulty and structure, "
+
+    async def offline(_):
+        return {"variants": offline_variants(task, count, points)}
+
+    result = await assistant.run_task(
+        db,
+        course,
+        task="task_variants",
+        system=f"LECTURER STYLE:\n{style_brief(course)}",
+        prompt=f"Create {count} variants of this task: same learning objectives, difficulty and structure, "
         f"but different numbers/examples. Every variant with a complete solution and a grading scheme for "
-        f"{points} points.\n\nORIGINAL ({task.label}):\n{task.text}",
-        VariantSet,
-        effort="high",
+        f"{points} points.\n\nORIGINAL ({task.label}) [S1]:\n{task.text}",
+        output=VariantSet,
+        offline=offline,
+        known_sources=[task],
+        summary=task.label,
     )
-    if result is not None:
-        variants = [{**v.model_dump(), "variant": i + 1} for i, v in enumerate(result.variants[:count])]
-        engine = "claude"
-    else:
-        variants = offline_variants(task, count, points)
-        engine = "offline"
+    engine = result.engine
+    data = result.output.model_dump() if engine == "claude" else result.output
+    variants = [{**v, "variant": i + 1} for i, v in enumerate(data["variants"][:count])]
     title = re.sub(r"\s*\(\d+\s*(points?|Punkte?)\)", "", task.heading)
     material = Material(
         course_id=course.id,

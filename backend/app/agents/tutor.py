@@ -1,0 +1,387 @@
+"""Tutor agent (the chatbot): answers questions strictly from the course material.
+
+Per turn: retrieve lecture sources -> (homework? only hints) -> look at the student's tracked problems
+on the topic -> for "Go deeper" pull the research agent's note -> answer in the chosen persona and
+style -> guardrails (valid citations, grounding check, homework leak check) -> the analysing agent
+records what the question reveals.
+"""
+
+import dataclasses
+import re
+
+from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.agents import analyst, harness, research
+from app.agents.guardrails import strip_invalid_refs, valid_refs
+from app.agents.harness import AgentSpec, Guardrail, GuardrailResult, RunContext
+from app.agents.tools import (
+    GET_MY_PROBLEMS,
+    GET_RESEARCH_NOTE,
+    READ_SLIDE,
+    SEARCH_EXAM_TASKS,
+    SEARCH_LECTURE,
+    page_hit,
+    register,
+    source_block,
+    sources,
+)
+from app.models import Course, ResearchNote
+from app.services import llm
+from app.services.agent_service import split_task
+from app.services.embedding_service import tokenize
+from app.services.rag_service import (
+    EXPLANATION_STYLES,
+    NOT_COVERED,
+    Hit,
+    best_topic_hit,
+    course_idf,
+    is_homework_question,
+    lexical_verification,
+    relevant_hits,
+    retrieve,
+)
+
+PERSONAS = {
+    "tutor": {
+        "label": "Tutor",
+        "prompt": "Act as a patient tutor: explain the principle, then ask one short check question so the "
+        "student thinks along.",
+        "intro": "Good question! Here is what the lecture says:",
+    },
+    "friend": {
+        "label": "Study buddy",
+        "prompt": "Act as a friendly fellow student: relaxed and encouraging, simple words, but still precise "
+        "and strictly based on the sources.",
+        "intro": "Okay, let's sort this out together 🙂",
+    },
+    "strict": {
+        "label": "Strict examiner",
+        "prompt": "Act as a strict examiner: insist on the exact definitions and the lecture's notation, point out "
+        "imprecise wording, no small talk.",
+        "intro": "Definition and notation as used in the lecture:",
+    },
+}
+
+
+class TutorAnswer(BaseModel):
+    covered: bool = Field(description="False if the sources do not contain the answer")
+    answer: str = Field(description="Markdown answer; every factual statement cites a source like [S1]")
+    used_sources: list[str] = Field(description="Refs of sources actually used, e.g. ['S1', 'S3']")
+
+
+class Verification(BaseModel):
+    supported: bool = Field(description="True if every claim is backed by the sources")
+    unsupported_claims: list[str]
+    corrected_answer: str = Field(description="Answer with unsupported claims removed; empty if supported")
+
+
+# --- guardrails ----------------------------------------------------------------------------------------
+
+
+async def _valid_citations(ctx: RunContext, out: TutorAnswer) -> GuardrailResult:
+    text, bad = strip_invalid_refs(out.answer, valid_refs(ctx))
+    if not bad:
+        return GuardrailResult(True, "all citations point to sources the tutor read")
+    return GuardrailResult(
+        False, f"removed citations of unknown sources {bad}", out.model_copy(update={"answer": text})
+    )
+
+
+async def _grounded(ctx: RunContext, out: TutorAnswer) -> GuardrailResult:
+    """Second check before the student sees the answer: Claude verifier with a key, lexical check offline."""
+    if not out.covered:
+        ctx.data["verification"] = None
+        return GuardrailResult(True, "not covered: nothing to verify")
+    hits = sources(ctx)
+    result = None
+    if ctx.data.get("engine") == "claude":
+        result = await llm.structured(
+            "You are a strict fact checker. Check whether every statement of the answer is backed by the sources. "
+            "General transitions and questions to the student are allowed.",
+            f"SOURCES:\n{source_block([(f'S{i}', h) for i, h in enumerate(hits, 1)])}\n\nANSWER:\n{out.answer}",
+            Verification,
+            effort="low",
+        )
+    verification = {"method": "llm", **result.model_dump()} if result else lexical_verification(hits, out.answer)
+    ctx.data["verification"] = verification
+    if verification["supported"]:
+        return GuardrailResult(True, f"{verification['method']} verification passed")
+    if verification.get("corrected_answer"):
+        return GuardrailResult(
+            False, "unsupported claims removed", out.model_copy(update={"answer": verification["corrected_answer"]})
+        )
+    return GuardrailResult(False, f"{len(verification['unsupported_claims'])} claim(s) flagged as unverified")
+
+
+async def _no_homework_solution(ctx: RunContext, out: TutorAnswer) -> GuardrailResult:
+    """In homework mode the answer must not reproduce the graded task's content line by line."""
+    if not ctx.data.get("homework"):
+        return GuardrailResult(True, "no graded assignment involved")
+    task_tokens = [set(tokenize(ln)) for h in sources(ctx) if h.is_homework for ln in h.text.splitlines()]
+    kept = []
+    for line in out.answer.splitlines():
+        tokens = set(tokenize(line))
+        leak = tokens and any(len(tokens & t) / len(tokens) > 0.7 and len(tokens) > 6 for t in task_tokens)
+        if not leak:
+            kept.append(line)
+    if len(kept) == len(out.answer.splitlines()):
+        return GuardrailResult(True, "hints only, no task content reproduced")
+    return GuardrailResult(
+        False, "removed lines repeating the graded task", out.model_copy(update={"answer": "\n".join(kept)})
+    )
+
+
+SPEC = AgentSpec(
+    name="tutor",
+    title="Tutor agent (chatbot)",
+    purpose="Answers students' questions only from the lecture, in the chosen persona; cites every statement.",
+    system="You are the AI tutor of a university course. Answer only from the numbered course sources [S#].",
+    tools=[SEARCH_LECTURE, READ_SLIDE, SEARCH_EXAM_TASKS, GET_RESEARCH_NOTE, GET_MY_PROBLEMS],
+    guardrails=[
+        Guardrail("valid_citations", "Citations must point to sources the tutor actually read.", _valid_citations),
+        Guardrail("grounded", "A verifier checks every statement against the sources.", _grounded),
+        Guardrail("no_homework_solution", "Graded assignments only get hints.", _no_homework_solution),
+    ],
+    max_steps=3,
+    effort="medium",
+)
+
+
+def system_prompt(course: Course, homework: bool, style: str, persona: str) -> str:
+    profile = course.style_profile or {}
+    rules = [
+        f'You are the AI tutor of the course "{course.title}". Answer in English.',
+        "Use only the numbered sources [S1], [S2], … from the course material and the research note. "
+        "No general knowledge. Use the tools if you need more lecture material.",
+        "Back every technical statement with its source in square brackets, e.g. [S2].",
+        "If the sources do not answer the question: set covered=false and say honestly that the course material "
+        "does not cover it. Do not guess.",
+        "Guide towards understanding: explain the principle, do not solve tasks completely.",
+        f"Persona: {PERSONAS[persona]['prompt']}",
+        f"Explanation style: {EXPLANATION_STYLES.get(style, EXPLANATION_STYLES['standard'])}",
+        f"Use the lecture's notation ({', '.join(profile.get('notation', [])) or 'as in the sources'}).",
+        "If the student has an open problem on this topic, address exactly that gap.",
+    ]
+    if homework:
+        rules.append(
+            "HOMEWORK MODE: the question concerns a currently graded assignment. Only give hints "
+            "(direction, relevant method, where to read in the slides), never the solution or intermediate results."
+        )
+    return "\n".join(f"- {r}" for r in rules)
+
+
+# --- offline policy ----------------------------------------------------------------------------------------
+
+
+def _lines(hit: Hit) -> list[str]:
+    return [ln.strip(" -•") for ln in hit.text.splitlines()[1:] if len(ln.strip()) > 3]
+
+
+def _best_lines(hit: Hit, query_tokens: set[str], limit: int = 3) -> list[str]:
+    lines = _lines(hit)
+    scored = sorted(lines, key=lambda ln: -len(query_tokens & set(tokenize(ln))))
+    best = [ln for ln in scored[:limit] if query_tokens & set(tokenize(ln))]
+    return best or lines[:2]
+
+
+def _ref(ctx: RunContext, hit: Hit) -> str:
+    return next(f"S{i}" for i, h in enumerate(sources(ctx), 1) if h.chunk_id == hit.chunk_id)
+
+
+def _homework_answer(ctx: RunContext, hits: list[Hit]) -> str:
+    parts = [
+        "**Homework mode:** this question concerns a graded assignment, so you only get hints on where to read "
+        "up in the material."
+    ]
+    parts += [f'- Have a look at {h.label} ("{h.heading}") [{_ref(ctx, h)}].' for h in hits if not h.is_homework]
+    parts.append(
+        "**Tip:** first think about which method from these slides fits the task, then write down the first step "
+        "yourself."
+    )
+    return "\n".join(parts)
+
+
+def _formulas(lines: list[str]) -> list[str]:
+    return [ln for ln in lines if re.search(r"[=Θ≤≥]|O\(", ln)][:2]
+
+
+def _note_section(note: ResearchNote, remap: dict[str, str]) -> list[str]:
+    def refs(items: list[str]) -> str:
+        mapped = [remap[r] for r in items if r in remap]
+        return " ".join(f"[{r}]" for r in mapped)
+
+    c = note.content
+    parts = ["**Deeper explanation** (prepared by the research agent from the lecture):"]
+    parts += [
+        f"- {'**' + i['title'] + ':** ' if i['title'] else ''}{i['explanation']} {refs(i['source_refs'])}"
+        for i in c.get("key_ideas", [])
+    ]
+    for q in c.get("lecturer_says", [])[:2]:
+        parts.append(f'- *In the lecture:* "{q["quote"]}" {refs([q["source_ref"]])}')
+    example = c.get("worked_example")
+    if example:
+        parts.append(f"**Worked example** {refs(example['source_refs'])}: {example['problem'].splitlines()[0]}")
+        parts += [f"- {s} {refs(example['source_refs'])}" for s in example["steps"][:3]]
+    if c.get("pitfalls"):
+        parts.append("**Watch out:**")
+        parts += [f"- {p['text']} {refs(p['source_refs'])}" for p in c["pitfalls"][:2]]
+    if c.get("connections"):
+        parts.append(f"**Connected topics:** {', '.join(c['connections'])}")
+    return parts
+
+
+async def _offline(ctx: RunContext, question: str, style: str, persona: str) -> TutorAnswer:
+    hits: list[Hit] = ctx.data["hits"]
+    if ctx.data.get("homework"):
+        return TutorAnswer(covered=True, answer=_homework_answer(ctx, hits), used_sources=[])
+    query_tokens = set(tokenize(question))
+    parts = []
+    focus = ctx.data.get("focus")
+    if focus:
+        earlier = f"you already asked about this ({focus[7:]})" if focus.startswith("Asked:") else focus.rstrip(".")
+        parts.append(f"**📌 Your focus:** {earlier} – let's make sure it sticks this time.")
+    parts.append(PERSONAS[persona]["intro"])
+
+    shown = hits[:1] if style in ("simple", "deeper") else hits[:3]
+    for hit in shown:
+        lines = _best_lines(hit, query_tokens, limit=2 if style == "simple" else 3)
+        parts.append(f"**{hit.label}**" if hit.kind == "recording" else f"**{hit.label} – {hit.heading}**")
+        parts += [f"- {line} [{_ref(ctx, hit)}]" for line in lines]
+
+    if style == "example":
+        task = next((h for h in sources(ctx) if h.kind == "exam"), None)
+        if task is None:
+            await ctx.call("search_exam_tasks", query=f"{hits[0].heading} {question}", k=1)
+            task = next((h for h in sources(ctx) if h.kind == "exam"), None)
+        if task:
+            statement, solution = split_task(task)
+            parts.append(f"**Example from the course ({task.label}):**")
+            parts += [f"- {ln} [{_ref(ctx, task)}]" for ln in statement[:2]]
+            parts += [f"- {ln.split(':', 1)[-1].strip()} [{_ref(ctx, task)}]" for ln in solution[:2]]
+    if style == "deeper" and ctx.data.get("note"):
+        parts += _note_section(ctx.data["note"], ctx.data["note_refs"])
+
+    if persona == "tutor":
+        parts.append(
+            f'**Check yourself:** how would you explain "{hits[0].heading}" to a fellow student in one sentence?'
+        )
+    elif persona == "friend":
+        parts.append("If it doesn't click yet, try *Simpler* or *Example* – shall we take another angle?")
+    else:
+        formulas = _formulas(_lines(hits[0]))
+        if formulas:
+            parts.append("**Exact notation:** " + "; ".join(formulas) + f" [{_ref(ctx, hits[0])}]")
+        parts.append("Use exactly this notation and wording in the exam.")
+    used = sorted(set(re.findall(r"S\d+", "\n".join(parts))), key=lambda r: int(r[1:]))
+    return TutorAnswer(covered=True, answer="\n".join(parts), used_sources=used)
+
+
+# --- entry point ------------------------------------------------------------------------------------------------
+
+
+def not_covered(engine: str) -> dict:
+    return {
+        "answer": NOT_COVERED,
+        "sources": [],
+        "covered": False,
+        "homework_mode": False,
+        "verification": None,
+        "engine": engine,
+        "topic": None,
+        "research_used": False,
+        "focus": None,
+        "run_id": None,
+    }
+
+
+async def _attach_note(ctx: RunContext, note: ResearchNote) -> None:
+    """Register the note's lecture sources in this run so its refs can be cited (renumbered)."""
+    remap = {}
+    for src in note.sources:
+        hit = await page_hit(ctx, src["document_id"], src["page"])
+        if hit:
+            remap[src["ref"]] = register(ctx, [hit])[0][0]
+    ctx.data["note"], ctx.data["note_refs"] = note, remap
+
+
+async def answer(
+    db: AsyncSession,
+    course: Course,
+    question: str,
+    *,
+    user_id: int | None = None,
+    history: list[tuple[str, str]] | None = None,
+    style: str = "standard",
+    persona: str = "tutor",
+    observe: bool = True,
+) -> dict:
+    idf = await course_idf(db, course.id)
+    hits = relevant_hits(question, await retrieve(db, course.id, question), idf)
+    if not hits:
+        return not_covered("claude" if llm.enabled() else "offline")
+
+    homework = is_homework_question(question, hits)
+    if homework:
+        # Point to the lecture concepts the assignment needs instead of the assignment itself.
+        task = next(h for h in hits if h.is_homework)
+        concepts = await retrieve(db, course.id, task.text, k=4, kinds=["slides", "script"], exclude_homework=True)
+        hits = [*[c for c in concepts if c.score >= concepts[0].score * 0.6][:3], task]
+    topic_hit = best_topic_hit([h for h in hits if not h.is_homework] or hits)
+    topic = topic_hit.heading if topic_hit and topic_hit.kind in ("slides", "script") else None
+
+    ctx = RunContext(db=db, course=course, user_id=user_id, spec=SPEC)
+    register(ctx, hits)
+    ctx.data.update(hits=hits, homework=homework)
+
+    focus = None
+    if user_id and topic and not homework:
+        mine = await ctx.call("get_my_problems")
+        focus = next((p["description"] for p in mine if p["topic"] == topic), None)
+        ctx.data["focus"] = focus
+    if style == "deeper" and topic and not homework:
+        await _attach_note(ctx, await research.ensure_note(db, course, topic))
+
+    note = ctx.data.get("note")
+    convo = "\n".join(f"{role}: {text}" for role, text in (history or [])[-6:])
+    prompt = (
+        f"SOURCES:\n{source_block([(f'S{i}', h) for i, h in enumerate(sources(ctx), 1)])}\n\n"
+        + (
+            f"RESEARCH NOTE (lecture-faithful, refs renumbered {ctx.data['note_refs']}):\n{note.content}\n\n"
+            if note
+            else ""
+        )
+        + (f"THE STUDENT'S OPEN PROBLEM ON THIS TOPIC: {focus}\n\n" if focus else "")
+        + (f"CONVERSATION SO FAR:\n{convo}\n\n" if convo else "")
+        + f"STUDENT QUESTION:\n{question}"
+    )
+    spec = dataclasses.replace(SPEC, system=system_prompt(course, homework, style, persona))
+    result = await harness.run(
+        spec,
+        ctx,
+        task=f"answer:{style}:{persona}",
+        prompt=prompt,
+        output=TutorAnswer,
+        offline=lambda c: _offline(c, question, style, persona),
+        summary=question,
+    )
+    out = result.output
+    if not out.covered:
+        return not_covered(result.engine) | {"run_id": result.run_id}
+    used = {r.strip("[] ") for r in out.used_sources} | set(re.findall(r"S\d+", out.answer))
+    cited = [h.source(f"S{i}") for i, h in enumerate(sources(ctx), 1) if f"S{i}" in used]
+    if observe and user_id and topic and not homework:
+        refs = [{"document_id": topic_hit.document_id, "page": topic_hit.page}]
+        await analyst.observe(db, course, user_id, question, topic, refs)
+    return {
+        "answer": out.answer,
+        "sources": cited,
+        "covered": True,
+        "homework_mode": homework,
+        "verification": ctx.data.get("verification"),
+        "engine": result.engine,
+        "topic": topic,
+        "research_used": note is not None,
+        "focus": focus,
+        "run_id": result.run_id,
+    }

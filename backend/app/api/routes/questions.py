@@ -10,13 +10,14 @@ from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents import tutor
 from app.api.deps import DB, CurrentUser, course_access, get_course_role, is_staff_role
 from app.core.events import hub
 from app.core.ratelimit import rate_limit
 from app.models import Cluster, ClusterComment, Document, Notification, Question, User
 from app.schemas import QuestionIn, QuestionOut, RelatedProblem, StaffReplyIn
 from app.services.clustering_service import assign_question, question_embedding
-from app.services.rag_service import answer_question, source_label
+from app.services.rag_service import source_label
 
 router = APIRouter(tags=["questions"])
 
@@ -96,7 +97,7 @@ async def create_question(course_id: int, body: QuestionIn, user: CurrentUser, d
         embedding=await question_embedding(db, course_id, text, document_id=body.document_id, page=body.page),
     )
     if body.with_answer:
-        result = await answer_question(db, course, text)
+        result = await tutor.answer(db, course, text, user_id=user.id)
         question.tutor_answer = {k: result[k] for k in ("answer", "sources", "covered", "homework_mode", "engine")}
     db.add(question)
     await db.commit()
