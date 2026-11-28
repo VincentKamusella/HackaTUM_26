@@ -5,10 +5,11 @@ A harness wraps an agent with
 - a whitelist of tools (typed inputs, read-only access scoped to one course and user),
 - a step budget for the tool loop,
 - guardrails that check (and may repair) the output before anyone sees it,
-- an offline policy that produces the same output type deterministically when Claude is unavailable,
+- an offline policy that produces the same output type deterministically when no model is available,
 - a trace (tool calls, guardrail results, engine, duration) stored as an `AgentRun`.
 
-Claude path: a manual tool-use loop on the Messages API with a structured final output.
+Model path: a manual tool-use loop with a structured final output, on Amazon Bedrock (Converse API,
+one model per agent: see `llm.model_for`) or on the Claude Messages API.
 Offline path: the agent's own policy calls the same tools through `ctx.call`, so traces look alike.
 """
 
@@ -25,12 +26,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.models import AgentRun, Course
-from app.services import llm
+from app.services import bedrock, llm
 
 log = logging.getLogger(__name__)
 
 PREVIEW_CHARS = 400  # stored in the trace
-TOOL_RESULT_CHARS = 8000  # sent back to Claude
+TOOL_RESULT_CHARS = 8000  # sent back to the model
 
 
 @dataclass
@@ -83,7 +84,7 @@ class AgentSpec:
             "guardrails": [{"name": g.name, "description": g.description} for g in self.guardrails],
             "max_steps": self.max_steps,
             "effort": self.effort,
-            "model": get_settings().llm_model,
+            "model": llm.model_for(self.name),
         }
 
 
@@ -99,7 +100,7 @@ class RunContext:
     data: dict = field(default_factory=dict)  # scratch space shared by tools, policy and guardrails
 
     async def call(self, tool_name: str, **kwargs) -> Any:
-        """Invoke a whitelisted tool (used by offline policies and by the Claude loop)."""
+        """Invoke a whitelisted tool (used by offline policies and by the model loop)."""
         tool = next((t for t in self.spec.tools if t.name == tool_name), None) if self.spec else None
         if tool is None:
             raise LookupError(f"tool {tool_name} is not available to this agent")
@@ -112,7 +113,7 @@ class RunContext:
 @dataclass
 class AgentResult[T]:
     output: T  # the offline policy may return a plain dict where the model output type does not fit
-    engine: str  # claude | offline
+    engine: str  # llm | offline
     status: str  # ok | repaired | blocked
     guardrails: list[dict]
     run_id: int | None
@@ -123,12 +124,46 @@ def _preview(value: Any) -> str:
     return text[:PREVIEW_CHARS]
 
 
-async def _claude_loop[T: BaseModel](
+async def _tool_result(ctx: RunContext, name: str, args: dict) -> tuple[str, bool]:
+    """Run one tool call from the model; errors go back to the model as text."""
+    try:
+        result = await ctx.call(name, **args)
+    except (LookupError, ValidationError) as exc:
+        return f"Error: {exc}", True
+    text = result if isinstance(result, str) else json.dumps(result, ensure_ascii=False, default=str)
+    return text[:TOOL_RESULT_CHARS], False
+
+
+async def _model_loop[T: BaseModel](
     spec: AgentSpec, ctx: RunContext, prompt: str | list[dict], output: type[T]
 ) -> T | None:
     """Tool-use loop with a structured final answer. Returns None on any failure (offline fallback)."""
     if not llm.enabled():
         return None
+    if llm.provider() == "bedrock":
+
+        async def on_tool(name: str, args: dict) -> str:
+            text, _ = await _tool_result(ctx, name, args)
+            return text
+
+        return await bedrock.converse_structured(
+            llm.model_for(spec.name),
+            spec.system,
+            [bedrock.user_message(prompt)],
+            output,
+            effort=spec.effort,
+            tools=spec.tools,
+            on_tool=on_tool,
+            max_steps=spec.max_steps,
+            label=spec.name,
+        )
+    return await _anthropic_loop(spec, ctx, prompt, output)
+
+
+async def _anthropic_loop[T: BaseModel](
+    spec: AgentSpec, ctx: RunContext, prompt: str | list[dict], output: type[T]
+) -> T | None:
+    """The same loop on the Claude Messages API."""
     settings = get_settings()
     tools = [t.schema() for t in spec.tools]
     messages: list[dict] = [{"role": "user", "content": prompt}]
@@ -153,14 +188,7 @@ async def _claude_loop[T: BaseModel](
                 for block in response.content:
                     if block.type != "tool_use":
                         continue
-                    try:
-                        result = await ctx.call(block.name, **(block.input or {}))
-                        text = (
-                            result if isinstance(result, str) else json.dumps(result, ensure_ascii=False, default=str)
-                        )
-                        content, is_error = text[:TOOL_RESULT_CHARS], False
-                    except (LookupError, ValidationError) as exc:
-                        content, is_error = f"Error: {exc}", True
+                    content, is_error = await _tool_result(ctx, block.name, block.input or {})
                     results.append(
                         {"type": "tool_result", "tool_use_id": block.id, "content": content, "is_error": is_error}
                     )
@@ -185,14 +213,14 @@ async def run[T: BaseModel](
     prompt: str | list[dict],  # a list of content blocks carries images or PDFs
     output: type[T],
     offline: Callable[[RunContext], Awaitable[T]],
-    use_claude: bool = True,
+    use_model: bool = True,
     summary: str = "",
 ) -> AgentResult[T]:
     """Run one agent task inside the harness and store its trace."""
     ctx.spec = spec
     started = time.perf_counter()
-    result = await _claude_loop(spec, ctx, prompt, output) if use_claude else None
-    engine = "claude" if result is not None else "offline"
+    result = await _model_loop(spec, ctx, prompt, output) if use_model else None
+    engine = "llm" if result is not None else "offline"
     if result is None:
         result = await offline(ctx)
     ctx.data["engine"] = engine

@@ -282,7 +282,7 @@ async def _draft(ctx: Context, kind: str, prompt: str, schema: type[BaseModel], 
     )
     if result.engine == "offline":
         return result.output, offline_sources, "offline"
-    return result.output.model_dump(exclude={"source_refs"}), ctx.used(result.output.source_refs), "claude"
+    return result.output.model_dump(exclude={"source_refs"}), ctx.used(result.output.source_refs), "llm"
 
 
 async def generate_slide(ctx: Context) -> tuple[dict, list[dict], str]:

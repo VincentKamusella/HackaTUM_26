@@ -259,7 +259,7 @@ async function loadInbox() {
     { href: "/pages/student.html", label: "Student view", icon: "user" },
   ]);
   api("/health").then((h) => {
-    document.getElementById("engine-badge").textContent = h.llm_mode === "claude" ? `Claude · ${h.model}` : "Offline mode";
+    document.getElementById("engine-badge").textContent = h.llm_mode === "offline" ? "Offline mode" : aiModeLabel(h);
   });
 
   Review.init(course);

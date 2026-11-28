@@ -222,7 +222,7 @@ async def generate_exam(
         summary=f"{duration} minutes",
     )
     engine = result.engine
-    if engine == "claude":
+    if engine == "llm":
         content = result.output.model_dump()
         for task in content["tasks"]:
             idx = task.get("objective_index", -1)
@@ -296,7 +296,7 @@ async def generate_tutorial(db: AsyncSession, course: Course, *, created_by: int
             "intro": intro,
             "tasks": tasks,
             "plan": plan,
-            "engine": "claude" if "claude" in engines else "offline",
+            "engine": "llm" if "llm" in engines else "offline",
         },
         sources=sources[:6],
         minutes_saved=MINUTES_SAVED["tutorial"],

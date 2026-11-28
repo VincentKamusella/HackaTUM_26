@@ -24,7 +24,10 @@ async def photo_feedback(exercise_id: int, user: CurrentUser, db: DB, file: Anno
     if len(data) > MAX_IMAGE_BYTES:
         raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "Photo too large (max. 5 MB)")
     if not llm.enabled():
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Photo analysis needs Claude: set ANTHROPIC_API_KEY")
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "Photo analysis needs a model: configure AWS Bedrock or ANTHROPIC_API_KEY",
+        )
     result = await analyze_photo(exercise, data, file.content_type)
     if result is None:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Analysis failed, please try again")

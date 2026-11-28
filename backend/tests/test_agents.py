@@ -160,7 +160,7 @@ async def test_claude_tool_loop_executes_tools_and_returns_parsed_output(monkeyp
     async with SessionLocal() as db:
         ctx = RunContext(db=db, course=await course(db))
         result = await harness.run(spec, ctx, task="t", prompt="p", output=Out, offline=never)
-        assert result.engine == "claude" and result.output.text == "done"
+        assert result.engine == "llm" and result.output.text == "done"
         tool_result = requests[1]["messages"][-1]["content"][0]
         assert tool_result["tool_use_id"] == "tu_1" and "[S1]" in tool_result["content"]
         assert requests[0]["tools"][0]["name"] == "search_lecture" and requests[0]["output_format"] is Out

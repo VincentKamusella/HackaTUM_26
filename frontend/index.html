@@ -57,7 +57,7 @@
     const $ = (id) => document.getElementById(id);
 
     api("/health").then((h) => {
-      $("health").textContent = `AI mode: ${h.llm_mode === "claude" ? "Claude (" + h.model + ")" : "offline (no API key set)"}`;
+      $("health").textContent = `AI mode: ${h.llm_mode === "offline" ? "offline (no credentials set)" : aiModeLabel(h)}`;
     }).catch((e) => { $("health").textContent = "Backend not reachable: " + e.message; });
 
     async function doLogin(username, password) {

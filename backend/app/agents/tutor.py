@@ -89,13 +89,13 @@ async def _valid_citations(ctx: RunContext, out: TutorAnswer) -> GuardrailResult
 
 
 async def _grounded(ctx: RunContext, out: TutorAnswer) -> GuardrailResult:
-    """Second check before the student sees the answer: Claude verifier with a key, lexical check offline."""
+    """Second check before the student sees the answer: model verifier (default model) online, lexical check offline."""
     if not out.covered:
         ctx.data["verification"] = None
         return GuardrailResult(True, "not covered: nothing to verify")
     hits = sources(ctx)
     result = None
-    if ctx.data.get("engine") == "claude":
+    if ctx.data.get("engine") == "llm":
         result = await llm.structured(
             "You are a strict fact checker. Check whether every statement of the answer is backed by the sources. "
             "General transitions and questions to the student are allowed.",
@@ -320,7 +320,7 @@ async def answer(
     idf = await course_idf(db, course.id)
     hits = relevant_hits(question, await retrieve(db, course.id, question), idf)
     if not hits:
-        return not_covered("claude" if llm.enabled() else "offline")
+        return not_covered("llm" if llm.enabled() else "offline")
 
     homework = is_homework_question(question, hits)
     if homework:

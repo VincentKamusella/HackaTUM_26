@@ -105,7 +105,7 @@ const Review = {
         <span class="badge ${m.status === "published" ? "success" : m.status === "rejected" ? "danger" : "warn"}">${
           { draft: "Draft – waiting for approval", published: "published", rejected: "rejected" }[m.status]}</span>
       </div>
-      <p class="small muted">${KIND_NAMES[m.kind]} · ${m.content.engine === "claude" ? "drafted by the teaching assistant agent (Claude) in the lecture's style" : "offline draft assembled from the slides"}
+      <p class="small muted">${KIND_NAMES[m.kind]} · ${m.content.engine === "llm" ? "drafted by the teaching assistant agent in the lecture's style" : "offline draft assembled from the slides"}
         · saves about ${m.minutes_saved} min</p>
       <div class="${["exam", "tutorial"].includes(m.kind) ? "" : "grid grid-2"}" style="align-items:start">
         <div class="material-card">${renderMaterialBody(m, this.accent())}

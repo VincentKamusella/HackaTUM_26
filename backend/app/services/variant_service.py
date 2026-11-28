@@ -135,7 +135,7 @@ async def generate_variants(
         summary=task.label,
     )
     engine = result.engine
-    data = result.output.model_dump() if engine == "claude" else result.output
+    data = result.output.model_dump() if engine == "llm" else result.output
     variants = [{**v, "variant": i + 1} for i, v in enumerate(data["variants"][:count])]
     title = re.sub(r"\s*\(\d+\s*(points?|Punkte?)\)", "", task.heading)
     material = Material(

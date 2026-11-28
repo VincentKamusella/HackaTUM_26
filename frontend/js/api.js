@@ -47,3 +47,17 @@ function connectSocket(courseId, onMessage) {
     close: () => { closed = true; ws && ws.close(); },
   };
 }
+
+/** "AWS Bedrock · Tutor GPT-6.2 Sol · Agents Opus 5.5" from the /health payload. */
+function aiModeLabel(h) {
+  const pretty = (id) => {
+    const name = (id || "").replace(/^(global|eu|us|apac|au|jp)\./, "").replace(/^(anthropic|openai)\./, "");
+    const claude = name.match(/^claude-(\w+)-(\d+)(?:-(\d+))?/);
+    if (claude) return `${claude[1][0].toUpperCase()}${claude[1].slice(1)} ${claude[2]}${claude[3] ? "." + claude[3] : ""}`;
+    return name.replace(/^gpt/, "GPT").replace(/-(\w)/g, (_, c) => " " + c.toUpperCase()).replace(/^GPT /, "GPT-");
+  };
+  const m = h.models || {};
+  const provider = h.llm_mode === "bedrock" ? "AWS Bedrock" : "Claude API";
+  if (m.tutor && m.tutor !== m.assistant) return `${provider} · Tutor ${pretty(m.tutor)} · Agents ${pretty(m.assistant)}`;
+  return `${provider} · ${pretty(m.assistant || m.default)}`;
+}

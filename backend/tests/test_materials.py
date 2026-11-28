@@ -83,5 +83,5 @@ async def test_claude_slide_uses_style_and_sources(client, student, prof, course
     seen = next(c for c in calls if c["output"] is SlideDraft)
     assert "Notation: O notation" in seen["system"] and '"we"' in seen["system"]
     assert "[S1] (Slide 9, Lecture 5" in seen["prompt"]  # mapped slide is the first source
-    assert draft["content"]["engine"] == "claude" and draft["sources"][0]["label"] == "Slide 9, Lecture 5"
+    assert draft["content"]["engine"] == "llm" and draft["sources"][0]["label"] == "Slide 9, Lecture 5"
     assert len(draft["sources"]) == 1  # the invented ref S99 was dropped by the citation guardrail

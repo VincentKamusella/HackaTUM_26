@@ -97,4 +97,4 @@ async def test_claude_grading_cannot_leak_the_solution(client, student, course_i
     ).json()
     fb = next(p for p in state["parts"] if p["label"] == "b")["feedback"]
     assert "9" not in fb["feedback"] and fb["verdict"] == "wrong"  # guardrails masked the result, fixed the verdict
-    assert fb["engine"] == "claude"
+    assert fb["engine"] == "llm"

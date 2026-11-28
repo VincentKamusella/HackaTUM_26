@@ -13,6 +13,7 @@ os.environ["DATABASE_URL"] = f"{_server}/{TEST_DB}"
 os.environ["SEED_DEMO"] = "false"
 # Hermetic tests regardless of the local .env: deterministic offline mode, no mail, no LTI secret.
 os.environ["ANTHROPIC_API_KEY"] = ""
+os.environ["LLM_PROVIDER"] = "offline"  # never call a real model from tests, even with AWS credentials in .env
 os.environ["LTI_SHARED_SECRET"] = ""
 os.environ["SMTP_HOST"] = ""
 os.environ["STORAGE_DIR"] = "/tmp/lernloop-test-storage"
@@ -105,7 +106,7 @@ def fake_claude(monkeypatch):
             return responder(spec, prompt, output)
 
         monkeypatch.setattr(llm, "enabled", lambda: True)
-        monkeypatch.setattr(harness, "_claude_loop", loop)
+        monkeypatch.setattr(harness, "_model_loop", loop)
         return calls
 
     return install

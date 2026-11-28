@@ -2,12 +2,12 @@
 
 Working name: **LernLoop**. The concept is in [README.md](README.md). This file describes what is built, how to run it and how to demo it.
 
-Last updated after iteration 29.
+Last updated after iteration 30.
 
 ## How to run
 
 ```bash
-cp .env.example .env            # optional: ANTHROPIC_API_KEY=... enables Claude for all agents
+cp .env.example .env            # optional: AWS Bedrock credentials (or ANTHROPIC_API_KEY) enable the models
 docker compose up --build -d    # dev: docker-compose.override.yml adds live code mounts + auto-reload
 ```
 
@@ -36,16 +36,35 @@ The database is seeded on the first start. Run `docker compose down -v` to wipe 
 
 ## AI modes
 
-The login page and the staff top bar show which mode is active.
+The login page and the staff top bar show which mode and which models are active. `LLM_PROVIDER=auto` (default) picks
+Amazon Bedrock when boto3 finds AWS credentials, otherwise the Claude API when `ANTHROPIC_API_KEY` is set, otherwise
+offline. `LLM_PROVIDER=bedrock|anthropic|offline` forces one.
 
-| | Claude mode (`ANTHROPIC_API_KEY` set) | Offline mode (no key, the current local setup) |
+**Models on Amazon Bedrock** (region `AWS_REGION`, default `eu-west-1`; each configurable in `.env`):
+
+| Agent | Setting | Default model |
 |---|---|---|
-| Model | `claude-opus-5-5`: tool-use loop with structured output, server-side refusal fallback | deterministic offline policy per agent |
-| Tutor agent | grounded answer in the chosen persona and style, Claude verifier | extractive answer from the slides, persona framing, lexical verifier |
+| Tutor agent (chatbot) | `TUTOR_MODEL` | `global.openai.gpt-6.2-sol` (GPT-6.2 Sol; from eu-west-1 only the global profile exists) |
+| Analysing agent and exam grader | `ANALYST_MODEL` | `eu.anthropic.claude-opus-5-5` (Claude Opus 5.5, EU profile) |
+| Teaching-assistant agent | `ASSISTANT_MODEL` | `eu.anthropic.claude-opus-5-5` |
+| Research agent | `RESEARCH_MODEL` | `eu.anthropic.claude-opus-5-5` |
+| Tutor verifier, study tools, photo analysis | `DEFAULT_MODEL` | `eu.anthropic.claude-opus-5-5` |
+
+Credentials come from the default boto3 chain. Put them in `.env` so the backend container sees them:
+`AWS_BEARER_TOKEN_BEDROCK` (Bedrock API key) or `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` (`/ AWS_SESSION_TOKEN`).
+Then run `docker compose up -d --force-recreate backend`. Check the setup live with `docker compose exec backend python -m scripts.bedrock_smoke` (one call per agent model plus a tool call on the tutor model). Calls go through the Bedrock Converse API (`services/bedrock.py`):
+client-side tools for the agent loop, JSON-schema structured output (strict mode for OpenAI models; schema in the prompt
+if a model rejects it), Pydantic validation, and the offline policy on any error. The tutor's answers are checked
+by a different model (the verifier runs on `DEFAULT_MODEL`).
+
+| | Model mode (Bedrock or Claude API) | Offline mode (no credentials) |
+|---|---|---|
+| Model | tool-use loop with structured output; per-agent models on Bedrock, `LLM_MODEL` for all agents on the Claude API | deterministic offline policy per agent |
+| Tutor agent | grounded answer in the chosen persona and style, model verifier | extractive answer from the slides, persona framing, lexical verifier |
 | Research agent | reads slides, recordings and exam tasks via tools, writes a study note | assembles the note from slide lines, lecturer quotes, the matching exam subtask and warnings |
 | Analysing agent | reasons about the gap behind a question, grades exam answers like a corrector | confusion heuristics, key terms and numbers of the official solution |
 | Teaching-assistant agent | drafts in the lecturer's style | drafts assembled from slides and the old exam |
-| Photo analysis | Claude vision | unavailable (503 with an explanation) |
+| Photo analysis | vision on the default model | unavailable (503 with an explanation) |
 
 Guardrails run on both paths. Embeddings are always local: feature hashing into pgvector.
 
@@ -108,6 +127,7 @@ Offline, the diagnosis matches the typed steps against the typical mistakes stor
 | 27 | Documentation: README (adjusted concept, English) and this file | done |
 | 28 | Agent internals hidden: no staff view and no API for harness specs, traces or research notes | done |
 | 29 | Concept map down to atomic skills (DAG), focus-map UI, solution upload with error diagnosis and root-cause path, check questions close gaps, second course Thermodynamics I, research-bundle import (Claude), analysis agent with proposed map nodes, KaTeX formulas, "My focus" removed (app starts on the AI tutor) | done |
+| 30 | Amazon Bedrock backend: GPT-6.2 Sol for the tutor, Claude Opus 5.5 for the analysing, teaching-assistant and research agents | done |
 
 ## Features by role
 
@@ -154,7 +174,7 @@ Offline, the diagnosis matches the typed steps against the typical mistakes stor
 
 ```text
 backend/app/agents/
-  harness.py     AgentSpec, Tool, Guardrail, RunContext, run(): Claude tool loop | offline policy, guardrails, AgentRun trace
+  harness.py     AgentSpec, Tool, Guardrail, RunContext, run(): model tool loop (Bedrock or Claude API) | offline policy, guardrails, AgentRun trace
   tools.py       read-only tools: search_lecture, search_exam_tasks, search_recordings, read_slide,
                  get_research_note, get_my_problems, get_student_evidence, get_cluster, get_problem_stats
   guardrails.py  shared checks: citations, lexical support, foreign notation, unknown vocabulary
@@ -165,7 +185,7 @@ backend/app/agents/
   assistant.py   teaching assistant: cluster labels, drafts, mock exam, variants; guardrails cites_sources, anonymous
 ```
 
-With Claude, the analysing agent's observation of a tutor turn runs in the background after the answer is sent. Offline it runs inline.
+With a model, the analysing agent's observation of a tutor turn runs in the background after the answer is sent. Offline it runs inline.
 
 The agent layer is internal: there is no UI view and no API endpoint for harness specs, run traces or research notes. Traces are still written to the `agent_runs` table for debugging (`docker compose exec db psql -U lernloop -c 'select agent, task, status from agent_runs'`).
 
@@ -202,7 +222,8 @@ backend/app/
   api/routes/               auth, courses, documents, tutor, problems, questions, clusters, dashboard,
                             exam_practice, materials, exercises, live, dialog, learning, peers, privacy, lti, ws
   services/
-    llm.py                  single structured Claude call (verifier, dialogs, photo, prerequisites)
+    llm.py                  provider choice, per-agent models, single structured call (verifier, dialogs, photo, …)
+    bedrock.py              Amazon Bedrock Converse API: tool loop, strict JSON schema, schema-in-prompt fallback
     embedding_service.py    local hashing embeddings, tokenizer (EN/DE), keywords
     document_processor.py   PDF/PPTX/TXT/transcript extraction, chunking, style + accent colour
     rag_service.py          retrieval (IDF, BM25 rerank, query expansion), coverage gate, lexical verification
@@ -226,8 +247,8 @@ frontend/
 - **Backend tests**: `docker compose exec backend pytest -q`.
   - 118 tests, all passing (13 for the concept map: spec validation, three learner paths, closing a gap, staff counts, offline 503s).
   - Unit and API tests against a real Postgres/pgvector.
-  - The Claude paths are covered with a simulated harness loop (`fake_claude` fixture). One test drives the real tool-use loop against a scripted fake client.
-  - The tests ignore the local `.env` and always run offline.
+  - The model paths are covered with a simulated harness loop (`fake_claude` fixture). Two tests drive the real tool-use loops (Claude API and Bedrock Converse) against scripted fake clients; `test_bedrock.py` also covers per-agent routing, strict schemas and the output-format fallback.
+  - The tests ignore the local `.env` and always run offline (`LLM_PROVIDER=offline`).
 - **Lint/format**: `cd backend && uvx ruff check . && uvx ruff format --check .`. Both are clean.
 - **Browser end-to-end**: headless Chromium on a freshly seeded database, with screenshots, no console errors. Flows checked:
   - student home
@@ -241,10 +262,10 @@ frontend/
 
 ## Known limitations and next steps
 
-- **No API key yet**:
-  - Locally everything runs offline.
-  - With a key, every agent switches to Claude automatically.
-  - The Claude paths are tested only with simulated responses; they have not run against the live API.
+- **No live model run yet**:
+  - Locally everything runs offline until AWS credentials are in `.env`.
+  - With credentials, every agent switches to its Bedrock model automatically.
+  - The Bedrock and Claude API paths are tested only with simulated responses; they have not run against the live services. GPT-6.2 Sol's client-side tool calling on Converse is not confirmed by the AWS model card; if it fails, the tutor falls back to its offline policy (see the backend log).
 - **Gap detection offline** is heuristic: confusion words, repeated questions, key terms and numbers of the official solution. It can over- or under-report. Students can mark problems as solved or reopen them.
 - **Exam parsing** expects the "Task N: … (P points)" / "a) …" / "Solution a): …" layout of the seeded exam. Other layouts need Claude or a manual edit.
 - **Research notes** are generated on the first "Go deeper" for a topic and cached. There is no automatic refresh after new uploads yet (delete the rows in `research_notes` to regenerate).

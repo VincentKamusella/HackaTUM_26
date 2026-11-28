@@ -1,27 +1,59 @@
-"""Claude client wrapper.
+"""LLM access for every AI feature: provider choice, per-agent models and structured calls.
 
-All AI features call `structured()` and fall back to deterministic offline logic when it
-returns None (no API key, API error, refusal). This keeps the demo runnable without a key
-and means a flaky network never breaks a user flow.
+Providers:
+- "bedrock": Amazon Bedrock via boto3 (see `bedrock.py`), with one model per agent role.
+- "anthropic": the Claude API with `ANTHROPIC_API_KEY`, one model for everything.
+- None: offline. All AI features call `structured()` (or the harness loop) and fall back to deterministic
+  offline logic when it returns None (no credentials, API error, refusal). This keeps the demo runnable
+  without a key and means a flaky network never breaks a user flow.
 """
 
 import base64
 import logging
 import re
+from functools import cache
 from urllib.parse import unquote
 
 import anthropic
 from pydantic import BaseModel
 
 from app.core.config import get_settings
+from app.services import bedrock
 
 log = logging.getLogger(__name__)
 
 _client: anthropic.AsyncAnthropic | None = None
 
+ROLES = ("tutor", "analyst", "assistant", "research", "default")
+
+
+@cache
+def provider() -> str | None:
+    settings = get_settings()
+    choice = settings.llm_provider.lower()
+    if choice == "offline":
+        return None
+    if choice == "bedrock" or (choice == "auto" and bedrock.has_credentials()):
+        return "bedrock"
+    if choice in ("anthropic", "auto") and settings.anthropic_enabled:
+        return "anthropic"
+    return None
+
 
 def enabled() -> bool:
-    return get_settings().llm_enabled
+    return provider() is not None
+
+
+def model_for(role: str) -> str:
+    """The model an agent role runs on. The Claude API path uses one model for every role."""
+    settings = get_settings()
+    if provider() != "bedrock":
+        return settings.llm_model
+    return getattr(settings, f"{role}_model", None) or settings.default_model
+
+
+def models() -> dict[str, str]:
+    return {role: model_for(role) for role in ROLES} if enabled() else {}
 
 
 AWS_KEY_PREFIX = "aws-external-anthropic-api-key-"
@@ -62,14 +94,24 @@ async def structured[T: BaseModel](
     prompt: str,
     schema: type[T],
     *,
+    role: str = "default",
     effort: str | None = None,
     max_tokens: int = 16000,
     images: list[dict] | None = None,
 ) -> T | None:
-    """One Claude call with a validated structured result, or None if unavailable."""
+    """One model call with a validated structured result, or None if unavailable."""
     if not enabled():
         return None
     settings = get_settings()
+    if provider() == "bedrock":
+        return await bedrock.converse_structured(
+            model_for(role),
+            system,
+            [bedrock.user_message(prompt, images)],
+            schema,
+            effort=effort or settings.llm_effort,
+            max_tokens=max_tokens,
+        )
     content: list[dict] = [*(images or []), {"type": "text", "text": prompt}]
     try:
         response = await client().beta.messages.parse(

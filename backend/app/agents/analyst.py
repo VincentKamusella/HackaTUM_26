@@ -193,7 +193,7 @@ async def _offline_observation(question: str, known: bool) -> Observation:
 
 
 def observe_in_background(course_id: int, user_id: int, question: str, topic: str, refs: list[dict]) -> None:
-    """With Claude the observation costs a model call: run it after the answer was sent."""
+    """With a model the observation costs a call: run it after the answer was sent."""
 
     async def job() -> None:
         from app.database.connection import SessionLocal
@@ -373,7 +373,7 @@ async def grade_part(db: AsyncSession, course: Course, user_id: int, task: ExamT
         f"OFFICIAL SOLUTION (never reveal): {part.get('solution')}\n\nSTUDENT ANSWER:\n{answer}",
         output=PartFeedback,
         offline=lambda _: _offline_feedback(part, answer),
-        use_claude=bool(answer.strip()),
+        use_model=bool(answer.strip()),
         summary=f"Task {task.number}{part['label']}",
     )
     fb = result.output

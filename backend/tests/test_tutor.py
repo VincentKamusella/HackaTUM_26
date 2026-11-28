@@ -133,4 +133,4 @@ async def test_claude_path_uses_verifier_correction(client, student, course_id, 
     assert calls[0]["agent"] == "tutor" and "Use only the numbered sources" in calls[0]["system"]
     assert "Persona: Act as a patient tutor" in calls[0]["system"]
     assert msg["content"] == "Dijkstra needs nonnegative edges [S1]"
-    assert msg["meta"]["engine"] == "claude" and msg["meta"]["verification"]["method"] == "llm"
+    assert msg["meta"]["engine"] == "llm" and msg["meta"]["verification"]["method"] == "llm"

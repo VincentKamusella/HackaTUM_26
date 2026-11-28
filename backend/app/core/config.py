@@ -13,14 +13,23 @@ class Settings(BaseSettings):
     token_ttl_hours: int = 24 * 7
     cors_origins: list[str] = ["http://localhost:8080", "http://127.0.0.1:8080"]
 
-    # AI
+    # AI. Provider "auto": Amazon Bedrock if AWS credentials are found, else the Claude API if
+    # ANTHROPIC_API_KEY is set, else offline. "bedrock", "anthropic" or "offline" force one.
+    llm_provider: str = "auto"
     anthropic_api_key: str = ""
     # Claude Platform on AWS: a key starting with "aws-external-anthropic-api-key-" (short-term, max 12 h)
     # needs the workspace ID; the region is read from the key if AWS_REGION is not set.
     anthropic_aws_workspace_id: str = ""
-    aws_region: str = ""
-    llm_model: str = "claude-opus-5-5"
+    llm_model: str = "claude-opus-5-5"  # Claude API model (all agents) when the provider is "anthropic"
     llm_effort: str = "medium"
+
+    # Amazon Bedrock: one model per agent (inference profile IDs; eu-west-1 needs eu./global. profiles)
+    aws_region: str = ""  # Bedrock uses eu-west-1 if empty; the Claude Platform on AWS key carries its own region
+    tutor_model: str = "global.openai.gpt-6.2-sol"  # the student chatbot
+    analyst_model: str = "eu.anthropic.claude-opus-5-5"  # analysing agent and exam grader
+    assistant_model: str = "eu.anthropic.claude-opus-5-5"  # teaching-assistant agent
+    research_model: str = "eu.anthropic.claude-opus-5-5"  # research agent
+    default_model: str = "eu.anthropic.claude-opus-5-5"  # verifier and study tools
     embedding_dim: int = 384
     stt_model: str = "base"  # faster-whisper model for the mic buttons (tiny | base | small)
 
@@ -44,7 +53,8 @@ class Settings(BaseSettings):
     smtp_from: str = "lernloop@localhost"
 
     @property
-    def llm_enabled(self) -> bool:
+    def anthropic_enabled(self) -> bool:
+        """A usable Claude API (or Claude Platform on AWS) key."""
         key = self.anthropic_api_key.strip()
         if key.startswith("aws-external-anthropic-api-key-"):  # Claude Platform on AWS also needs the workspace
             return bool(self.anthropic_aws_workspace_id)

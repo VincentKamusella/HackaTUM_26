@@ -108,7 +108,8 @@ Browser ── nginx (static frontend, proxies /api and /ws) ── FastAPI ─�
                                                               │
                                                               ├── agents/      harness + tutor, research, analyst, assistant
                                                               ├── services/    retrieval, clustering, exam practice, generation, learning tools
-                                                              └── Claude API   (optional; every agent has an offline policy)
+                                                              └── Amazon Bedrock (GPT-6.2 Sol, Claude Opus 5.5) or Claude API
+                                                                  (optional; every agent has an offline policy)
 ```
 
 **Retrieval.**
@@ -118,7 +119,9 @@ Browser ── nginx (static frontend, proxies /api and /ws) ── FastAPI ─�
 - A coverage gate decides when the material does not cover a question.
 - Every chunk keeps its document, page or slide, and recording timestamp.
 
-**Agent harness** (`backend/app/agents/harness.py`). With an API key, an agent runs a tool-use loop on the Claude Messages API (`claude-opus-5-5`) with structured output. Without a key, or when the API fails, the agent's offline policy produces the same output type deterministically. Guardrails run in both cases, and each run is stored as a trace in the database. Agent internals (specs, traces, research notes) are not exposed in the UI or the API; staff only see the agents' results.
+**Models.** Each agent runs on its own model through Amazon Bedrock: the tutor (chatbot) on OpenAI GPT-6.2 Sol, and the analysing, teaching-assistant and research agents on Claude Opus 5.5. A different model checks the tutor's answers. The Claude API with a single model is the alternative.
+
+**Agent harness** (`backend/app/agents/harness.py`). With model access, an agent runs a tool-use loop with structured output (Bedrock Converse API or Claude Messages API). Without a key, or when the API fails, the agent's offline policy produces the same output type deterministically. Guardrails run in both cases, and each run is stored as a trace in the database. Agent internals (specs, traces, research notes) are not exposed in the UI or the API; staff only see the agents' results.
 
 **Closed loop.**
 1. Questions and comments are embedded, grounded in the slide they concern, and clustered.
@@ -143,7 +146,7 @@ Browser ── nginx (static frontend, proxies /api and /ws) ── FastAPI ─�
 ## 10. Risks
 
 - **Hallucinations.** Mitigated by the lecture-only rule, citations, the verifier and the research guardrails. Remaining risk: lexical checks are approximate.
-- **Gap detection quality.** Without Claude, the analysing agent uses heuristics: confusion words, repeated questions, key terms of the official solution. With Claude it reasons over the evidence.
+- **Gap detection quality.** Without a model, the analysing agent uses heuristics: confusion words, repeated questions, key terms of the official solution. With Opus 5.5 it reasons over the evidence.
 - **Privacy.** Anonymity relies on the API never exposing authors to staff. This is covered by tests.
 - **Acceptance by lecturers.** Every draft needs their approval, and the lecturer's style and template are used.
 
