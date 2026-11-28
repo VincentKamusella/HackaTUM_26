@@ -24,7 +24,7 @@ async function loadDocs() {
         <button class="btn secondary small" data-view="${d.id}">View</button>
         <button class="btn secondary small" data-homework="${d.id}" data-value="${!d.is_homework}">
           ${d.is_homework ? "Not homework" : "Mark as homework"}</button>
-        <a class="btn secondary small" href="/api/documents/${d.id}/file?token=${getToken()}">Download</a>
+        <a class="btn secondary small" href="${API_BASE}/documents/${d.id}/file?token=${getToken()}">Download</a>
         <button class="btn ghost small" data-delete="${d.id}">Delete</button>
       </div>
     </li>`).join("") : `<li class="empty">No material yet.</li>`;
@@ -56,7 +56,7 @@ async function showPreview(id) {
   document.getElementById("preview-title").textContent = doc.title;
   document.getElementById("preview-pages").innerHTML = doc.pages.map((p) => `
     <figure class="page-thumb">
-      ${doc.renderable ? `<img loading="lazy" src="/api/documents/${doc.id}/pages/${p.page}.png?token=${getToken()}" alt="Page ${p.page}">`
+      ${doc.renderable ? `<img loading="lazy" src="${API_BASE}/documents/${doc.id}/pages/${p.page}.png?token=${getToken()}" alt="Page ${p.page}">`
         : `<pre class="page-text">${esc(p.text)}</pre>`}
       <figcaption class="small muted">Page ${p.page} · ${esc(p.heading)}</figcaption>
     </figure>`).join("");

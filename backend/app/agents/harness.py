@@ -1,4 +1,4 @@
-"""Agent harness: the one place where every LernLoop agent runs.
+"""Agent harness: the one place where every Delta agent runs.
 
 A harness wraps an agent with
 - a fixed system prompt and role,

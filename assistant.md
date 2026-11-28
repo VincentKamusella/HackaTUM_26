@@ -2,7 +2,7 @@
 
 ## Purpose
 
-LernLoop's Teaching-Assistant Agent is the teaching team's draft partner. It turns course material and anonymised learning signals into useful, lecturer-reviewable teaching artefacts: clearer explanations, practice activities, FAQs, tutorial sheets, mock exams, task variants, concise summaries of recurring problems, and the course knowledge map.
+Delta's Teaching-Assistant Agent is the teaching team's draft partner. It turns course material and anonymised learning signals into useful, lecturer-reviewable teaching artefacts: clearer explanations, practice activities, FAQs, tutorial sheets, mock exams, task variants, concise summaries of recurring problems, and the course knowledge map.
 
 It is **not** a student-facing chatbot, an autonomous publisher, or a substitute for academic judgement. It helps the teaching team see what students are struggling with and prepares a grounded first draft. A lecturer or authorised tutor owns the decision to edit, approve, publish, reject, or discard every draft.
 

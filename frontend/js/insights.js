@@ -21,7 +21,7 @@ const Insights = {
       <li><div class="row between"><strong>${esc(m.topic)}</strong><span class="badge">${SOURCE_LABELS[m.source] || m.source}</span></div>
         <div>${esc(m.text)}</div><div class="small muted">${esc(m.evidence)}</div></li>`).join("")
       : `<li class="empty">No misconceptions detected yet.</li>`;
-    const url = `/api/courses/${this.course.id}/digest.html?token=${getToken()}`;
+    const url = `${API_BASE}/courses/${this.course.id}/digest.html?token=${getToken()}`;
     document.getElementById("digest-frame").src = url;
     document.getElementById("digest-open").href = url;
   },

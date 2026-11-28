@@ -128,7 +128,7 @@ const Router = {
     const t = this.titles[name] || {};
     document.getElementById("view-title").textContent = t.title || "";
     document.getElementById("view-subtitle").textContent = t.subtitle || "";
-    document.title = `${t.title} · LernLoop`;
+    document.title = `${t.title} · Delta`;
     document.body.classList.remove("nav-open");
     if (location.hash.slice(1) !== name) history.replaceState(null, "", `#${name}`);
     this.current = name;

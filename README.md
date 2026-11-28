@@ -1,4 +1,4 @@
-# LernLoop – an AI learning platform for university courses
+# Delta – an AI learning platform for university courses
 
 Hackathon project (challenge by [Reply](https://www.reply.com)): make everyday university life easier with AI for students, tutors and lecturers. The current implementation state, how to run it and the demo script are in [STATE.md](STATE.md).
 
@@ -133,6 +133,8 @@ Browser ── nginx (static frontend, proxies /api and /ws) ── FastAPI ─�
 **Real time.** WebSockets per course carry new questions, cluster comments, replies, published material and live signals.
 
 **Integration.** LTI 1.1 launch from Moodle or ILIAS.
+
+**Deployment.** Static frontend on Vercel, backend with Postgres/pgvector and upload storage on Railway; see [DEPLOY.md](DEPLOY.md).
 
 ## 9. Demo (about 3 minutes)
 

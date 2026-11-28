@@ -1,17 +1,23 @@
+import json
 from functools import lru_cache
+from typing import Annotated
 
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    app_name: str = "LernLoop"
-    database_url: str = "postgresql+asyncpg://lernloop:lernloop@localhost:5433/lernloop"
+    app_name: str = "Delta"
+    database_url: str = "postgresql+asyncpg://delta:delta@localhost:5433/delta"
     storage_dir: str = "./storage"
     secret_key: str = "dev-only-secret-key-change-me-in-production"
     token_ttl_hours: int = 24 * 7
-    cors_origins: list[str] = ["http://localhost:8080", "http://127.0.0.1:8080"]
+    # Origins allowed to call the API from a browser (comma-separated or JSON list in the env), plus an
+    # optional regex for Vercel preview deployments, e.g. https://delta-[a-z0-9-]+\.vercel\.app
+    cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:8080", "http://127.0.0.1:8080"]
+    cors_origin_regex: str = ""
 
     # AI. Provider "auto": Amazon Bedrock if AWS credentials are found, else the Claude API if
     # ANTHROPIC_API_KEY is set, else offline. "bedrock", "anthropic" or "offline" force one.
@@ -44,7 +50,7 @@ class Settings(BaseSettings):
     seed_demo: bool = True
 
     # LMS integration (LTI 1.1 basic launch from Moodle / ILIAS)
-    lti_consumer_key: str = "lernloop"
+    lti_consumer_key: str = "delta"
     lti_shared_secret: str = ""
     lti_launch_url: str = ""  # set if the public URL differs from what the backend sees
 
@@ -53,7 +59,26 @@ class Settings(BaseSettings):
     smtp_port: int = 587
     smtp_user: str = ""
     smtp_password: str = ""
-    smtp_from: str = "lernloop@localhost"
+    smtp_from: str = "delta@localhost"
+
+    @field_validator("database_url")
+    @classmethod
+    def _asyncpg_url(cls, url: str) -> str:
+        """Hosted Postgres (Railway, Neon, ...) hands out postgres:// URLs; the app needs the asyncpg driver."""
+        for prefix in ("postgres://", "postgresql://"):
+            if url.startswith(prefix):
+                return "postgresql+asyncpg://" + url[len(prefix) :]
+        return url
+
+    @field_validator("cors_origins", mode="before")
+    @classmethod
+    def _split_origins(cls, value):
+        if isinstance(value, str):
+            value = value.strip()
+            if value.startswith("["):
+                return json.loads(value)
+            return [o.strip().rstrip("/") for o in value.split(",") if o.strip()]
+        return value
 
     @property
     def anthropic_enabled(self) -> bool:

@@ -27,7 +27,7 @@ const Live = {
     const hot = document.getElementById("live-hot");
     hot.innerHTML = state.hot_slides.length ? state.hot_slides.map((s) => `
       <figure class="page-thumb">
-        <img src="/api/documents/${s.document_id}/pages/${s.page}.png?token=${getToken()}" alt="Slide ${s.page}"
+        <img src="${API_BASE}/documents/${s.document_id}/pages/${s.page}.png?token=${getToken()}" alt="Slide ${s.page}"
              onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'page-text',textContent:'Slide ${s.page}'}))">
         <figcaption class="small"><strong>${s.count}×</strong> slide ${s.page}: ${esc(s.heading)}</figcaption>
       </figure>`).join("") : `<p class="empty">No signals right now.</p>`;

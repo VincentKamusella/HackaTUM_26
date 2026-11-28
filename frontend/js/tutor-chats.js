@@ -284,7 +284,7 @@ const ChatList = {
   async exportChat(c) {
     try {
       const msgs = await api(`${this.base()}/history?session=${encodeURIComponent(c.id)}`);
-      const lines = [`# ${c.title}`, "", `_Exported from LernLoop, ${new Date().toLocaleString()}_`, ""];
+      const lines = [`# ${c.title}`, "", `_Exported from Delta, ${new Date().toLocaleString()}_`, ""];
       for (const m of msgs) {
         lines.push(m.role === "user" ? `**You:** ${m.content}` : `**Delia:** ${m.content}`);
         if (m.sources?.length) lines.push("", `Sources: ${m.sources.map((s) => s.label).join(", ")}`);

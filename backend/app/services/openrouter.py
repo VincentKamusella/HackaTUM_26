@@ -84,7 +84,7 @@ async def chat_structured[T: BaseModel](
     key = get_settings().openrouter_api_key
     if not key:
         return None
-    headers = {"Authorization": f"Bearer {key}", "X-Title": "LernLoop"}
+    headers = {"Authorization": f"Bearer {key}", "X-Title": "Delta"}
     async with httpx.AsyncClient(timeout=300) as http:
         for attempt in range(2):  # second attempt only if the model rejects response_format
             convo = list(messages)

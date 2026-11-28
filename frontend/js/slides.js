@@ -30,7 +30,7 @@ const Slides = {
     document.getElementById("slide-title").textContent = this.doc.title;
     document.getElementById("page-indicator").textContent = `${this.page} / ${this.doc.pages.length}`;
     document.getElementById("viewer-page").innerHTML = this.doc.renderable
-      ? `<img src="/api/documents/${this.doc.id}/pages/${this.page}.png?token=${getToken()}" alt="${esc(current.heading)}">`
+      ? `<img src="${API_BASE}/documents/${this.doc.id}/pages/${this.page}.png?token=${getToken()}" alt="${esc(current.heading)}">`
       : `<div class="page-text">${esc(current.text)}</div>`;
     document.getElementById("slide-modal").classList.remove("hidden");
   },

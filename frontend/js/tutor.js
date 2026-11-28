@@ -348,7 +348,7 @@ const Tutor = {
   },
 
   fileUrl(f) {
-    return f.url || `/api/courses/${this.courseId}/tutor/files/${f.id}?token=${encodeURIComponent(getToken() || "")}`;
+    return f.url || `${API_BASE}/courses/${this.courseId}/tutor/files/${f.id}?token=${encodeURIComponent(getToken() || "")}`;
   },
 
   fileHtml(f, link = true) {

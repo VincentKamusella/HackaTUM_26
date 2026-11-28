@@ -1,8 +1,8 @@
 # Project State
 
-Working name: **LernLoop**. The concept is in [README.md](README.md). This file describes what is built, how to run it and how to demo it.
+Working name: **Delta**. The concept is in [README.md](README.md). This file describes what is built, how to run it and how to demo it.
 
-Last updated after iteration 31.
+Last updated after iteration 32.
 
 ## How to run
 
@@ -11,6 +11,8 @@ cp .env.example .env            # optional: AWS Bedrock credentials (or ANTHROPI
 docker compose up --build -d    # dev: docker-compose.override.yml adds live code mounts + auto-reload
 ```
 
+For the public deployment (Vercel frontend, Railway backend) see [DEPLOY.md](DEPLOY.md).
+
 For a production-like run without the dev override: `docker compose -f docker-compose.yml up --build -d`.
 
 | Service  | URL                                |
@@ -18,7 +20,7 @@ For a production-like run without the dev override: `docker compose -f docker-co
 | App      | http://localhost:8080              |
 | API      | http://localhost:8000/api/health   |
 | API docs | http://localhost:8000/docs         |
-| Postgres | localhost:5433 (lernloop/lernloop) |
+| Postgres | localhost:5433 (delta/delta) |
 
 The database is seeded on the first start. Run `docker compose down -v` to wipe and re-seed it; this is also needed after schema changes, because there are no migrations.
 
@@ -133,6 +135,7 @@ Offline, the diagnosis matches the typed steps against the typical mistakes stor
 | 29 | Concept map down to atomic skills (DAG), focus-map UI, solution upload with error diagnosis and root-cause path, check questions close gaps, second course Thermodynamics I, research-bundle import (Claude), analysis agent with proposed map nodes, KaTeX formulas, "My focus" removed (app starts on the AI tutor) | done |
 | 30 | Amazon Bedrock backend with per-agent models; Bedrock API key detection | done |
 | 31 | OpenRouter backend for single agents (`openrouter:` models); research agent on Claude Opus 5.5 via OpenRouter, other agents on Haiku 5.5 under the hackathon account policy | done |
+| 32 | Renamed to Delta; deployment: static frontend on Vercel (`vercel.json`, `BACKEND_URL`), backend + pgvector + volume on Railway (`backend/railway.json`), configurable CORS, `$PORT` | done |
 
 ## Features by role
 
@@ -192,7 +195,7 @@ backend/app/agents/
 
 With a model, the analysing agent's observation of a tutor turn runs in the background after the answer is sent. Offline it runs inline.
 
-The agent layer is internal: there is no UI view and no API endpoint for harness specs, run traces or research notes. Traces are still written to the `agent_runs` table for debugging (`docker compose exec db psql -U lernloop -c 'select agent, task, status from agent_runs'`).
+The agent layer is internal: there is no UI view and no API endpoint for harness specs, run traces or research notes. Traces are still written to the `agent_runs` table for debugging (`docker compose exec db psql -U delta -c 'select agent, task, status from agent_runs'`).
 
 ## Concept map (iteration 29)
 
@@ -240,7 +243,7 @@ backend/app/
     exam_service.py, variant_service.py, exercise_service.py, dialog_service.py,
     learning_service.py, live_service.py, insights_service.py, peer_service.py, export_service.py
   seed/                     English demo course, PDF/PPTX generators, seeding
-backend/tests/              pytest suite (separate lernloop_test DB)
+backend/tests/              pytest suite (separate delta_test DB)
 frontend/
   index.html                login and course selection
   pages/                    student.html, lecturer.html, course.html (shared sidebar shell)

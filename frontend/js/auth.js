@@ -55,7 +55,7 @@ function renderShell(user, course, nav) {
   sidebar.querySelector("#me-export").onclick = async () => {
     const data = await api("/auth/me/export");
     const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
-    Object.assign(document.createElement("a"), { href: url, download: `lernloop-data-${user.username}.json` }).click();
+    Object.assign(document.createElement("a"), { href: url, download: `delta-data-${user.username}.json` }).click();
     URL.revokeObjectURL(url);
   };
   sidebar.querySelector("#me-delete").onclick = async () => {
