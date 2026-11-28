@@ -11,6 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import hash_password
 from app.models import Course, Enrollment, Role, User
+from app.seed import content, generate
+from app.services.document_processor import store_and_ingest
 
 log = logging.getLogger(__name__)
 
@@ -53,4 +55,20 @@ async def seed_demo(db: AsyncSession) -> Course | None:
     for user in users.values():
         db.add(Enrollment(user_id=user.id, course_id=course.id, role=user.role))
     await db.commit()
+    await seed_documents(db, course, uploaded_by=users["prof"].id)
     return course
+
+
+async def seed_documents(db: AsyncSession, course: Course, uploaded_by: int) -> None:
+    files = [
+        ("v03_sortieren.pdf", generate.slides_pdf(content.LECTURE_SORTING), content.LECTURE_SORTING, "slides"),
+        ("v05_dynamische_programmierung.pdf", generate.slides_pdf(content.LECTURE_DP), content.LECTURE_DP, "slides"),
+        ("v06_kuerzeste_wege.pptx", generate.slides_pptx(content.LECTURE_GRAPHS), content.LECTURE_GRAPHS, "slides"),
+        ("altklausur_wise2526.pdf", generate.text_pdf(content.OLD_EXAM), content.OLD_EXAM, "exam"),
+        ("uebungsblatt_06.pdf", generate.text_pdf(content.EXERCISE_SHEET), content.EXERCISE_SHEET, "exercise"),
+    ]
+    for filename, data, spec, kind in files:
+        await store_and_ingest(
+            db, course, filename=filename, data=data, title=spec["title"], kind=kind,
+            lecture_number=spec.get("lecture"), is_homework=kind == "exercise", uploaded_by=uploaded_by,
+        )

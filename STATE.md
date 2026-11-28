@@ -24,7 +24,7 @@ Tests: `docker compose exec backend pytest -q`
 |---|-----------|--------|
 | 1 | Infrastructure (FastAPI, frontend, Docker) | done |
 | 2 | Database (courses, questions, documents) | done |
-| 3 | Document ingestion (PDF/PPTX) | open |
+| 3 | Document ingestion (PDF/PPTX) | done |
 | 4 | AI tutor (RAG + sources + verifier) | open |
 | 5 | Student feedback (questions, upvotes) | open |
 | 6 | Lecturer dashboard (clustering) | open |
@@ -40,6 +40,12 @@ Tests: `docker compose exec backend pytest -q`
 - Auth: bcrypt + JWT bearer tokens (`/api/auth/login|register|me`). Course roles via enrollments (student / tutor / lecturer), join by course code.
 - Demo seed on first start: users `prof`, `tutor`, `anna`, `ben`, `chris` (password `demo`), course `IN0007 Algorithmen und Datenstrukturen` (join code `ADS2026`).
 - Frontend: login page with demo-user buttons, course list, join/create course.
+- Ingestion (`services/document_processor.py`): PDF (PyMuPDF), PPTX (python-pptx incl. speaker notes), TXT/MD. Page/slide numbers preserved per chunk; running headers/footers stripped; long pages split on paragraphs.
+- Embeddings (`services/embedding_service.py`): local feature-hashing (word/bigram/char-4-gram, 384 dims, DE/EN stopwords, light stemming). Offline and deterministic; stored in pgvector.
+- Style profile learned from slides (language, density, notation, key terms, PPTX template) and shown on the knowledge-base page.
+- PDF pages rendered to PNG on demand (`/api/documents/{id}/pages/{n}.png`), cached in storage.
+- Demo seed generates real files: 2 PDF lectures (Sortieren, Dynamische Programmierung), 1 PPTX lecture (Kürzeste Wege), Altklausur with solutions, graded exercise sheet (homework mode).
+- Frontend: `pages/course.html` knowledge base (upload, preview pages, homework toggle, delete, learned style).
 - Tests: separate `lernloop_test` DB, recreated per run (`backend/tests/conftest.py`).
 
 ## Known limitations

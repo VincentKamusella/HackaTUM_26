@@ -64,3 +64,36 @@ class CourseOut(ORM):
 
 class JoinIn(BaseModel):
     join_code: str
+
+
+# --- documents --------------------------------------------------------------
+class DocumentOut(ORM):
+    id: int
+    course_id: int
+    title: str
+    kind: str
+    filename: str
+    lecture_number: int | None
+    page_count: int
+    status: str
+    error: str | None
+    is_homework: bool
+    created_at: datetime
+
+
+class DocumentPage(BaseModel):
+    page: int
+    heading: str
+    text: str
+
+
+class DocumentDetail(DocumentOut):
+    pages: list[DocumentPage] = []
+    renderable: bool = False
+
+
+class DocumentUpdate(BaseModel):
+    title: str | None = None
+    kind: str | None = Field(default=None, pattern="^(slides|script|exercise|exam|recording|other)$")
+    lecture_number: int | None = None
+    is_homework: bool | None = None

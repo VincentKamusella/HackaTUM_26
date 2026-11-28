@@ -1,0 +1,9 @@
+/* Lecturer-specific styles: knowledge base, dashboard */
+.page-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.page-thumb { margin: 0; }
+.page-thumb img { width: 100%; border-radius: 8px; border: 1px solid var(--border); display: block; }
+.page-text {
+  white-space: pre-wrap; font-family: var(--font); font-size: 12px; margin: 0;
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px;
+  padding: 10px; aspect-ratio: 16 / 9; overflow: auto;
+}

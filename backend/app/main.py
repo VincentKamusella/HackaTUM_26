@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import auth, courses, health
+from app.api.routes import auth, courses, documents, health
 from app.core.config import get_settings
 from app.database.connection import SessionLocal, init_db
 from app.seed.demo import seed_demo
@@ -31,5 +31,5 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for router in (health.router, auth.router, courses.router):
+for router in (health.router, auth.router, courses.router, documents.router):
     app.include_router(router, prefix="/api")

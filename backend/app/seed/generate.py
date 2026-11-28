@@ -1,0 +1,74 @@
+"""Render the demo content into real PDF / PPTX files (so ingestion runs on genuine documents)."""
+
+import io
+
+import pymupdf
+from pptx import Presentation
+from pptx.dml.color import RGBColor
+from pptx.util import Inches, Pt
+
+FONT_DIR = "/usr/share/fonts/truetype/dejavu"
+PRIMARY = (0.12, 0.23, 0.54)
+SLIDE_W, SLIDE_H = 960, 540
+
+
+def _fonts(page: pymupdf.Page) -> None:
+    page.insert_font(fontname="dv", fontfile=f"{FONT_DIR}/DejaVuSans.ttf")
+    page.insert_font(fontname="dvb", fontfile=f"{FONT_DIR}/DejaVuSans-Bold.ttf")
+
+
+def slides_pdf(lecture: dict, course_code: str = "ADS") -> bytes:
+    doc = pymupdf.open()
+    total = len(lecture["slides"])
+    for number, (title, bullets) in enumerate(lecture["slides"], start=1):
+        page = doc.new_page(width=SLIDE_W, height=SLIDE_H)
+        _fonts(page)
+        page.draw_rect(pymupdf.Rect(0, 0, SLIDE_W, 82), color=None, fill=PRIMARY)
+        page.insert_textbox(pymupdf.Rect(40, 24, SLIDE_W - 40, 80), title, fontname="dvb", fontsize=26,
+                            color=(1, 1, 1))
+        y = 112
+        for bullet in bullets:
+            rect = pymupdf.Rect(70, y, SLIDE_W - 60, y + 90)
+            left = page.insert_textbox(rect, bullet, fontname="dv", fontsize=19, color=(0.1, 0.1, 0.15))
+            page.draw_rect(pymupdf.Rect(50, y + 8, 58, y + 16), color=None, fill=PRIMARY)
+            y += (90 - left) + 14 if left >= 0 else 90
+        page.draw_line((40, SLIDE_H - 34), (SLIDE_W - 40, SLIDE_H - 34), color=(0.8, 0.82, 0.88), width=0.8)
+        footer = f"{course_code} · Vorlesung {lecture['lecture']} · Folie {number}/{total}"
+        page.insert_text((40, SLIDE_H - 16), footer, fontname="dv", fontsize=10, color=(0.45, 0.47, 0.55))
+    return doc.tobytes()
+
+
+def text_pdf(spec: dict) -> bytes:
+    """A4 document (exam, exercise sheet): one page per section."""
+    doc = pymupdf.open()
+    for heading, paragraphs in spec["pages"]:
+        page = doc.new_page(width=595, height=842)
+        _fonts(page)
+        page.insert_textbox(pymupdf.Rect(56, 56, 539, 110), heading, fontname="dvb", fontsize=15)
+        y = 110
+        for para in paragraphs:
+            rect = pymupdf.Rect(56, y, 539, y + 160)
+            left = page.insert_textbox(rect, para, fontname="dv", fontsize=11)
+            y += (160 - left) + 10 if left >= 0 else 160
+    return doc.tobytes()
+
+
+def slides_pptx(lecture: dict) -> bytes:
+    prs = Presentation()
+    prs.slide_width, prs.slide_height = Inches(13.333), Inches(7.5)
+    layout = prs.slide_layouts[1]  # Title and Content
+    for title, bullets in lecture["slides"]:
+        slide = prs.slides.add_slide(layout)
+        slide.shapes.title.text = title
+        title_run = slide.shapes.title.text_frame.paragraphs[0].runs[0]
+        title_run.font.color.rgb = RGBColor(0x1F, 0x3B, 0x8A)
+        title_run.font.bold = True
+        body = slide.placeholders[1].text_frame
+        body.clear()
+        for i, bullet in enumerate(bullets):
+            para = body.paragraphs[0] if i == 0 else body.add_paragraph()
+            para.text = bullet
+            para.font.size = Pt(22)
+    out = io.BytesIO()
+    prs.save(out)
+    return out.getvalue()

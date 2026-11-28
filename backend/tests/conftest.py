@@ -1,6 +1,7 @@
 """Test fixtures. Tests run against a dedicated `<db>_test` Postgres database."""
 
 import os
+import shutil
 
 import asyncpg
 import pytest
@@ -33,6 +34,7 @@ async def _ensure_database() -> None:
 
 @pytest.fixture(scope="session", autouse=True)
 async def database():
+    shutil.rmtree(os.environ["STORAGE_DIR"], ignore_errors=True)
     await _ensure_database()
     await init_db()
     async with engine.begin() as conn:

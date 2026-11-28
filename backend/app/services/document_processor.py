@@ -1,0 +1,288 @@
+"""Extract text from course documents while keeping page/slide references, then chunk + embed."""
+
+import logging
+import re
+import uuid
+from dataclasses import dataclass
+from pathlib import Path
+
+import pymupdf
+from pptx import Presentation
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import get_settings
+from app.models import Chunk, Course, Document
+from app.services.embedding_service import embed, keywords
+
+log = logging.getLogger(__name__)
+
+MAX_CHUNK_CHARS = 1100
+SUPPORTED_SUFFIXES = {".pdf", ".pptx", ".txt", ".md"}
+
+
+@dataclass
+class Page:
+    number: int  # 1-based
+    heading: str
+    text: str
+
+
+def _clean(text: str) -> str:
+    text = text.replace(" ", " ")
+    text = re.sub(r"[ \t]+", " ", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
+
+
+def _first_line(text: str) -> str:
+    for line in text.splitlines():
+        if line.strip():
+            return line.strip()[:200]
+    return ""
+
+
+def extract_pdf(path: Path) -> list[Page]:
+    pages = []
+    with pymupdf.open(path) as doc:
+        for i, page in enumerate(doc, start=1):
+            text = _clean(page.get_text("text"))
+            pages.append(Page(i, _first_line(text), text))
+    return pages
+
+
+def extract_pptx(path: Path) -> list[Page]:
+    pages = []
+    for i, slide in enumerate(Presentation(str(path)).slides, start=1):
+        title = slide.shapes.title.text_frame.text.strip() if slide.shapes.title is not None else ""
+        parts = []
+        for shape in slide.shapes:
+            if shape.has_text_frame and shape != slide.shapes.title:
+                for para in shape.text_frame.paragraphs:
+                    line = "".join(run.text for run in para.runs).strip()
+                    if line:
+                        parts.append(("  " * para.level) + "- " + line)
+        if slide.has_notes_slide:
+            notes = slide.notes_slide.notes_text_frame.text.strip()
+            if notes:
+                parts.append(f"Notizen: {notes}")
+        body = "\n".join(parts)
+        text = _clean(f"{title}\n{body}" if title else body)
+        pages.append(Page(i, title or _first_line(text), text))
+    return pages
+
+
+def extract_text_file(path: Path) -> list[Page]:
+    """Plain text / markdown: pages separated by form feeds or '---' lines."""
+    raw = path.read_text(encoding="utf-8", errors="replace")
+    blocks = [b for b in re.split(r"\f|\n-{3,}\n", raw) if b.strip()]
+    return [Page(i, _first_line(b).lstrip("# "), _clean(b)) for i, b in enumerate(blocks, start=1)]
+
+
+def strip_repeated_lines(pages: list[Page], min_share: float = 0.6, edge: int = 2) -> list[Page]:
+    """Remove running headers/footers: lines near the top/bottom edge (digits ignored) present on most pages."""
+    if len(pages) < 3:
+        return pages
+
+    def norm(line: str) -> str:
+        return re.sub(r"\d+", "#", line.strip().lower())
+
+    def edge_lines(page: Page) -> set[str]:
+        lines = [ln for ln in page.text.splitlines() if ln.strip()]
+        return {norm(ln) for ln in lines[:edge] + lines[-edge:]}
+
+    counts: dict[str, int] = {}
+    for page in pages:
+        for key in edge_lines(page):
+            counts[key] = counts.get(key, 0) + 1
+    repeated = {k for k, c in counts.items() if c / len(pages) >= min_share}
+    if not repeated:
+        return pages
+    for page in pages:
+        lines = page.text.splitlines()
+        non_empty = [i for i, ln in enumerate(lines) if ln.strip()]
+        edge_idx = set(non_empty[:edge] + non_empty[-edge:])
+        page.text = "\n".join(
+            ln for i, ln in enumerate(lines) if not (i in edge_idx and norm(ln) in repeated)
+        ).strip()
+        if norm(page.heading) in repeated:
+            page.heading = _first_line(page.text)
+    return pages
+
+
+def extract(path: Path) -> list[Page]:
+    suffix = path.suffix.lower()
+    if suffix == ".pdf":
+        pages = extract_pdf(path)
+    elif suffix == ".pptx":
+        pages = extract_pptx(path)
+    elif suffix in (".txt", ".md"):
+        pages = extract_text_file(path)
+    else:
+        raise ValueError(f"Nicht unterstütztes Format: {suffix}")
+    return strip_repeated_lines(pages)
+
+
+def chunk_page(page: Page) -> list[str]:
+    """One chunk per page; long pages are split on paragraph boundaries, keeping the heading."""
+    if len(page.text) <= MAX_CHUNK_CHARS:
+        return [page.text] if page.text else []
+    chunks, current = [], ""
+    for para in re.split(r"\n\s*\n|\n(?=[-•])", page.text):
+        if current and len(current) + len(para) > MAX_CHUNK_CHARS:
+            chunks.append(current.strip())
+            current = f"{page.heading}\n" if page.heading else ""
+        current += para + "\n"
+    if current.strip():
+        chunks.append(current.strip())
+    return chunks
+
+
+async def ingest_document(db: AsyncSession, document: Document) -> int:
+    """Extract, chunk and embed a document. Returns the number of chunks."""
+    try:
+        pages = extract(Path(document.path))
+        await db.execute(delete(Chunk).where(Chunk.document_id == document.id))
+        count = 0
+        for page in pages:
+            for idx, text in enumerate(chunk_page(page)):
+                db.add(
+                    Chunk(
+                        document_id=document.id,
+                        course_id=document.course_id,
+                        page=page.number,
+                        chunk_index=idx,
+                        heading=page.heading,
+                        text=text,
+                        embedding=embed(f"{page.heading}\n{text}"),
+                    )
+                )
+                count += 1
+        document.page_count = len(pages)
+        document.status = "ready"
+        document.error = None
+        await db.commit()
+        log.info("Ingested %s: %d pages, %d chunks", document.filename, len(pages), count)
+        return count
+    except Exception as exc:  # report any parsing failure on the document instead of crashing
+        await db.rollback()
+        log.exception("Ingestion failed for %s", document.filename)
+        document.status = "failed"
+        document.error = str(exc)
+        await db.commit()
+        return 0
+
+
+def render_page_png(path: Path, page_number: int, cache_dir: Path, zoom: float = 1.5) -> Path:
+    """Render a PDF page to PNG (cached)."""
+    out = cache_dir / f"page-{page_number}.png"
+    if out.exists():
+        return out
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    with pymupdf.open(path) as doc:
+        if not 1 <= page_number <= doc.page_count:
+            raise IndexError("page out of range")
+        pix = doc[page_number - 1].get_pixmap(matrix=pymupdf.Matrix(zoom, zoom))
+        pix.save(out)
+    return out
+
+
+_NOTATION_PATTERNS = {
+    "O-Notation": r"\b[OΘΩ]\([^)]+\)",
+    "Summenzeichen": r"[∑Σ]",
+    "Rekurrenzen T(n)": r"\bT\(n\)",
+    "Pseudocode": r"\b(for|while|return|if)\b.*:",
+    "Mengen-Notation": r"[∈∪∩⊆]",
+}
+
+
+def analyze_style(pages: list[Page]) -> dict:
+    """Heuristic style profile of a lecturer's slides (language, density, notation, wording)."""
+    if not pages:
+        return {}
+    text = "\n".join(p.text for p in pages)
+    words = re.findall(r"\w+", text.lower())
+    german_markers = sum(words.count(w) for w in ("und", "der", "die", "das", "ist", "nicht", "wir"))
+    english_markers = sum(words.count(w) for w in ("and", "the", "is", "not", "we", "of"))
+    lines_per_page = [max(0, len([ln for ln in p.text.splitlines() if ln.strip()]) - 1) for p in pages]
+    words_per_page = [len(re.findall(r"\w+", p.text)) for p in pages]
+    notation = [name for name, pat in _NOTATION_PATTERNS.items() if re.search(pat, text)]
+    headings = [p.heading for p in pages if p.heading][:12]
+    return {
+        "language": "de" if german_markers >= english_markers else "en",
+        "avg_points_per_slide": round(sum(lines_per_page) / len(pages), 1),
+        "avg_words_per_slide": round(sum(words_per_page) / len(pages)),
+        "notation": notation,
+        "example_headings": headings,
+        "key_terms": keywords([p.text for p in pages], top=12),
+        "addresses_students_as": "wir" if re.search(r"\bwir\b", text, re.I) else "neutral",
+        "uses_examples": bool(re.search(r"\bBeispiel\b|\bexample\b", text, re.I)),
+    }
+
+
+async def refresh_style_profile(db: AsyncSession, course: Course) -> dict:
+    """Recompute the course style profile from all slide/script documents in the knowledge base."""
+    rows = await db.execute(
+        select(Chunk.document_id, Chunk.page, Chunk.heading, Chunk.text, Document.filename)
+        .join(Document, Document.id == Chunk.document_id)
+        .where(Chunk.course_id == course.id, Document.kind.in_(["slides", "script"]), Document.status == "ready")
+        .order_by(Chunk.document_id, Chunk.page, Chunk.chunk_index)
+    )
+    pages: dict[tuple[int, int], Page] = {}
+    template_id = None
+    for doc_id, page_no, heading, text, filename in rows.all():
+        key = (doc_id, page_no)
+        if key in pages:
+            pages[key].text += "\n" + text
+        else:
+            pages[key] = Page(page_no, heading, text)
+        if filename.lower().endswith(".pptx"):
+            template_id = doc_id
+    profile = analyze_style(list(pages.values()))
+    if profile:
+        profile["template_document_id"] = template_id
+        # keep an LLM-written description if one exists
+        profile["description"] = (course.style_profile or {}).get("description", "")
+    course.style_profile = profile
+    await db.commit()
+    return profile
+
+
+def storage_root() -> Path:
+    return Path(get_settings().storage_dir)
+
+
+async def store_and_ingest(
+    db: AsyncSession,
+    course: Course,
+    *,
+    filename: str,
+    data: bytes,
+    title: str,
+    kind: str,
+    lecture_number: int | None = None,
+    is_homework: bool = False,
+    uploaded_by: int | None = None,
+) -> Document:
+    """Persist an uploaded file, ingest it into the knowledge base and refresh the style profile."""
+    target_dir = storage_root() / str(course.id)
+    target_dir.mkdir(parents=True, exist_ok=True)
+    safe_name = Path(filename).name.replace(" ", "_")
+    path = target_dir / f"{uuid.uuid4().hex[:8]}_{safe_name}"
+    path.write_bytes(data)
+    document = Document(
+        course_id=course.id,
+        title=title or Path(filename).stem,
+        kind=kind,
+        filename=safe_name,
+        path=str(path),
+        lecture_number=lecture_number,
+        is_homework=is_homework,
+        uploaded_by=uploaded_by,
+    )
+    db.add(document)
+    await db.commit()
+    await ingest_document(db, document)
+    if kind in ("slides", "script") and document.status == "ready":
+        await refresh_style_profile(db, course)
+    return document
