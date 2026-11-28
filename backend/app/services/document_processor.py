@@ -353,4 +353,7 @@ async def store_and_ingest(
     await ingest_document(db, document)
     if kind in ("slides", "script") and document.status == "ready":
         await refresh_style_profile(db, course)
+        from app.services.learning_service import build_flashcards
+
+        await build_flashcards(db, document)
     return document

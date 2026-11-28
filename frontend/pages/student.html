@@ -7,6 +7,7 @@
   <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/css/style.css">
   <link rel="stylesheet" href="/css/student.css">
+  <link rel="stylesheet" href="/css/lecturer.css">
 </head>
 <body>
   <header class="app-header"></header>
@@ -17,6 +18,7 @@
       <button class="tab" data-panel="panel-questions">Fragen</button>
       <button class="tab" data-panel="panel-exercises">Üben</button>
       <button class="tab" data-panel="panel-dialog">Erklären &amp; Prüfen</button>
+      <button class="tab" data-panel="panel-learning">Lernplan</button>
       <button class="tab" data-panel="panel-materials">Neues Material</button>
     </nav>
 
@@ -155,6 +157,33 @@
       </div>
     </section>
 
+    <!-- Study plan, knowledge map, flashcards -->
+    <section class="tab-panel" id="panel-learning" data-group="student">
+      <div class="grid grid-2" style="align-items:start">
+        <section class="card">
+          <h3>Klausur-Countdown</h3>
+          <div class="row" id="countdown"></div>
+          <p class="small muted">Adaptiv: Themen mit hoher Klausurrelevanz und Lücken zuerst, fehlende Grundlagen vorgezogen, Wiederholung nach 3 und 7 Tagen.</p>
+          <ul class="list" id="plan"></ul>
+        </section>
+        <section class="card">
+          <div class="row between"><h3>Karteikarten</h3><span class="small muted" id="card-stats"></span></div>
+          <p class="small muted">Automatisch aus den Folien erzeugt, Wiederholung mit Spaced Repetition (SM-2).</p>
+          <div id="card-area"></div>
+        </section>
+      </div>
+      <section class="card viz-root" style="margin-top:16px">
+        <div class="row between">
+          <h3>Wissenslandkarte</h3>
+          <span class="small muted">Farbe = wie gut du das Thema beherrschst · ⚠ = Grundlage fehlt · Klick öffnet die Folie</span>
+        </div>
+        <div id="kmap" class="kmap"></div>
+        <div class="heat-scale">kaum beherrscht
+          <span class="sw heat-cell" data-level="1" style="width:18px;height:10px"></span><span class="sw heat-cell" data-level="2" style="width:18px;height:10px"></span><span class="sw heat-cell" data-level="3" style="width:18px;height:10px"></span><span class="sw heat-cell" data-level="4" style="width:18px;height:10px"></span><span class="sw heat-cell" data-level="5" style="width:18px;height:10px"></span><span class="sw heat-cell" data-level="6" style="width:18px;height:10px"></span>
+          sicher</div>
+      </section>
+    </section>
+
     <!-- Published material -->
     <section class="tab-panel" id="panel-materials" data-group="student">
       <p class="muted">Von den Lehrenden geprüft und freigegeben, entstanden aus euren Fragen.</p>
@@ -170,6 +199,7 @@
   <script src="/js/materials.js"></script>
   <script src="/js/exercises.js"></script>
   <script src="/js/dialog.js"></script>
+  <script src="/js/learning.js"></script>
   <script src="/js/notifications.js"></script>
   <script src="/js/student.js"></script>
 </body>

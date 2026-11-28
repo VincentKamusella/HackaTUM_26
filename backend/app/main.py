@@ -12,6 +12,7 @@ from app.api.routes import (
     documents,
     exercises,
     health,
+    learning,
     live,
     materials,
     questions,
@@ -56,6 +57,7 @@ for router in (
     exercises.router,
     live.router,
     dialog.router,
+    learning.router,
 ):
     app.include_router(router, prefix="/api")
 app.include_router(ws.router)

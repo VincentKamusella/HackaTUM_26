@@ -64,3 +64,36 @@
 .voice-status { padding: 6px 0; }
 #dialog-progress { margin: 0 0 8px; height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
 #dialog-progress > span { display: block; height: 100%; background: var(--accent); transition: width .4s; width: 0; }
+
+/* Study plan */
+#plan { max-height: 460px; overflow-y: auto; }
+.plan-day { display: grid; grid-template-columns: 110px 1fr; gap: 10px; align-items: baseline; padding: 8px 0 !important; }
+.plan-date { font-weight: 700; font-size: 13px; }
+
+/* Flashcards */
+.flashcard { border: 1px solid var(--border); border-radius: 12px; padding: 18px; min-height: 140px; background: var(--surface-2); }
+.flash-front { font-size: 17px; margin-top: 6px; }
+.flash-back { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--border); color: var(--accent); font-weight: 600; }
+
+/* Knowledge map (sequential blue = mastery) */
+.kmap { overflow-x: auto; }
+.kmap svg { min-width: 680px; width: 100%; height: auto; }
+.kmap-chapter { font-size: 12px; font-weight: 700; fill: var(--muted); }
+.kmap-edge { fill: none; stroke: var(--border); stroke-width: 1.5; }
+.kmap-edge.missing { stroke: var(--warn); stroke-width: 2.5; stroke-dasharray: 5 3; }
+.kmap-node { cursor: pointer; }
+.kmap-node rect { fill: var(--surface-2); stroke: var(--surface); stroke-width: 2; }
+.kmap-node text { font-size: 12px; fill: var(--text); pointer-events: none; }
+.kmap-node[data-level="1"] rect { fill: var(--seq-1); }
+.kmap-node[data-level="2"] rect { fill: var(--seq-2); }
+.kmap-node[data-level="3"] rect { fill: var(--seq-3); }
+.kmap-node[data-level="4"] rect { fill: var(--seq-4); }
+.kmap-node[data-level="5"] rect { fill: var(--seq-5); }
+.kmap-node[data-level="6"] rect { fill: var(--seq-6); }
+.kmap-node[data-level="3"] text, .kmap-node[data-level="4"] text,
+.kmap-node[data-level="5"] text, .kmap-node[data-level="6"] text { fill: #fff; }
+.kmap-node.foundation rect { stroke: var(--warn); stroke-width: 3; }
+.kmap-node:hover rect { stroke: var(--primary); }
+@media (prefers-color-scheme: dark) {
+  .kmap-node[data-level="5"] text, .kmap-node[data-level="6"] text { fill: #10141f; }
+}
