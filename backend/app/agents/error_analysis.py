@@ -343,9 +343,9 @@ async def read_twice(task_text: str, student_text: str, files: list[tuple[bytes,
     prompt = f"KNOWN TASK TEXT (may be empty):\n{task_text}\n\nTYPED NOTES OF THE STUDENT (may be empty):\n{student_text}"
     blocks = _file_blocks(files)
     first, second = await asyncio.gather(
-        llm.structured(READ_SYSTEM, prompt, Transcript, effort="medium", images=blocks),
-        llm.structured(READ_SYSTEM + " Read slowly, character by character.", prompt, Transcript, effort="medium",
-                       images=blocks),
+        llm.structured(READ_SYSTEM, prompt, Transcript, role="analyst", effort="medium", images=blocks),
+        llm.structured(READ_SYSTEM + " Read slowly, character by character.", prompt, Transcript, role="analyst",
+                       effort="medium", images=blocks),
     )
     if first is None:
         raise RuntimeError("Reading the upload needs Claude.")
@@ -370,6 +370,7 @@ async def blind_check(task_text: str, calc: Calculator, key_values: list[str], s
         "'path 3'). End with exactly the requested result names.\n\n" + profile(subject),
         f"TASK:\n{task_text}\n\nCOMPUTE:\n{wanted}",
         BlindOut,
+        role="analyst",
         effort="high",
     )
     if out is None:

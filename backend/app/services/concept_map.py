@@ -512,6 +512,7 @@ async def _claude(task: ExamTask, label: str | None, g: Graph, pool: list[int], 
         "not the topic. Use only the given node keys. Never reveal the official result. Answer in English.",
         prompt,
         DiagnosisOut,
+        role="analyst",
         effort="high",
         images=files,
     )
@@ -548,7 +549,7 @@ async def diagnose(
     engine = "offline"
     out = await _claude(task, label, g, pool, text, files) if llm.enabled() else None
     if out is not None:
-        engine = "claude"
+        engine = "llm"
         steps, findings, summary = out.steps, out.findings, out.summary
     else:
         if file:

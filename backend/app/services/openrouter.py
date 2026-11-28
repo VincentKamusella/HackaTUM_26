@@ -21,15 +21,22 @@ URL = "https://openrouter.ai/api/v1/chat/completions"
 _prompt_schema_models: set[str] = set()
 
 
-def _image_part(block: dict) -> dict:
+def _part(block: dict, index: int) -> dict:
+    """Anthropic-style content block (text, base64 image or PDF document) -> Chat Completions content part."""
+    if block.get("type") == "text":
+        return {"type": "text", "text": block["text"]}
     source = block["source"]
-    return {"type": "image_url", "image_url": {"url": f"data:{source['media_type']};base64,{source['data']}"}}
+    url = f"data:{source['media_type']};base64,{source['data']}"
+    if block.get("type") == "document":
+        return {"type": "file", "file": {"filename": f"document-{index}.pdf", "file_data": url}}
+    return {"type": "image_url", "image_url": {"url": url}}
 
 
-def user_message(prompt: str, images: list[dict] | None = None) -> dict:
-    if not images:
+def user_message(prompt: str | list[dict], images: list[dict] | None = None) -> dict:
+    if isinstance(prompt, str) and not images:
         return {"role": "user", "content": prompt}
-    return {"role": "user", "content": [*(_image_part(i) for i in images), {"type": "text", "text": prompt}]}
+    blocks = [*(images or []), *(prompt if isinstance(prompt, list) else [{"type": "text", "text": prompt}])]
+    return {"role": "user", "content": [_part(b, i) for i, b in enumerate(blocks, 1)]}
 
 
 def _tool(tool) -> dict:

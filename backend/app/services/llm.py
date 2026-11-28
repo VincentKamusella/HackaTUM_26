@@ -26,6 +26,7 @@ log = logging.getLogger(__name__)
 _client: anthropic.AsyncAnthropic | None = None
 
 ROLES = ("tutor", "analyst", "assistant", "research", "default")
+ROLE_ALIASES = {"error_analyst": "analyst", "grader": "analyst"}  # agents that share a role's model
 
 
 @cache
@@ -53,6 +54,7 @@ def model_for(role: str) -> str:
     settings = get_settings()
     if provider() != "bedrock":
         return settings.llm_model
+    role = ROLE_ALIASES.get(role, role)
     model = getattr(settings, f"{role}_model", None) or settings.default_model
     if model.startswith(OPENROUTER) and not settings.openrouter_api_key:
         log.warning("%s model %s needs OPENROUTER_API_KEY; using %s", role, model, settings.default_model)
@@ -63,7 +65,7 @@ def model_for(role: str) -> str:
 async def complete[T: BaseModel](
     role: str,
     system: str,
-    prompt: str,
+    prompt: str | list[dict],
     schema: type[T],
     *,
     effort: str | None = None,

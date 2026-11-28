@@ -101,12 +101,15 @@ def _tool_spec(tool) -> dict:
     return {"toolSpec": {"name": tool.name, "description": tool.description, "inputSchema": {"json": schema}}}
 
 
-def _image_block(block: dict) -> dict:
-    """Anthropic-style base64 image block -> Converse image block."""
+def _block(block: dict, index: int) -> dict:
+    """Anthropic-style content block (text, base64 image or PDF document) -> Converse content block."""
+    if block.get("type") == "text":
+        return {"text": block["text"]}
     source = block["source"]
-    return {
-        "image": {"format": source["media_type"].split("/")[-1], "source": {"bytes": base64.b64decode(source["data"])}}
-    }
+    data = base64.b64decode(source["data"])
+    if block.get("type") == "document":
+        return {"document": {"format": "pdf", "name": f"document-{index}", "source": {"bytes": data}}}
+    return {"image": {"format": source["media_type"].split("/")[-1], "source": {"bytes": data}}}
 
 
 def _request(
@@ -218,5 +221,7 @@ async def converse_structured[T: BaseModel](
     return None
 
 
-def user_message(prompt: str, images: list[dict] | None = None) -> dict:
-    return {"role": "user", "content": [*(_image_block(i) for i in images or []), {"text": prompt}]}
+def user_message(prompt: str | list[dict], images: list[dict] | None = None) -> dict:
+    """User turn from a text prompt (or a list of Anthropic-style content blocks) plus attachments."""
+    blocks = [*(images or []), *(prompt if isinstance(prompt, list) else [{"type": "text", "text": prompt}])]
+    return {"role": "user", "content": [_block(b, i) for i, b in enumerate(blocks, 1)]}

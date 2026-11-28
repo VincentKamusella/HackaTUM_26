@@ -119,7 +119,7 @@ const Exam = {
     return `
       <div class="feedback ${tone}" style="margin-top:12px">
         <div class="row between"><strong>${heads[d.status]}</strong>
-          <span class="badge" title="${d.engine === "claude" ? "Claude reads and judges the solution" : "Offline: matched against the typical mistakes the lecturer's map knows"}">${d.engine === "claude" ? "Claude" : "offline patterns"}</span></div>
+          <span class="badge" title="${d.engine === "llm" ? "The analysing agent reads and judges the solution" : "Offline: matched against the typical mistakes the lecturer's map knows"}">${d.engine === "llm" ? "AI diagnosis" : "offline patterns"}</span></div>
         <div>${cmFmt(d.summary)}</div>
       </div>
       <ol class="diag-steps">${d.steps.map((s, i) => {
