@@ -426,4 +426,5 @@ class ExamAttempt(TimestampMixin, Base):
     feedback: Mapped[list] = mapped_column(default=list)  # [{label, score, points, verdict, feedback, gap}]
     score: Mapped[float] = mapped_column(Float, default=0.0)  # achieved points
     max_points: Mapped[int] = mapped_column(Integer, default=0)
-    hints_used: Mapped[dict] = mapped_column(default=dict)  # label -> count
+    hints: Mapped[dict] = mapped_column(default=dict)  # label -> hints revealed so far
+    revealed: Mapped[list] = mapped_column(default=list)  # labels whose official solution was revealed

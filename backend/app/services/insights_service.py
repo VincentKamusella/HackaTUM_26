@@ -10,13 +10,22 @@ from sqlalchemy import Integer, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.models import Cluster, Course, Exercise, ExerciseAttempt, Material, Question, TutorMessage
+from app.models import (
+    Cluster,
+    Course,
+    Exercise,
+    ExerciseAttempt,
+    Material,
+    Question,
+    StudentProblem,
+    TutorMessage,
+)
 
 log = logging.getLogger(__name__)
 
 
 async def misconceptions(db: AsyncSession, course_id: int, days: int = 14) -> list[dict]:
-    """Typical errors, from three signals: cluster analysis, failed exercises, Feynman sessions."""
+    """Typical errors from four signals: clusters, failed exercises, the analysing agent, Feynman sessions."""
     since = datetime.now(UTC) - timedelta(days=days)
     items: list[dict] = []
 
@@ -62,6 +71,29 @@ async def misconceptions(db: AsyncSession, course_id: int, days: int = 14) -> li
                     "source": "exercises",
                 }
             )
+
+    tracked: dict[str, list[str]] = {}
+    for topic, description in (
+        await db.execute(
+            select(StudentProblem.topic, StudentProblem.description).where(
+                StudentProblem.course_id == course_id,
+                StudentProblem.kind == "misconception",
+                StudentProblem.status == "open",
+                StudentProblem.last_seen >= since,
+            )
+        )
+    ).all():
+        tracked.setdefault(topic, []).append(description)
+    for topic, descriptions in sorted(tracked.items(), key=lambda kv: -len(kv[1]))[:5]:
+        n = len(descriptions)
+        items.append(
+            {
+                "topic": topic,
+                "text": descriptions[0],
+                "evidence": f"{n} {'student' if n == 1 else 'students'}",
+                "source": "analyst",
+            }
+        )
 
     feynman = (
         await db.scalars(

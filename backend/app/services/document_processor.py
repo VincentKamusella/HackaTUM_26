@@ -395,4 +395,8 @@ async def store_and_ingest(
         from app.services.learning_service import build_flashcards
 
         await build_flashcards(db, document)
+    if kind == "exam" and document.status == "ready":
+        from app.services.exam_practice import extract_tasks
+
+        await extract_tasks(db, document)
     return document
