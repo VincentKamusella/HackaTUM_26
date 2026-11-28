@@ -15,6 +15,7 @@
       <button class="tab active" data-panel="panel-dashboard">Dashboard</button>
       <button class="tab" data-panel="panel-clusters">Problem-Cluster</button>
       <button class="tab" data-panel="panel-live">Live</button>
+      <button class="tab" data-panel="panel-insights">Denkfehler &amp; Digest</button>
       <button class="tab" data-panel="panel-materials">Material &amp; Freigaben <span class="badge warn hidden" id="pending-count"></span></button>
     </nav>
 
@@ -68,6 +69,27 @@
       </section>
     </section>
 
+    <section class="tab-panel" id="panel-insights" data-group="lecturer">
+      <div class="grid grid-2" style="align-items:start">
+        <section class="card">
+          <h3>Typische Denkfehler (14 Tage)</h3>
+          <p class="small muted">Aggregiert aus Problem-Clustern, gescheiterten Übungsversuchen und dem Feynman-Modus.</p>
+          <ul class="list" id="misconceptions"></ul>
+        </section>
+        <section class="card">
+          <div class="row between">
+            <h3>Wöchentlicher Digest</h3>
+            <a class="btn secondary small" id="digest-open" target="_blank" rel="noopener">In neuem Tab</a>
+          </div>
+          <iframe id="digest-frame" title="Digest-Vorschau" sandbox class="digest-frame"></iframe>
+          <form id="digest-form" class="row" style="margin-top:10px">
+            <input type="email" id="digest-to" placeholder="E-Mail-Adresse" required style="flex:1">
+            <button class="btn" type="submit">Per Mail senden</button>
+          </form>
+        </section>
+      </div>
+    </section>
+
     <section class="tab-panel" id="panel-materials" data-group="lecturer">
       <div class="cluster-layout">
         <aside class="card">
@@ -94,5 +116,6 @@
   <script src="/js/lecturer.js"></script>
   <script src="/js/review.js"></script>
   <script src="/js/live.js"></script>
+  <script src="/js/insights.js"></script>
 </body>
 </html>

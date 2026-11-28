@@ -26,6 +26,13 @@ class Settings(BaseSettings):
 
     seed_demo: bool = True
 
+    # Optional mail delivery for the weekly digest (preview works without it)
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = "lernloop@localhost"
+
     @property
     def llm_enabled(self) -> bool:
         return bool(self.anthropic_api_key)

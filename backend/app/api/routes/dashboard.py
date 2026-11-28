@@ -1,10 +1,14 @@
 from datetime import UTC, datetime, timedelta
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import HTMLResponse
+from pydantic import BaseModel, EmailStr
 from sqlalchemy import Date, cast, distinct, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import DB, CurrentUser, course_access
+from app.api.routes.documents import user_from_header_or_query
 from app.api.routes.questions import serialize
 from app.core.events import hub
 from app.models import (
@@ -15,9 +19,11 @@ from app.models import (
     Material,
     Question,
     TutorMessage,
+    User,
 )
 from app.schemas import ClusterDetail, ClusterOut, ClusterUpdate
 from app.services.clustering_service import cluster_reference, recluster
+from app.services.insights_service import digest, digest_html, misconceptions, send_digest
 
 router = APIRouter(tags=["dashboard"])
 
@@ -232,3 +238,33 @@ async def dashboard(course_id: int, user: CurrentUser, db: DB):
         "heatmap": heatmap,
         "timeline": timeline,
     }
+
+
+@router.get("/courses/{course_id}/misconceptions")
+async def course_misconceptions(course_id: int, user: CurrentUser, db: DB, days: int = 14):
+    await course_access(db, user, course_id, staff=True)
+    return await misconceptions(db, course_id, days=max(1, min(days, 120)))
+
+
+@router.get("/courses/{course_id}/digest")
+async def weekly_digest(course_id: int, user: CurrentUser, db: DB):
+    course = await course_access(db, user, course_id, staff=True)
+    return await digest(db, course)
+
+
+@router.get("/courses/{course_id}/digest.html", response_class=HTMLResponse)
+async def weekly_digest_html(course_id: int, db: DB, user: Annotated[User, Depends(user_from_header_or_query)]):
+    course = await course_access(db, user, course_id, staff=True)
+    return HTMLResponse(digest_html(await digest(db, course)))
+
+
+class DigestSend(BaseModel):
+    to: EmailStr
+
+
+@router.post("/courses/{course_id}/digest/send")
+async def weekly_digest_send(course_id: int, body: DigestSend, user: CurrentUser, db: DB):
+    course = await course_access(db, user, course_id, staff=True)
+    if not send_digest(body.to, await digest(db, course)):
+        raise HTTPException(status.HTTP_501_NOT_IMPLEMENTED, "Kein Mailserver konfiguriert (SMTP_HOST)")
+    return {"sent": True}

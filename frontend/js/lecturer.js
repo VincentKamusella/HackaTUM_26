@@ -194,6 +194,7 @@ async function showCluster(id) {
   await Promise.all([loadDashboard(), loadClusters()]);
   Review.init(course);
   Live.init(course);
+  Insights.init(course);
 
   const onClusterClick = (ev) => {
     const item = ev.target.closest("[data-cluster]");
