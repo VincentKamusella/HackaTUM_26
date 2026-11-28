@@ -112,15 +112,191 @@ Eine Plattform, die Fragen der Studierenden sammelt, für Lehrende auswertet und
 3. Agent schlägt Slides, Aufgaben oder Klausur vor.
 4. Prüfen, anpassen, freigeben.
 
-## 9. Architektur (Vorschlag, nicht festgelegt)
+## 9. Architecture and Tech Stack
 
-- Frontend: Web-App mit zwei Rollen (Studierende, Lehrende).
-- Ingestion: PDF/PPTX parsen, in Chunks mit Folien-Referenz speichern, Vektor-Datenbank.
-- RAG mit Quellenangaben plus Verifier-Agent.
-- Clustering der Fragen über Embeddings.
-- Agenten für Slide-, Aufgaben- und Klausurgenerierung, mit Stil-Profil aus der Knowledge Base.
-- Sprach-Modus über eine Realtime-Voice-API.
-- Freigabe-Workflow mit Status: Entwurf, in Prüfung, freigegeben.
+### 9.1 Overview
+
+We build the platform as a Dockerized web application with a Python backend and a lightweight JavaScript frontend.
+
+**Technology choices:**
+- **Backend:** Python 3.12+ with FastAPI
+- **Frontend:** HTML5, CSS3, Vanilla JavaScript
+- **API communication:** REST API (JSON), with WebSockets where real-time communication is needed
+- **Database:** PostgreSQL
+- **Vector database:** ChromaDB or PostgreSQL with pgvector
+- **AI integration:** LLM API with structured prompts and agent workflows
+- **Document processing:** PyMuPDF, python-pptx
+- **Embeddings:** Embedding model for semantic search and clustering
+- **Containerization:** Docker and Docker Compose
+- **Version control:** Git and GitHub
+
+### 9.2 System Architecture
+
+The application consists of the following components:
+
+1. **Frontend (JavaScript/CSS)**
+   - Student interface
+   - Lecturer dashboard
+   - Course and document management
+   - AI tutor chat interface
+   - Exercise and hint interface
+   - Real-time updates
+
+2. **Backend (Python/FastAPI)**
+   - REST API endpoints
+   - User and role management
+   - Course management
+   - Question submission and voting
+   - Document upload and processing
+   - AI orchestration
+   - Approval workflows
+
+3. **AI Services**
+   - RAG pipeline for source-grounded answers
+   - Question clustering and categorization
+   - Source verification agent
+   - Learning material generation agent
+   - Exercise generation and adaptive hint system
+
+4. **Data Layer**
+   - PostgreSQL for users, courses, questions, votes, generated materials and approval states
+   - pgvector or ChromaDB for document embeddings and semantic retrieval
+   - File storage for uploaded PDFs, PowerPoints and other course materials
+
+### 9.3 Backend Structure
+
+We organize the FastAPI backend into independent modules:
+
+```text
+backend/
+├── app/
+│   ├── main.py
+│   ├── api/
+│   │   ├── routes/
+│   │   │   ├── auth.py
+│   │   │   ├── courses.py
+│   │   │   ├── documents.py
+│   │   │   ├── questions.py
+│   │   │   ├── tutor.py
+│   │   │   ├── dashboard.py
+│   │   │   └── materials.py
+│   ├── core/
+│   │   ├── config.py
+│   │   └── security.py
+│   ├── models/
+│   ├── schemas/
+│   ├── services/
+│   │   ├── document_processor.py
+│   │   ├── rag_service.py
+│   │   ├── embedding_service.py
+│   │   ├── clustering_service.py
+│   │   └── agent_service.py
+│   └── database/
+│       ├── connection.py
+│       └── repositories.py
+├── tests/
+├── requirements.txt
+└── Dockerfile
+```
+
+### 9.4 Frontend Structure
+
+We use vanilla JavaScript to keep the frontend lightweight and avoid unnecessary framework overhead during the hackathon.
+
+```text
+frontend/
+├── index.html
+├── pages/
+│   ├── student.html
+│   ├── lecturer.html
+│   └── course.html
+├── css/
+│   ├── style.css
+│   ├── student.css
+│   └── lecturer.css
+├── js/
+│   ├── api.js
+│   ├── auth.js
+│   ├── student.js
+│   ├── lecturer.js
+│   ├── tutor.js
+│   └── questions.js
+├── assets/
+└── Dockerfile
+```
+
+### 9.5 Docker Architecture
+
+All services run in containers and are orchestrated through Docker Compose.
+
+```text
+Project
+│
+├── frontend        (HTML / CSS / JavaScript)
+│
+├── backend         (Python / FastAPI)
+│
+├── database        (PostgreSQL + pgvector)
+│
+└── storage         (Uploaded course documents)
+```
+
+The frontend communicates with the backend through HTTP requests. FastAPI handles business logic and coordinates database operations and AI services.
+
+Docker Compose allows the entire application to be started with one command:
+
+```bash
+docker compose up --build
+```
+
+### 9.6 AI and RAG Pipeline
+
+The AI functionality is implemented as a collection of backend services:
+
+**Document ingestion:**
+1. Lecturer uploads PDF or PPTX files.
+2. Backend extracts text and preserves page/slide references.
+3. Documents are split into semantically meaningful chunks.
+4. Embeddings are generated and stored in the vector database.
+5. Extracted metadata is linked to the original document.
+
+**Student question answering:**
+1. Student submits a question.
+2. RAG service retrieves relevant document chunks.
+3. LLM generates an answer using only the retrieved context.
+4. Verification step checks whether the answer is supported by the sources.
+5. Answer and source references are returned to the frontend.
+
+**Question clustering:**
+1. Student questions are embedded.
+2. Similar questions are grouped into clusters.
+3. Clusters are assigned relevant topics and lecture references.
+4. Lecturer dashboard displays the most common knowledge gaps.
+
+**Material generation:**
+1. Lecturer selects a question cluster.
+2. Agent retrieves relevant lecture material and examples.
+3. Agent generates a slide or exercise.
+4. Lecturer reviews and edits the result.
+5. Approved material becomes available to students.
+
+### 9.7 MVP Implementation Priorities
+
+We implement the system incrementally:
+
+| Priority | Component | Implementation |
+|---|---|---|
+| 1 | Infrastructure | FastAPI, frontend, Docker |
+| 2 | Database | Courses, questions, documents |
+| 3 | Document ingestion | PDF/PPTX extraction |
+| 4 | AI Tutor | RAG with source references |
+| 5 | Student feedback | Questions and upvotes |
+| 6 | Lecturer dashboard | Question clustering |
+| 7 | Material generation | AI-generated explanatory slide |
+| 8 | Approval workflow | Lecturer review and publication |
+| 9 | Exercise mode | Generated tasks and graduated hints |
+
+**Architecture principle:** Keep the application as a modular monolith for the hackathon. Separate responsibilities into services and modules, but avoid microservices and unnecessary infrastructure. This makes development, debugging and deployment significantly easier.
 
 ## 10. MVP für den Hackathon
 
