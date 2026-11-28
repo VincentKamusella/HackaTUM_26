@@ -15,9 +15,14 @@ class Settings(BaseSettings):
 
     # AI
     anthropic_api_key: str = ""
+    # Claude Platform on AWS: a key starting with "aws-external-anthropic-api-key-" (short-term, max 12 h)
+    # needs the workspace ID; the region is read from the key if AWS_REGION is not set.
+    anthropic_aws_workspace_id: str = ""
+    aws_region: str = ""
     llm_model: str = "claude-opus-5-5"
     llm_effort: str = "medium"
     embedding_dim: int = 384
+    stt_model: str = "base"  # faster-whisper model for the mic buttons (tiny | base | small)
 
     # RAG thresholds (cosine similarity, hashing embeddings)
     retrieval_top_k: int = 5
@@ -40,7 +45,10 @@ class Settings(BaseSettings):
 
     @property
     def llm_enabled(self) -> bool:
-        return bool(self.anthropic_api_key)
+        key = self.anthropic_api_key.strip()
+        if key.startswith("aws-external-anthropic-api-key-"):  # Claude Platform on AWS also needs the workspace
+            return bool(self.anthropic_aws_workspace_id)
+        return bool(key)
 
 
 @lru_cache

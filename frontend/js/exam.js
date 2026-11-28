@@ -6,8 +6,12 @@ const Exam = {
   tasks: [],
   current: null,
 
+  samples: {},
+  diagnosis: null,
+
   init(courseId) {
     this.courseId = courseId;
+    api(`/courses/${courseId}/concept-map/samples`).then((s) => { this.samples = s; }).catch(() => {});
     segmented(document.getElementById("exam-mode"), (mode) => {
       document.getElementById("exam-list").classList.toggle("hidden", mode !== "real");
       document.getElementById("topic-list").classList.toggle("hidden", mode !== "topic");
@@ -45,6 +49,7 @@ const Exam = {
   async open(id) {
     document.querySelector('#exam-mode [data-value="real"]').click();
     this.current = await api(`/exam-tasks/${id}`);
+    this.diagnosis = null;
     this.render();
     this.loadList();
   },
@@ -81,7 +86,52 @@ const Exam = {
           <button class="btn" data-act="check-all">Check all answers</button>
           <span class="small muted">Feedback never reveals the official solution – unlock it per subtask after trying.</span>
         </div>
+      </div>
+      ${this.uploadHtml()}`;
+  },
+
+  uploadHtml() {
+    const t = this.current, samples = this.samples[t.id] || [];
+    return `
+      <div class="card diag-card" style="margin-top:16px">
+        <div class="card-head"><div><h3 style="margin:0">Solved it on paper? Upload your solution</h3>
+          <div class="small muted">The AI finds the wrong step and follows it down the knowledge map to the skill that is actually missing.</div></div></div>
+        <div class="row">
+          <label class="small">Subtask <select id="diag-label"><option value="">whole task</option>
+            ${t.parts.map((p) => `<option value="${p.label}">${p.label})</option>`).join("")}</select></label>
+          <input type="file" id="diag-file" accept="image/jpeg,image/png,image/webp,application/pdf">
+        </div>
+        <textarea id="diag-text" rows="5" placeholder="…or paste your steps, one per line"></textarea>
+        <div class="row" style="margin-top:8px">
+          <button class="btn" data-act="diagnose">Analyse my solution</button>
+          ${samples.length ? `<span class="small muted">Demo samples:</span>${samples.map((s, i) =>
+            `<button class="btn ghost small" data-act="sample" data-sample="${i}">${esc(s.label)}</button>`).join("")}` : ""}
+        </div>
+        <div id="diag-result">${this.diagnosis ? this.diagnosisHtml(this.diagnosis) : ""}</div>
       </div>`;
+  },
+
+  diagnosisHtml(d) {
+    const first = d.findings.find((f) => f.verdict === "wrong");
+    const tone = d.status === "correct" ? "correct" : d.status === "unclear" ? "partial" : first?.error_type === "slip" ? "partial" : "wrong";
+    const heads = { correct: "No error found", unclear: "Not sure", error: first?.error_type === "slip" ? "Calculation slip – no knowledge gap" : "Error found" };
+    const types = { gap: "knowledge gap", misconception: "misconception", slip: "calculation slip", follow_on: "follow-on error" };
+    return `
+      <div class="feedback ${tone}" style="margin-top:12px">
+        <div class="row between"><strong>${heads[d.status]}</strong>
+          <span class="badge" title="${d.engine === "claude" ? "Claude reads and judges the solution" : "Offline: matched against the typical mistakes the lecturer's map knows"}">${d.engine === "claude" ? "Claude" : "offline patterns"}</span></div>
+        <div>${cmFmt(d.summary)}</div>
+      </div>
+      <ol class="diag-steps">${d.steps.map((s, i) => {
+        const f = d.findings.find((x) => x.step === i + 1 && x.verdict === "wrong");
+        return `<li class="${f ? "bad" : first && i + 1 > first.step ? "after" : ""}"><span>${cmFmt(s)}</span>
+          ${f ? `<div class="small"><strong>${types[f.error_type] || "error"}:</strong> ${cmFmt(f.explanation)}${f.uncertain ? " <em>(uncertain – only marked at topic level)</em>" : ""}</div>` : ""}</li>`;
+      }).join("")}</ol>
+      ${first && first.path.length && !first.uncertain && first.error_type !== "slip" ? `
+        <div class="root-cause"><div class="small muted">Where the cause sits on the map</div>
+          <div class="crumbs">${first.path.map((p, i) => `<span class="crumb ${i === first.path.length - 1 ? "root" : ""}">${esc(p.title)}</span>`).join('<span class="sep">→</span>')}</div>
+          <button class="btn small" data-act="show-map" data-node="${first.node_id}">Show on my knowledge map & close the gap →</button>
+          <a class="btn secondary small" href="/pages/analysis.html?task=${this.current ? this.current.id : ""}" title="Step-by-step explanation on your example, verified and animated">Explain & animate</a></div>` : ""}`;
   },
 
   partHtml(p) {
@@ -126,6 +176,29 @@ const Exam = {
     const b = ev.target.closest("[data-act]");
     if (!b || b.disabled) return;
     const id = this.current.id, label = b.dataset.label;
+    if (b.dataset.act === "sample") {
+      const s = (this.samples[id] || [])[Number(b.dataset.sample)];
+      document.getElementById("diag-text").value = s.text;
+      document.getElementById("diag-label").value = s.part || "";
+      document.getElementById("diag-file").value = "";
+      return;
+    }
+    if (b.dataset.act === "show-map") { Router.show("map", { focus: Number(b.dataset.node) }); return; }
+    if (b.dataset.act === "diagnose") {
+      const form = new FormData();
+      const file = document.getElementById("diag-file").files[0];
+      const text = document.getElementById("diag-text").value.trim();
+      if (!file && !text) { toast("Paste your steps or choose a file", "error"); return; }
+      if (file) form.append("file", file);
+      form.append("text", text);
+      form.append("label", document.getElementById("diag-label").value);
+      await withBusy(b, async () => {
+        this.diagnosis = await api(`/exam-tasks/${id}/diagnose`, { method: "POST", form });
+        document.getElementById("diag-result").innerHTML = this.diagnosisHtml(this.diagnosis);
+        if (this.diagnosis.next_node) toast("Gap added to your knowledge map");
+      });
+      return;
+    }
     if (b.dataset.act === "dictate") {
       const area = document.querySelector(`[data-answer="${label}"]`);
       const base = area.value ? area.value + " " : "";

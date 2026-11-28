@@ -17,6 +17,8 @@ const Board = {
       if (b) this.openCluster(Number(b.dataset.cluster));
     });
     document.getElementById("board-list").addEventListener("click", (ev) => {
+      const map = ev.target.closest("[data-map]");
+      if (map) { ev.stopPropagation(); this.showOnMap(Number(map.dataset.map)); return; }
       const card = ev.target.closest("[data-cluster]");
       if (card) this.openCluster(Number(card.dataset.cluster));
     });
@@ -57,6 +59,7 @@ const Board = {
           <span class="badge primary">${plural(c.size, "student question")}</span></div>
         <div class="small muted" style="margin-top:4px">${c.reference ? `${esc(c.reference)} · ` : ""}💬 ${plural(c.comment_count, "comment")}
           ${c.exam_relevance >= 0.6 ? ` · <span class="badge warn">exam-relevant</span>` : ""}</div>
+        ${c.concept_id ? `<button class="btn ghost small map-link" data-map="${c.concept_id}" title="Open this topic on the knowledge map">${icon("map")}Show on map</button>` : ""}
       </div>`).join("") : `<p class="empty">No open problems in this course right now.</p>`;
   },
 
@@ -72,11 +75,12 @@ const Board = {
           ${c.status === "addressed" ? `<span class="badge success">Addressed by the lecturer</span>` : ""}</div>
         <p style="margin-top:6px">${esc(c.summary)}</p>
         <div class="row small">
+          ${c.concept_id ? `<button class="btn soft small" data-map="${c.concept_id}">${icon("map")}Show on knowledge map</button>` : ""}
           ${c.document_id ? `<button class="source-chip" data-doc="${c.document_id}" data-page="${c.page}">${icon("slides")}${esc(c.reference || "Slide")}</button>` : ""}
           ${c.learning_objective ? `<span class="muted">Learning goal: ${esc(c.learning_objective)}</span>` : ""}
         </div>
         ${c.materials.length ? `<div class="reply" style="margin-top:10px"><strong>From the lecturer:</strong>
-          ${c.materials.map((m) => `<a href="#home" data-material="${m.id}">${esc(KIND_NAMES[m.kind] || m.kind)}: ${esc(m.title)}</a>`).join(", ")}</div>` : ""}
+          ${c.materials.map((m) => `<span>${esc(KIND_NAMES[m.kind] || m.kind)}: ${esc(m.title)}</span>`).join(", ")}</div>` : ""}
         <h4 style="margin:16px 0 0">Discussion</h4>
         <div class="thread">${c.comments.length ? c.comments.map((m) => `
           <div class="comment ${m.is_mine ? "mine" : ""} ${m.is_staff ? "staff" : ""}">
@@ -94,7 +98,13 @@ const Board = {
     if (scroll) el.scrollIntoView({ behavior: "smooth", block: "nearest" });
   },
 
+  showOnMap(conceptId) {
+    Router.show("map", { focus: conceptId });
+  },
+
   async onDetailClick(ev) {
+    const map = ev.target.closest("[data-map]");
+    if (map) { this.showOnMap(Number(map.dataset.map)); return; }
     const chip = ev.target.closest(".source-chip");
     if (chip) { openSource(Number(chip.dataset.doc), Number(chip.dataset.page)); return; }
     const del = ev.target.closest("[data-delete-comment]");
@@ -103,8 +113,7 @@ const Board = {
       this.openCluster(this.clusterId, { scroll: false });
       this.loadClusters();
     }
-    const mat = ev.target.closest("[data-material]");
-    if (mat) { ev.preventDefault(); Router.show("home"); setTimeout(() => document.getElementById(`material-${mat.dataset.material}`)?.scrollIntoView({ behavior: "smooth" }), 300); }
+
   },
 
   async comment() {

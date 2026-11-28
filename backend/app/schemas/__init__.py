@@ -186,6 +186,7 @@ class ClusterOut(ORM):
     status: str
     size: int
     comment_count: int = 0
+    concept_id: int | None = None  # matching node on the knowledge map, if any
     sample_questions: list[str] = []
     updated_at: datetime
 

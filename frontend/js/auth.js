@@ -43,7 +43,6 @@ function renderShell(user, course, nav) {
           <button class="btn danger small" id="me-delete">Delete account</button></div>
       </div>
       <div class="sidebar-tools">
-        <button class="btn small" id="a11y-font" title="Larger text" aria-label="Larger text">A+</button>
         <button class="btn small" id="a11y-contrast" title="High contrast" aria-label="High contrast">◐</button>
         <span class="spacer"></span>
         <button class="btn small" id="logout" title="Sign out" aria-label="Sign out">${icon("logout")}</button>
@@ -64,7 +63,6 @@ function renderShell(user, course, nav) {
     await api("/auth/me", { method: "DELETE" });
     Session.logout();
   };
-  sidebar.querySelector("#a11y-font").onclick = () => A11y.toggle("large-text");
   sidebar.querySelector("#a11y-contrast").onclick = () => A11y.toggle("high-contrast");
 }
 
@@ -81,11 +79,11 @@ const A11y = {
   load() {
     let prefs = [];
     try { prefs = JSON.parse(localStorage.getItem(this.key)) || []; } catch { prefs = []; }
-    prefs.forEach((c) => document.documentElement.classList.add(c));
+    prefs.filter((c) => c !== "large-text").forEach((c) => document.documentElement.classList.add(c));
   },
   toggle(cls) {
     document.documentElement.classList.toggle(cls);
-    const active = ["large-text", "high-contrast"].filter((c) => document.documentElement.classList.contains(c));
+    const active = ["high-contrast"].filter((c) => document.documentElement.classList.contains(c));
     try { localStorage.setItem(this.key, JSON.stringify(active)); } catch { /* private mode: not remembered */ }
   },
 };

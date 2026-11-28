@@ -2,7 +2,7 @@
 
 Working name: **LernLoop**. The concept is in [README.md](README.md). This file describes what is built, how to run it and how to demo it.
 
-Last updated after iteration 27. Nothing has been pushed yet.
+Last updated after iteration 28. Nothing has been pushed yet.
 
 ## How to run
 
@@ -23,7 +23,7 @@ For a production-like run without the dev override: `docker compose -f docker-co
 The database is seeded on the first start. Run `docker compose down -v` to wipe and re-seed it; this is also needed after schema changes, because there are no migrations.
 
 **Demo accounts** (password `demo`): `anna`, `ben`, `chris` (students), `prof` (lecturer), `tutor`.
-**Course:** `IN0007 Algorithms and Data Structures`, join code `ADS2026`.
+**Courses:** `IN0007 Algorithms and Data Structures` (join code `ADS2026`) and `MW0001 Thermodynamics I` (join code `THERMO26`). All demo users are enrolled in both.
 
 **Seeded material** (self-written, English, no third-party copyright):
 - PDF lectures *Sorting* (L3) and *Dynamic Programming* (L5)
@@ -49,13 +49,25 @@ The login page and the staff top bar show which mode is active.
 
 Guardrails run on both paths. Embeddings are always local: feature hashing into pgvector.
 
-## Demo script
+## Demo script: knowledge map and error diagnosis (iteration 28)
+
+1. **Ben → Thermodynamics I → Exam practice → Task 1.** Under the task: *Solved it on paper? Upload your solution*.
+2. **Demo sample B · knowledge gap → Analyse.** Step 2 is marked wrong ("ΔU over the cycle = Q_in"). The cause on the map: *First law for cycles → Integrals → Closed integral of a state function*.
+3. **Show on my knowledge map.** Focus map: course on top, exam topics below; only the path to the gap is unfolded (First law for cycles → Integrals → Closed integral), everything else is faded. Clicking a box unfolds what it builds on, one path at a time; the breadcrumb folds back. Side panel: "In short" with slide chips, also needed for, typical mistake, why it is marked, reflection, check question.
+4. **Answer the check question** ("zero, U is a state function …"). The gap closes, the map turns back.
+5. **Samples A and C.** A: no error, linked nodes mastered. C: calculation slip, explicitly *no* knowledge gap.
+6. **Prof → Knowledge map.** Same map: atoms show "n students with this gap", topics and concepts the number of open gaps below them.
+7. ADS works the same: Task 1 sample B (log_2(4) = 4/2: right result, wrong reasoning) → *Running time analysis → Master theorem → Logarithms → Evaluating log_b(a)*; Task 4 sample B (BFS order instead of smallest d(v)).
+
+Offline, the diagnosis matches the typed steps against the typical mistakes stored in the map (badge "offline patterns"). Photos need Claude (503 offline). With `ANTHROPIC_API_KEY`, Claude transcribes text, photo or PDF and picks the deepest node; nodes outside the map or confidence < 0.6 are only marked at topic level.
+
+## Demo script (iterations 1–27)
 
 1. **Anna → My focus.**
    - Tracked gaps: "Knapsack: running time", "Why no negative edges with Dijkstra?", "Master theorem".
    - Exam readiness shows Task 3 with the knapsack topic missing.
 2. **Anna → *Explain it to me*.**
-   - The tutor answers with sources; a source chip opens the slide in the side panel.
+   - The tutor answers with sources; a source chip opens the slide in a popup.
    - "📌 Your focus" shows the tutor knows her gap.
 3. **Go deeper.** The research agent's note:
    - key ideas from the slide
@@ -93,23 +105,23 @@ Guardrails run on both paths. Embeddings are always local: feature hashing into 
 | 25 | Real exam practice: parsed old-exam tasks, per-subtask grading and feedback, gap lifecycle, readiness, personal focus | done |
 | 26 | New English UI: sidebar app shell, focus home, chat with slide side panel, exam practice, problem board, staff overview/inbox/agents | done |
 | 27 | Documentation: README (adjusted concept, English) and this file | done |
+| 28 | Concept map down to atomic skills (DAG), solution upload with error diagnosis and root-cause path, check questions close gaps, second course Thermodynamics I, research-bundle import (Claude) | done |
 
 ## Features by role
 
 ### Students (`frontend/pages/student.html`)
 
 - **My focus**:
-  - greeting with exam countdown, open topics, closed gaps, flashcards due
+  - greeting with exam countdown, open topics, closed gaps
   - tracked problems: severity, evidence, *Review slide*, *Explain it to me*, *I've got it*
   - exam readiness per real task, next steps, approved material from the lecturer
 - **AI tutor**:
-  - persona switch: Tutor, Study buddy, Strict; "More modes soon"
   - answers only from the course material with `[S1]` citations and source chips
   - verification badge, research badge, focus badge
   - follow-ups: *Go deeper*, *Simpler*, *Show an example*
-  - homework mode (hints only), voice mode and read-aloud
+  - homework mode (hints only), mic and hands-free voice mode, read-aloud
   - "not covered" answers offer a private question to the teaching team
-- **Slide side panel**: document picker, slide or page view, keyboard navigation, search including recording moments ("Recording L5, from 6:20"), live "I'm lost".
+- **Slide popup**: source chips anywhere open the cited page; arrow keys page through the document.
 - **Exam practice**:
   - real old-exam tasks: required topics with status, given data, per-subtask answers with points and feedback
   - three graduated hints, gated official solution, dictation
@@ -118,8 +130,8 @@ Guardrails run on both paths. Embeddings are always local: feature hashing into 
   - private questions (with the AI tutor's instant answer and the staff reply)
   - related-problem suggestions while typing
   - anonymous problem clusters with comment threads and linked approved material
-- **Study tools**: flashcards (SM-2), countdown plan, knowledge map, Feynman mode, oral exam, study groups.
-- **Account**: larger text, high contrast, data export, account deletion.
+  - *Show on map*: each cluster links to its concept node (title words and slide, `concept_map.match_concept`)
+- **Account**: high contrast, data export, account deletion.
 
 ### Lecturers and tutors (`frontend/pages/lecturer.html`, `frontend/pages/course.html`)
 
@@ -153,6 +165,27 @@ backend/app/agents/
 ```
 
 With Claude, the analysing agent's observation of a tutor turn runs in the background after the answer is sent. Offline it runs inline.
+
+## Concept map (iteration 28)
+
+```text
+backend/app/services/concept_map.py   MapSpec (validated exchange format: nodes, edges, exam links, slips),
+                                      ResearchBundle (input from the research agent), load_spec, Graph,
+                                      diagnose (Claude | offline patterns), check_answer, build_spec (Claude)
+backend/app/api/routes/concepts.py    GET  /courses/{id}/concept-map            (staff: anonymous gap counts)
+                                      GET  /courses/{id}/concept-map/samples    demo solutions per task
+                                      GET  /concepts/{id}                       detail, path, check question
+                                      POST /exam-tasks/{id}/diagnose            text | photo | PDF
+                                      POST /concepts/{id}/check, /reflect
+                                      POST /courses/{id}/concept-map/import     staff, MapSpec JSON
+                                      POST /courses/{id}/concept-map/research   staff, ResearchBundle -> draft map (Claude)
+                                      POST /courses/{id}/concept-map/approve    draft becomes visible to students
+backend/app/seed/ads_map.py, thermo.py   hand-written maps and sample solutions (paths A/B/C)
+frontend/js/conceptmap.js             focus map: HTML boxes in rows, SVG arrows, one open path; detail panel, check, reflection
+frontend/js/exam.js                   upload card and diagnosis panel under each old-exam task
+```
+
+Tables: `concept_nodes`, `concept_edges` (parent requires child), `concept_links` (task/subtask → nodes, known slips), `concept_states` (per student: unknown | gap | mastered; "affected" is derived), `diagnoses`. A diagnosed gap is also recorded as a tracked problem, so it shows on *My focus*.
 
 ## Architecture map
 
@@ -188,7 +221,7 @@ frontend/
 ## Quality
 
 - **Backend tests**: `docker compose exec backend pytest -q`.
-  - 105 tests, all passing.
+  - 118 tests, all passing (13 for the concept map: spec validation, three learner paths, closing a gap, staff counts, offline 503s).
   - Unit and API tests against a real Postgres/pgvector.
   - The Claude paths are covered with a simulated harness loop (`fake_claude` fixture). One test drives the real tool-use loop against a scripted fake client.
   - The tests ignore the local `.env` and always run offline.
@@ -213,11 +246,10 @@ frontend/
 - **Exam parsing** expects the "Task N: … (P points)" / "a) …" / "Solution a): …" layout of the seeded exam. Other layouts need Claude or a manual edit.
 - **Research notes** are generated on first request and cached. After uploading new slides, staff can run the agent again per topic; there is no automatic invalidation yet.
 - **Anonymity in small courses**: staff see counts per topic, but no k-anonymity threshold is applied yet.
-- **Tutor modes**: three personas exist; more are planned.
 - **Infrastructure**:
   - token in `localStorage` and `?token=`; production should use httpOnly cookies
   - in-memory WebSocket hub and rate limiter (single process)
   - `create_all` instead of migrations (use Alembic for production)
   - LTI 1.1 only
   - lexical embeddings
-- **Voice** needs Chrome or Edge (Web Speech API).
+- **Voice**: the browser records (MediaRecorder), the backend transcribes with a local Whisper model (`faster-whisper`, `STT_MODEL`, default `base`, baked into the image). Read-aloud uses the browser's speech synthesis.

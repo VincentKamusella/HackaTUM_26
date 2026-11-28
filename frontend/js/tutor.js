@@ -1,22 +1,11 @@
-// Tutor chat: persona modes, source-grounded answers, "go deeper / simpler / example" follow-ups.
-const PERSONA_LABELS = { tutor: "Tutor", friend: "Study buddy", strict: "Strict" };
-
+// Tutor chat: source-grounded answers, "go deeper / simpler / example" follow-ups.
 const Tutor = {
   courseId: null,
   session: "default",
-  persona: "tutor",
   suggestions: [],
 
   init(courseId) {
     this.courseId = courseId;
-    try { this.persona = localStorage.getItem("persona") || "tutor"; } catch { /* default */ }
-    const personaEl = document.getElementById("persona");
-    personaEl.querySelectorAll("button").forEach((b) => b.classList.toggle("active", b.dataset.value === this.persona));
-    segmented(personaEl, (value) => {
-      this.persona = value;
-      try { localStorage.setItem("persona", value); } catch { /* not remembered */ }
-      toast(`Mode: ${PERSONA_LABELS[value]}`);
-    });
     const input = document.getElementById("chat-input");
     document.getElementById("chat-form").addEventListener("submit", (ev) => { ev.preventDefault(); this.send(); });
     input.addEventListener("keydown", (ev) => {
@@ -54,7 +43,7 @@ const Tutor = {
       <div class="welcome">
         <h3>Ask anything about the lecture</h3>
         <p class="muted">Answers come only from your course material, with the slide they are on. A second agent checks every answer.
-          Open <strong>Slides</strong> to read along.</p>
+          Click a source to see the slide.</p>
         <div class="suggestions" id="chat-suggestions">${this.suggestionHtml()}</div>
       </div>`;
     let lastQuestion = "";
@@ -75,7 +64,6 @@ const Tutor = {
       const meta = m.meta || {};
       const v = meta.verification;
       const badges = [
-        meta.persona && meta.persona !== "tutor" ? `<span class="badge">${PERSONA_LABELS[meta.persona]}</span>` : "",
         meta.homework_mode ? `<span class="badge warn">Homework mode: hints only</span>` : "",
         meta.research_used ? `<span class="badge primary" title="Deeper explanation prepared by the research agent – only from the lecture">✦ Research note</span>` : "",
         meta.focus ? `<span class="badge warn" title="${esc(meta.focus)}">📌 Your focus topic</span>` : "",
@@ -127,7 +115,7 @@ const Tutor = {
       style === "deeper" ? "The research agent is preparing a deeper explanation…" : "Searching the course material…"}</span>`;
     try {
       const reply = await api(`/courses/${this.courseId}/tutor/ask`, {
-        method: "POST", body: { question, session: this.session, style, persona: this.persona },
+        method: "POST", body: { question, session: this.session, style },
       });
       pending.remove();
       this.render(reply, question);

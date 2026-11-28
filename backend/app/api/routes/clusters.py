@@ -15,14 +15,20 @@ from app.core.ratelimit import rate_limit
 from app.models import Cluster, ClusterComment, Course, Document, Material, Question, User
 from app.schemas import ClusterDetail, ClusterOut, ClusterUpdate, CommentIn, CommentOut
 from app.services.clustering_service import cluster_reference, recluster, refresh_cluster
+from app.services.concept_map import map_nodes, match_concept
 
 router = APIRouter(tags=["clusters"])
 
 
-async def cluster_out(db: AsyncSession, cluster: Cluster, *, staff: bool, samples: int = 3) -> ClusterOut:
+async def cluster_out(
+    db: AsyncSession, cluster: Cluster, *, staff: bool, samples: int = 3, nodes: list | None = None
+) -> ClusterOut:
     doc = await db.get(Document, cluster.document_id) if cluster.document_id else None
     out = ClusterOut.model_validate(cluster)
     out.reference = cluster_reference(cluster, doc)
+    if nodes is None:
+        nodes = await map_nodes(db, cluster.course_id)
+    out.concept_id = match_concept(nodes, cluster, doc)
     out.comment_count = (
         await db.scalar(select(func.count(ClusterComment.id)).where(ClusterComment.cluster_id == cluster.id)) or 0
     )
@@ -63,7 +69,8 @@ async def list_clusters(course_id: int, user: CurrentUser, db: DB, include_addre
     if not include_addressed:
         stmt = stmt.where(Cluster.status == "open")
     clusters = (await db.scalars(stmt.order_by(Cluster.priority.desc()))).all()
-    return [await cluster_out(db, c, staff=staff) for c in clusters]
+    nodes = await map_nodes(db, course_id)
+    return [await cluster_out(db, c, staff=staff, nodes=nodes) for c in clusters]
 
 
 @router.get("/clusters/{cluster_id}", response_model=ClusterDetail)

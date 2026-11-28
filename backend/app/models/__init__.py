@@ -428,3 +428,97 @@ class ExamAttempt(TimestampMixin, Base):
     max_points: Mapped[int] = mapped_column(Integer, default=0)
     hints: Mapped[dict] = mapped_column(default=dict)  # label -> hints revealed so far
     revealed: Mapped[list] = mapped_column(default=list)  # labels whose official solution was revealed
+
+
+# --- concept map: hierarchical knowledge map down to atomic skills ---------------------------
+
+
+class ConceptNode(Base):
+    """One node of the course's concept map: a topic, a concept or an atomic skill.
+
+    Nodes form a DAG through ConceptEdge (parent requires child); a basic skill such as
+    "closed integral" can be needed by several topics. Atoms carry a check question and
+    known misconceptions, which the offline diagnosis matches against a student's steps.
+    """
+
+    __tablename__ = "concept_nodes"
+    __table_args__ = (UniqueConstraint("course_id", "key"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), index=True)
+    key: Mapped[str] = mapped_column(String(80))
+    title: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str] = mapped_column(Text, default="")
+    kind: Mapped[str] = mapped_column(String(16), default="concept")  # topic | concept | atom
+    order: Mapped[int] = mapped_column(Integer, default=0)
+    refs: Mapped[list] = mapped_column(default=list)  # ["Lecture 2, slide 4", ...] or [{document_id, page}]
+    misconceptions: Mapped[list] = mapped_column(default=list)  # [{id, label, signals: [regex]}]
+    check: Mapped[dict] = mapped_column(default=dict)  # {question, answer, accept: [str]}
+    source: Mapped[str] = mapped_column(String(16), default="seed")  # seed | research | lecturer | analysis
+    approved: Mapped[bool] = mapped_column(Boolean, default=True)
+    # map growth (services/concept_growth.py): nodes proposed by the error-analysis agent wait for staff.
+    # approved == (status == "confirmed") for these; "merged" nodes point to the node that replaced them.
+    status: Mapped[str] = mapped_column(String(12), default="confirmed")  # confirmed | proposed | rejected | merged
+    evidence_count: Mapped[int] = mapped_column(Integer, default=0)
+    merged_into_id: Mapped[int | None] = mapped_column(
+        ForeignKey("concept_nodes.id", ondelete="SET NULL"), nullable=True, default=None
+    )
+
+
+class ConceptEdge(Base):
+    __tablename__ = "concept_edges"
+    __table_args__ = (UniqueConstraint("parent_id", "child_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), index=True)
+    parent_id: Mapped[int] = mapped_column(ForeignKey("concept_nodes.id", ondelete="CASCADE"), index=True)
+    child_id: Mapped[int] = mapped_column(ForeignKey("concept_nodes.id", ondelete="CASCADE"), index=True)
+    reason: Mapped[str] = mapped_column(Text, default="")  # why the parent needs the child (proposed edges)
+
+
+class ConceptLink(Base):
+    """Which concept nodes an old-exam subtask needs (by task number, so it survives re-parsing)."""
+
+    __tablename__ = "concept_links"
+    __table_args__ = (UniqueConstraint("course_id", "task_number", "part_label", "node_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), index=True)
+    task_number: Mapped[int] = mapped_column(Integer)
+    part_label: Mapped[str] = mapped_column(String(4))
+    node_id: Mapped[int] = mapped_column(ForeignKey("concept_nodes.id", ondelete="CASCADE"))
+    slips: Mapped[list] = mapped_column(default=list)  # regexes of known calculation slips for this subtask
+
+
+class ConceptState(Base):
+    """A student's state on one node: unknown | suspected | gap | mastered, with evidence."""
+
+    __tablename__ = "concept_states"
+    __table_args__ = (UniqueConstraint("user_id", "node_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), index=True)
+    node_id: Mapped[int] = mapped_column(ForeignKey("concept_nodes.id", ondelete="CASCADE"), index=True)
+    state: Mapped[str] = mapped_column(String(16), default="unknown")
+    evidence: Mapped[list] = mapped_column(default=list)  # [{source, text, at}] newest last
+    reflection: Mapped[str] = mapped_column(Text, default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+
+class Diagnosis(TimestampMixin, Base):
+    """Error analysis of one uploaded solution to an old-exam task."""
+
+    __tablename__ = "diagnoses"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), index=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("exam_tasks.id", ondelete="CASCADE"), index=True)
+    engine: Mapped[str] = mapped_column(String(16), default="offline")
+    steps: Mapped[list] = mapped_column(default=list)  # transcribed steps
+    findings: Mapped[list] = mapped_column(default=list)  # validated findings
+    summary: Mapped[str] = mapped_column(Text, default="")
+
+
+from app.models.analysis import ErrorAnalysis  # noqa: E402, F401  (error-analysis agent)

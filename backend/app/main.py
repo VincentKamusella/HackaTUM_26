@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 
@@ -6,8 +7,10 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes import (
     agents,
+    analysis,
     auth,
     clusters,
+    concepts,
     courses,
     dashboard,
     dialog,
@@ -22,12 +25,14 @@ from app.api.routes import (
     peers,
     privacy,
     questions,
+    speech,
     tutor,
     ws,
 )
 from app.core.config import get_settings
 from app.database.connection import SessionLocal, init_db
 from app.seed.demo import seed_demo
+from app.services.speech import warm_up as warm_up_speech
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 settings = get_settings()
@@ -39,6 +44,7 @@ async def lifespan(_: FastAPI):
     if settings.seed_demo:
         async with SessionLocal() as db:
             await seed_demo(db)
+    asyncio.get_running_loop().run_in_executor(None, warm_up_speech)  # load whisper before the first mic click
     yield
 
 
@@ -64,12 +70,15 @@ for router in (
     materials.router,
     exercises.router,
     exam_practice.router,
+    concepts.router,
+    analysis.router,
     live.router,
     dialog.router,
     learning.router,
     peers.router,
     privacy.router,
     lti.router,
+    speech.router,
 ):
     app.include_router(router, prefix="/api")
 app.include_router(ws.router)

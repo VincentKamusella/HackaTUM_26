@@ -26,21 +26,15 @@ Every agent runs inside the same harness:
 
 | Agent | Job | Guardrails |
 |---|---|---|
-| **Tutor agent** (the chatbot) | Answers student questions only from the course material and cites every statement with its slide. Follows the student's chosen mode. | Valid citations only. A second check verifies every claim against the sources. Homework only gets hints. |
+| **Tutor agent** (the chatbot) | Answers student questions only from the course material and cites every statement with its slide. | Valid citations only. A second check verifies every claim against the sources. Homework only gets hints. |
 | **Research agent** | For each lecture topic, gathers everything the course says: slides, the lecturer's own words in the recordings, old exam tasks with official solutions, typical mistakes. Rewrites it as a clearer study note. It explains the lecture better and adds nothing new. The tutor uses these notes for "Go deeper". | Every item cites lecture sources that back its wording. No formula or symbol the lecture does not use. No vocabulary from outside the course. |
 | **Analysing agent** | Finds out what a student does not know yet. Each tutor question and each graded exam answer is evidence for a gap or misconception on a lecture topic. Tracks these per student and checks readiness for each real exam task. | Problem descriptions never contain names. Grading feedback never reveals results of the official solution. Verdict and score stay consistent. |
 | **Teaching-assistant agent** | Supports the teaching staff. It labels problem clusters and drafts explanatory slides, exercises, FAQ entries, mock exams, tutorial sheets and task variants in the lecturer's style. | Drafts must cite lecture sources and never name a student. Nothing is published without the lecturer's approval. |
 
 ## 4. For students
 
-- **AI tutor with modes.** Students choose how the tutor talks:
-  - Tutor: explains the principle, then checks understanding.
-  - Study buddy: casual and encouraging.
-  - Strict: exact definitions and notation.
-  - More modes are planned.
-
-  Below each answer: *Go deeper* (built on the research agent's note), *Simpler* and *Show an example* (taken from a real exam task).
-- **Slides in a side panel.** Uploaded slides and transcripts open next to the chat. Every cited source opens the exact slide. Students ask their understanding or general questions directly in the chat; there are no per-slide question buttons.
+- **AI tutor.** One tutor voice: explains the principle, then checks understanding. Questions can be typed or spoken (mic, transcribed locally with Whisper). Below each answer: *Go deeper* (built on the research agent's note), *Simpler* and *Show an example* (taken from a real exam task).
+- **Sources open the slide.** Every cited source opens the exact slide in a popup. Students ask their understanding or general questions directly in the chat; there are no per-slide question buttons.
 - **Real exam practice with feedback.**
   - The old exam is parsed into tasks and subtasks with points and official solutions.
   - Students answer each subtask and get graded feedback with half points, without the solution being revealed.
@@ -60,12 +54,7 @@ Every agent runs inside the same harness:
   - Students comment there, shown only as "Student", and the teaching team can answer in the thread.
   - Approved material for the problem is linked.
   - While typing a private question, matching clusters are suggested so students can join the discussion.
-- **Study tools.**
-  - Flashcards from the slides (spaced repetition)
-  - Exam countdown plan
-  - Knowledge map with missing foundations
-  - Feynman mode (explain it to a confused peer) and an oral exam simulator, both with voice
-  - Opt-in study groups
+  - Each problem links to its concept on the knowledge map (*Show on map*).
 
 ## 5. For lecturers and tutors
 
@@ -98,7 +87,7 @@ Every agent runs inside the same harness:
 
 **Student**
 1. Opens *My focus* and sees the gaps the analysing agent tracked.
-2. Asks the tutor about one of them, gets an answer with slide sources, and opens the slide in the side panel.
+2. Asks the tutor about one of them, gets an answer with slide sources, and opens the cited slide.
 3. Asks to *Go deeper* and gets the research agent's lecture-faithful explanation.
 4. Practises the real exam task that needs the topic and gets per-subtask feedback.
 5. A solved subtask closes the gap. A wrong answer becomes a new focus topic.
@@ -146,7 +135,7 @@ Browser ── nginx (static frontend, proxies /api and /ws) ── FastAPI ─�
 ## 9. Demo (about 3 minutes)
 
 1. **Anna** opens *My focus*. The analysing agent tracked "Knapsack: running time" as a gap, and Task 3 of the old exam shows it as missing.
-2. **Anna** clicks *Explain it to me*. The tutor answers in Tutor mode with sources and opens slide 9 in the side panel.
+2. **Anna** clicks *Explain it to me*. The tutor answers with sources; the source opens slide 9.
 3. She clicks *Go deeper*: the research agent's note with the lecturer's own quote from the recording and the worked example from the old exam.
 4. **Anna** answers Task 3 d) in *Exam practice*, gets points and feedback without the solution, and the gap updates.
 5. **Ben** asks the teaching team privately. While he types, the board suggests the existing "Knapsack" problem, and he adds an anonymous comment there.

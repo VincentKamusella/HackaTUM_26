@@ -22,8 +22,8 @@ from app.models import (
     Role,
     User,
 )
-from app.seed import content, generate
-from app.services import llm
+from app.seed import ads_map, content, generate
+from app.services import concept_map, llm
 from app.services.clustering_service import assign_question, question_embedding, refresh_cluster
 from app.services.document_processor import store_and_ingest
 
@@ -69,9 +69,51 @@ async def seed_demo(db: AsyncSession, *, with_questions: bool = True) -> Course 
         db.add(Enrollment(user_id=user.id, course_id=course.id, role=user.role))
     await db.commit()
     await seed_documents(db, course, uploaded_by=users["prof"].id)
+    await concept_map.load_spec(db, course, concept_map.MapSpec.model_validate(ads_map.CONCEPT_MAP))
     if with_questions:
         await seed_questions(db, course, users)
+    await seed_thermo(db, users)
     return course
+
+
+async def seed_thermo(db: AsyncSession, users: dict[str, User]) -> Course:
+    """Second demo course: Thermodynamics I with balance equations and a concept map down to integrals."""
+    from app.seed import thermo
+
+    course = Course(**thermo.COURSE, owner_id=users["prof"].id, exam_date=datetime.now(UTC) + timedelta(days=52))
+    db.add(course)
+    await db.flush()
+    for user in users.values():
+        db.add(Enrollment(user_id=user.id, course_id=course.id, role=user.role))
+    await db.commit()
+    files = [
+        (f"l{lec['lecture']:02d}_thermo.pdf", generate.slides_pdf(lec, course_code="THERMO"), lec, "slides")
+        for lec in thermo.LECTURES
+    ]
+    files.append(("old_exam_thermo.pdf", generate.text_pdf(thermo.OLD_EXAM), thermo.OLD_EXAM, "exam"))
+    for filename, data, spec, kind in files:
+        await store_and_ingest(
+            db,
+            course,
+            filename=filename,
+            data=data,
+            title=spec["title"],
+            kind=kind,
+            lecture_number=spec.get("lecture"),
+            is_homework=False,
+            uploaded_by=users["prof"].id,
+        )
+    await concept_map.load_spec(db, course, concept_map.MapSpec.model_validate(thermo.CONCEPT_MAP))
+    return course
+
+
+def samples_for(course_code: str) -> dict:
+    """Sample uploads per task for the demo (typed steps of three learner paths)."""
+    if course_code == DEMO_COURSE["code"]:
+        return ads_map.SAMPLES
+    from app.seed import thermo
+
+    return thermo.SAMPLES if course_code == thermo.COURSE["code"] else {}
 
 
 async def seed_documents(db: AsyncSession, course: Course, uploaded_by: int) -> None:

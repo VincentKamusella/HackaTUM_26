@@ -123,7 +123,9 @@ def _preview(value: Any) -> str:
     return text[:PREVIEW_CHARS]
 
 
-async def _claude_loop[T: BaseModel](spec: AgentSpec, ctx: RunContext, prompt: str, output: type[T]) -> T | None:
+async def _claude_loop[T: BaseModel](
+    spec: AgentSpec, ctx: RunContext, prompt: str | list[dict], output: type[T]
+) -> T | None:
     """Tool-use loop with a structured final answer. Returns None on any failure (offline fallback)."""
     if not llm.enabled():
         return None
@@ -180,7 +182,7 @@ async def run[T: BaseModel](
     ctx: RunContext,
     *,
     task: str,
-    prompt: str,
+    prompt: str | list[dict],  # a list of content blocks carries images or PDFs
     output: type[T],
     offline: Callable[[RunContext], Awaitable[T]],
     use_claude: bool = True,

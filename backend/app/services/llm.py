@@ -5,7 +5,10 @@ returns None (no API key, API error, refusal). This keeps the demo runnable with
 and means a flaky network never breaks a user flow.
 """
 
+import base64
 import logging
+import re
+from urllib.parse import unquote
 
 import anthropic
 from pydantic import BaseModel
@@ -21,10 +24,36 @@ def enabled() -> bool:
     return get_settings().llm_enabled
 
 
+AWS_KEY_PREFIX = "aws-external-anthropic-api-key-"
+
+
+def aws_region_from_key(key: str) -> str:
+    """A Claude Platform on AWS short-term key is a presigned URL; its credential scope names the region."""
+    try:
+        body = key[len(AWS_KEY_PREFIX) :]
+        url = unquote(base64.b64decode(body + "=" * (-len(body) % 4)).decode())
+        match = re.search(r"X-Amz-Credential=[^/&]+/\d{8}/([a-z0-9-]+)/", url)
+        return match.group(1) if match else ""
+    except (ValueError, UnicodeDecodeError):
+        return ""
+
+
 def client() -> anthropic.AsyncAnthropic:
+    """First-party client, or the Claude Platform on AWS client for an AWS short-term key (same API surface)."""
     global _client
     if _client is None:
-        _client = anthropic.AsyncAnthropic(api_key=get_settings().anthropic_api_key, timeout=120.0, max_retries=2)
+        settings = get_settings()
+        key = settings.anthropic_api_key.strip()
+        if key.startswith(AWS_KEY_PREFIX):
+            _client = anthropic.AsyncAnthropicAWS(
+                api_key=key,
+                aws_region=settings.aws_region or aws_region_from_key(key),
+                workspace_id=settings.anthropic_aws_workspace_id or None,
+                timeout=120.0,
+                max_retries=2,
+            )
+        else:
+            _client = anthropic.AsyncAnthropic(api_key=key, timeout=120.0, max_retries=2)
     return _client
 
 

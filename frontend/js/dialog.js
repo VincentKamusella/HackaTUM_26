@@ -24,6 +24,7 @@ const Dialog = {
     const mic = document.getElementById("dialog-mic");
     mic.disabled = !Voice.canListen;
     mic.onclick = async () => {
+      if (Voice.recording) { Voice.stopListening(); return; }
       mic.classList.add("listening");
       try {
         const text = await Voice.listen({ onInterim: (t) => { document.getElementById("dialog-input").value = t; } });

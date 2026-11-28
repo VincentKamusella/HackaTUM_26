@@ -53,7 +53,6 @@ const Focus = {
         <div class="hero-stat"><strong>${d.days_left ?? "–"}</strong><span>days to the exam</span></div>
         <div class="hero-stat"><strong>${open}</strong><span>open focus topics</span></div>
         <div class="hero-stat"><strong>${d.resolved}</strong><span>gaps closed</span></div>
-        <div class="hero-stat"><strong>${d.flashcards.due}</strong><span>flashcards due</span></div>
       </div>`;
   },
 
@@ -107,7 +106,6 @@ const Focus = {
       if (s.kind === "review") return `<button class="btn secondary small" data-act="review" data-doc="${s.document_id}" data-page="${s.page}">${icon("slides")}Review: ${esc(s.topic)}</button>`;
       if (s.kind === "ask") return `<button class="btn soft small" data-act="ask" data-topic="${esc(s.topic)}">✦ Go deeper: ${esc(s.topic)}</button>`;
       if (s.kind === "exam") return `<button class="btn secondary small" data-act="exam" data-task="${s.task_id}">${icon("exam")}Practise task: ${esc(s.title)}</button>`;
-      if (s.kind === "flashcards") return `<button class="btn secondary small" data-act="cards">${icon("study")}${plural(s.due, "flashcard")} due</button>`;
       return "";
     }).join("") : `<p class="muted small">Ask the tutor something or try an exam task to get personal next steps.</p>`;
   },
@@ -119,7 +117,6 @@ const Focus = {
     if (act === "review") openSource(Number(b.dataset.doc), Number(b.dataset.page));
     if (act === "ask") { Router.show("chat"); Tutor.send(`Explain ${b.dataset.topic} again`, "deeper"); }
     if (act === "exam") { Router.show("exam"); Exam.open(Number(b.dataset.task)); }
-    if (act === "cards") Router.show("study");
     if (act === "solve" || act === "reopen") {
       await api(`/problems/${b.dataset.id}/resolve${act === "reopen" ? "?reopen=true" : ""}`, { method: "POST" });
       toast(act === "solve" ? "Nice – marked as solved." : "Reopened.");
