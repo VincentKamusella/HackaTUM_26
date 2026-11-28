@@ -26,6 +26,10 @@ _RAW_STOPWORDS = (
     in ist ja jetzt kann kein keine man mehr mich mir mit muss nach nicht noch nur ob oder sich sie sind so über um
     und uns unter vom von vor war was weil welche welcher wenn wer wie wieso wir wird wo wurde zu zum zur zwischen
     warum genau eigentlich verstehe verstehen versteh kapiere irgendwie immer man mal schon sehr gut
+    beim bedeutet bedeuten heißt heisst meint gemeint erklären erkläre erklärt funktioniert funktionieren
+    nehme nehmen benutze benutzen verwende verwenden brauche brauchen kannst können könnte wofür welchen welches
+    macht machen gibt es habe hast frage fragen jemand
+    mean means explain work works does use should could would
     """.split()
 )
 _SUFFIXES = ("ungen", "ung", "en", "er", "es", "em", "e", "s", "ing", "ed")
@@ -55,16 +59,23 @@ def tokenize(text: str) -> list[str]:
     return [_stem(t) for t in tokens if t not in _STOPWORDS and (len(t) > 1 or t.isdigit())]
 
 
-def _features(text: str) -> Counter:
+CHAR_GRAM_WEIGHT = 0.1
+BIGRAM_WEIGHT = 0.5
+
+
+def _features(text: str, weights: dict[str, float] | None = None) -> Counter:
+    """Hashed features; optional per-token weights (e.g. IDF for queries)."""
     tokens = tokenize(text)
     feats: Counter = Counter()
     for tok in tokens:
-        feats[f"w:{tok}"] += 1.0
+        w = weights.get(tok, 1.0) if weights else 1.0
+        feats[f"w:{tok}"] += w
         padded = f"#{tok}#"
         for i in range(len(padded) - 3):
-            feats[f"c:{padded[i:i + 4]}"] += 0.25
+            feats[f"c:{padded[i:i + 4]}"] += CHAR_GRAM_WEIGHT * w
     for a, b in zip(tokens, tokens[1:], strict=False):
-        feats[f"b:{a}_{b}"] += 0.5
+        w = (weights.get(a, 1.0) + weights.get(b, 1.0)) / 2 if weights else 1.0
+        feats[f"b:{a}_{b}"] += BIGRAM_WEIGHT * w
     return feats
 
 
@@ -74,12 +85,12 @@ def _bucket(feature: str, dim: int) -> tuple[int, float]:
     return value % dim, 1.0 if (value >> 63) & 1 else -1.0
 
 
-def embed(text: str) -> list[float]:
+def embed(text: str, weights: dict[str, float] | None = None) -> list[float]:
     dim = get_settings().embedding_dim
     vec = np.zeros(dim, dtype=np.float32)
-    for feature, count in _features(text).items():
+    for feature, value in _features(text, weights).items():
         idx, sign = _bucket(feature, dim)
-        vec[idx] += sign * (1.0 + math.log(count)) if count >= 1 else sign * count
+        vec[idx] += sign * (1.0 + math.log(value) if value > 1.0 else value)
     norm = float(np.linalg.norm(vec))
     if norm > 0:
         vec /= norm

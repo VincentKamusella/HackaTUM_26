@@ -25,7 +25,7 @@ Tests: `docker compose exec backend pytest -q`
 | 1 | Infrastructure (FastAPI, frontend, Docker) | done |
 | 2 | Database (courses, questions, documents) | done |
 | 3 | Document ingestion (PDF/PPTX) | done |
-| 4 | AI tutor (RAG + sources + verifier) | open |
+| 4 | AI tutor (RAG + sources + verifier) | done |
 | 5 | Student feedback (questions, upvotes) | open |
 | 6 | Lecturer dashboard (clustering) | open |
 | 7 | Material generation (explanatory slide) | open |
@@ -46,6 +46,12 @@ Tests: `docker compose exec backend pytest -q`
 - PDF pages rendered to PNG on demand (`/api/documents/{id}/pages/{n}.png`), cached in storage.
 - Demo seed generates real files: 2 PDF lectures (Sortieren, Dynamische Programmierung), 1 PPTX lecture (Kürzeste Wege), Altklausur with solutions, graded exercise sheet (homework mode).
 - Frontend: `pages/course.html` knowledge base (upload, preview pages, homework toggle, delete, learned style).
+- LLM layer (`services/llm.py`): Claude `claude-opus-5-5` via official SDK, structured outputs (`beta.messages.parse`), server-side refusal fallback (`fallbacks="default"`), effort configurable. Returns `None` on any failure so every feature degrades to its offline path.
+- RAG tutor (`services/rag_service.py`): IDF-weighted query embedding + pgvector cosine, hybrid BM25 rerank, overview-slide penalty, IDF term-coverage gate for honest "nicht im Material". Answers cite `[S1]` with labels like "Folie 4, Vorlesung 6". Verifier agent (Claude) or lexical verifier (offline) checks every claim; Claude's corrected answer replaces unsupported ones.
+- Homework mode: graded assignments get hints only; the tutor points to the lecture slides the task needs instead of the task text.
+- Explanation styles: standard, simple, analogy, step-by-step, native language.
+- `GET /api/courses/{id}/search` ("Wo hat der Prof das gesagt?") jumps to slide/page.
+- Student UI `pages/student.html`: slide viewer (rendered PDF pages, PPTX as text, keyboard nav, search) and tutor chat (source chips open the cited slide, verification badge, "anonym an Lehrende senden" when not covered).
 - Tests: separate `lernloop_test` DB, recreated per run (`backend/tests/conftest.py`).
 
 ## Known limitations

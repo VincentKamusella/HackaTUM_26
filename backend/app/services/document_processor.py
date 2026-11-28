@@ -43,10 +43,13 @@ def _first_line(text: str) -> str:
 
 
 def extract_pdf(path: Path) -> list[Page]:
+    """One line per text block, so bullets wrapped over several visual lines stay together."""
     pages = []
     with pymupdf.open(path) as doc:
         for i, page in enumerate(doc, start=1):
-            text = _clean(page.get_text("text"))
+            blocks = page.get_text("blocks", sort=True)
+            lines = [" ".join(b[4].split()) for b in blocks if b[6] == 0 and b[4].strip()]
+            text = _clean("\n".join(lines))
             pages.append(Page(i, _first_line(text), text))
     return pages
 
@@ -123,8 +126,26 @@ def extract(path: Path) -> list[Page]:
     return strip_repeated_lines(pages)
 
 
+_TASK_START = re.compile(r"^(Aufgabe|Exercise|Task)\s+\d", re.IGNORECASE)
+
+
+def _split_tasks(page: Page) -> list[str] | None:
+    """Exercise sheets: one chunk per task ("Aufgabe 6.2: ..."), each prefixed with the page heading."""
+    lines = page.text.splitlines()
+    starts = [i for i, ln in enumerate(lines) if _TASK_START.match(ln.strip())]
+    if len(starts) < 2:
+        return None
+    chunks = []
+    for a, b in zip(starts, starts[1:] + [len(lines)], strict=False):
+        chunks.append(f"{page.heading}\n" + "\n".join(lines[a:b]).strip())
+    return chunks
+
+
 def chunk_page(page: Page) -> list[str]:
-    """One chunk per page; long pages are split on paragraph boundaries, keeping the heading."""
+    """One chunk per page; task lists split per task; long pages split on paragraph boundaries."""
+    tasks = _split_tasks(page)
+    if tasks:
+        return tasks
     if len(page.text) <= MAX_CHUNK_CHARS:
         return [page.text] if page.text else []
     chunks, current = [], ""

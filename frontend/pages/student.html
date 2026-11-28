@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Studieren · LernLoop</title>
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="/css/student.css">
+</head>
+<body>
+  <header class="app-header"></header>
+  <main class="container">
+    <nav class="tabs" data-group="student">
+      <button class="tab active" data-panel="panel-slides">Folien</button>
+      <button class="tab" data-panel="panel-tutor">KI-Tutor</button>
+    </nav>
+
+    <!-- Slides -->
+    <section class="tab-panel active" id="panel-slides" data-group="student">
+      <div class="viewer-layout">
+        <aside class="card doc-list">
+          <h3>Materialien</h3>
+          <ul class="list" id="doc-list"></ul>
+          <label for="search">Wo wurde das erklärt?</label>
+          <input id="search" placeholder="z. B. Bellman-Ford">
+          <ul class="list small" id="search-results"></ul>
+        </aside>
+        <div class="card viewer">
+          <div class="row between">
+            <h3 id="viewer-title">Wähle ein Dokument</h3>
+            <div class="row">
+              <button class="btn secondary small" id="prev-page">←</button>
+              <span id="page-indicator" class="small muted"></span>
+              <button class="btn secondary small" id="next-page">→</button>
+            </div>
+          </div>
+          <div id="viewer-page" class="viewer-page"></div>
+          <div class="row" style="margin-top:12px" id="viewer-actions"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tutor -->
+    <section class="tab-panel" id="panel-tutor" data-group="student">
+      <div class="card chat-card">
+        <div class="row between">
+          <div>
+            <h3>KI-Tutor</h3>
+            <p class="small muted">Antwortet nur aus dem Kursmaterial, mit Quelle. Ein zweiter Agent prüft jede Antwort.</p>
+          </div>
+          <div class="row">
+            <select id="tutor-style" title="Erklärstil" style="width:auto">
+              <option value="standard">Standard</option>
+              <option value="simple">Einfacher</option>
+              <option value="analogy">Mit Analogie</option>
+              <option value="stepwise">Schritt für Schritt</option>
+              <option value="translate">In meiner Sprache</option>
+            </select>
+            <input id="tutor-lang" placeholder="Sprache" class="hidden" style="width:120px">
+            <button class="btn ghost small" id="tutor-clear">Verlauf löschen</button>
+          </div>
+        </div>
+        <div id="chat" class="chat"></div>
+        <form id="chat-form" class="chat-form">
+          <textarea id="chat-input" rows="2" placeholder="Frag etwas zur Vorlesung…"></textarea>
+          <button class="btn" type="submit" id="chat-send">Senden</button>
+        </form>
+      </div>
+    </section>
+  </main>
+  <script src="/js/api.js"></script>
+  <script src="/js/ui.js"></script>
+  <script src="/js/auth.js"></script>
+  <script src="/js/tutor.js"></script>
+  <script src="/js/student.js"></script>
+</body>
+</html>

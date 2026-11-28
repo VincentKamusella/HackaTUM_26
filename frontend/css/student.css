@@ -1,0 +1,23 @@
+/* Student pages: slide viewer and tutor chat */
+.viewer-layout { display: grid; gap: 16px; grid-template-columns: 280px 1fr; align-items: start; }
+@media (max-width: 860px) { .viewer-layout { grid-template-columns: 1fr; } }
+.doc-list .list > li { padding: 8px 0; cursor: pointer; }
+.doc-list .list > li:hover strong { color: var(--primary); }
+.doc-list .list > li.active strong { color: var(--primary); }
+.viewer-page { margin-top: 12px; }
+.viewer-page img { width: 100%; border-radius: 8px; border: 1px solid var(--border); display: block; }
+.viewer-page .page-text {
+  white-space: pre-wrap; background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 8px; padding: 24px; min-height: 280px; font-size: 16px;
+}
+
+.chat-card { display: flex; flex-direction: column; min-height: 60vh; }
+.chat { flex: 1; display: flex; flex-direction: column; gap: 12px; padding: 12px 0; overflow-y: auto; max-height: 62vh; }
+.msg { max-width: 85%; padding: 10px 14px; border-radius: 12px; }
+.msg p:last-child { margin-bottom: 0; }
+.msg ul { margin: 4px 0 8px; padding-left: 20px; }
+.msg.user { align-self: flex-end; background: var(--primary); color: #fff; border-bottom-right-radius: 4px; }
+.msg.assistant { align-self: flex-start; background: var(--surface-2); border: 1px solid var(--border); border-bottom-left-radius: 4px; }
+.msg .meta { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.chat-form { display: flex; gap: 8px; align-items: flex-end; border-top: 1px solid var(--border); padding-top: 12px; }
+.chat-form textarea { min-height: 48px; }

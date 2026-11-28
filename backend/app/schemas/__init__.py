@@ -97,3 +97,31 @@ class DocumentUpdate(BaseModel):
     kind: str | None = Field(default=None, pattern="^(slides|script|exercise|exam|recording|other)$")
     lecture_number: int | None = None
     is_homework: bool | None = None
+
+
+# --- tutor ------------------------------------------------------------------
+class TutorAsk(BaseModel):
+    question: str = Field(min_length=2, max_length=4000)
+    session: str = Field(default="default", max_length=64)
+    style: str = Field(default="standard", pattern="^(standard|simple|analogy|stepwise|translate)$")
+    language: str | None = Field(default=None, max_length=40)
+
+
+class TutorMessageOut(ORM):
+    id: int
+    role: str
+    content: str
+    sources: list
+    meta: dict
+    created_at: datetime
+
+
+class SearchHit(BaseModel):
+    document_id: int
+    document_title: str
+    kind: str
+    page: int
+    label: str
+    heading: str
+    snippet: str
+    score: float
