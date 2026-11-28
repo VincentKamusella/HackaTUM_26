@@ -1,344 +1,167 @@
-# Hackathon-Idee: KI-Lernplattform für die Uni
+# LernLoop – an AI learning platform for university courses
 
-Arbeitstitel offen.
+Hackathon project (challenge by [Reply](https://www.reply.com)): make everyday university life easier with AI for students, tutors and lecturers. The current implementation state, how to run it and the demo script are in [STATE.md](STATE.md).
 
-## 1. Kontext
+## 1. Problem
 
-- Challenge von [Reply](https://www.reply.com).
-- Ziel: Uni-Alltag mit KI erleichtern. Für Professoren, Tutoren oder Studierende.
-- Gewünscht: innovative Lösung, die es so noch nicht gibt.
+- Students get stuck on a topic and rarely ask. If they do, the question reaches the lecturer late, or only from a few people.
+- Lecturers do not know where the course is stuck. Real feedback arrives with the exam.
+- Creating new material (slides, exercises, exams) costs lecturers a lot of time.
+- General AI chats hallucinate. They do not know the lecture, use different notation and simply solve tasks, so students learn little.
+- Students rarely know *what exactly* they are missing for an exam task. They notice it in the exam.
 
-## 2. Problem
+## 2. Solution in one sentence
 
-- Studierende verstehen etwas nicht. Die Frage erreicht den Lehrenden oft nicht, zu spät oder nur von wenigen.
-- Lehrende wissen nicht, wo der Kurs gerade hängt. Feedback kommt erst in der Klausur.
-- Neues Material erstellen (Slides, Übungen, Klausuren) kostet Lehrende viel Zeit.
-- Allgemeine KI-Chats halluzinieren, kennen die Vorlesung nicht und lösen Aufgaben einfach vor. Lerneffekt gering.
+An AI tutor that answers strictly from the lecture. Agents behind it find out what each student does not know yet for the real exam tasks. Students' problems reach the teaching staff anonymously, and a teaching-assistant agent turns them into material in the lecturer's style for the lecturer to approve.
 
-## 3. Lösung in einem Satz
+## 3. Four agents, each inside a harness
 
-Eine Plattform, die Fragen der Studierenden sammelt, für Lehrende auswertet und daraus per Agent passendes Lernmaterial im Stil des Profs erzeugt, plus ein KI-Tutor, der nur auf geprüften Quellen antwortet und Studierende zum Selbstlösen führt.
+Every agent runs inside the same harness:
+- a fixed role and system prompt
+- a whitelist of read-only tools scoped to one course (and one student)
+- a step budget for its tool loop
+- guardrails that check, and if needed repair, its output before anyone sees it
+- a deterministic offline policy
+- a stored trace of every run
 
-## 4. Säule 1: Feedback-Loop Studierende → Lehrende
-
-### Studierenden-Seite
-- Fragen und Probleme anonym einreichen. Zu Vorlesung, Folie, Aufgabe oder allgemein.
-- Direkt an einer Folie oder Aufgabe markieren: "Hier verstehe ich nichts."
-- Bestehende Fragen upvoten statt doppelt stellen.
-
-### Was im Hintergrund passiert
-- KI gruppiert ähnliche Fragen zu Themen-Clustern.
-- Jedes Cluster wird einer Folie, einem Kapitel und einem Lernziel zugeordnet.
-- Priorisierung nach Anzahl, Dringlichkeit und Klausurrelevanz.
-
-### Lehrenden-Seite (Dashboard)
-- Übersicht: Wo hängt der Kurs gerade? Top-Probleme der Woche.
-- Pro Cluster schlägt ein Agent Lösungen vor:
-  - Neue oder ergänzende Slides im Stil des Profs (Layout, Notation, Sprache aus der Knowledge Base).
-  - Neue Übungsaufgaben auf Basis alter Klausur- und Übungsaufgaben.
-  - Komplette Probeklausuren.
-  - Kurze Erklärtexte oder FAQ-Einträge.
-- Human in the loop: Prof oder Tutor prüft, editiert, bestätigt mit einem Klick. Erst dann sehen Studierende es.
-
-### Knowledge Base der Lehrenden
-- Upload: alte Slides, Skripte, Übungsblätter, Altklausuren mit Lösungen, Vorlesungsaufzeichnungen.
-- Daraus lernt das System Stil, Notation, Schwierigkeitsniveau und Themenschwerpunkte.
-
-## 5. Säule 2: Verlässlicher KI-Tutor für Studierende
-
-### Keine Halluzinationen
-- Antworten nur auf Basis der Kursmaterialien und geprüfter externer Quellen.
-- Jede Aussage mit Quelle: "Folie 23, Vorlesung 5".
-- Wenn das Material etwas nicht abdeckt: klar sagen statt raten.
-- Zweiter Agent prüft die Antwort gegen die Quellen, bevor sie angezeigt wird.
-
-### Sprach-Modus
-- Mit der KI sprechen wie mit einem Menschen. Echtzeit, unterbrechbar.
-- Fühlt sich an wie eine Sprechstunde.
-
-### Aufgaben-Modus
-- KI generiert Übungsaufgaben, die klausurrelevant sind (abgeleitet aus Altklausuren).
-- Schwierigkeit passt sich an das Niveau des Studierenden an.
-- Gestufte Tipps statt Lösung: Tipp 1 (Richtung), Tipp 2 (Methode), Tipp 3 (erster Schritt), dann erst Lösung.
-- Tipps sind kalibriert: nicht zu leicht, nicht zu schwer.
-
-## 6. Weitere Feature-Ideen
-
-### Für Studierende
-- **Feynman-Modus**: Studierende erklären der KI ein Thema. Die KI spielt einen verwirrten Kommilitonen, fragt nach und findet Wissenslücken.
-- **Mündliche-Prüfung-Simulator**: KI stellt Fragen wie der Prof, per Sprache, mit Feedback danach.
-- **Fehleranalyse per Foto**: Handschriftliche Lösung fotografieren. KI findet den Schritt, an dem es falsch wird, ohne die ganze Lösung zu verraten.
-- **Wissenslandkarte**: Themen des Kurses als Graph mit Abhängigkeiten. Zeigt, welche Grundlage fehlt, wenn ein Thema nicht klappt.
-- **Klausur-Countdown-Lernplan**: Adaptiver Plan bis zum Klausurtermin, basierend auf Lücken und Klausurrelevanz.
-- **Karteikarten mit Spaced Repetition**: automatisch aus den Slides erzeugt.
-- **Klausurrelevanz-Score** pro Thema aus Altklausuren.
-- **"Wo hat der Prof das gesagt?"**: Suche springt zur Stelle in der Aufzeichnung und zur Folie.
-- **Erklärung in anderer Form**: einfacher, mit Analogie, als Visualisierung, in der Muttersprache.
-- **Lerngruppen-Matching**: Studierende mit sich ergänzenden Stärken und Lücken zusammenbringen.
-- **Barrierefreiheit**: Vorlesen, leichte Sprache, Untertitel.
-
-### Für Lehrende und Tutoren
-- **Live-Verwirrungs-Signal**: In der Vorlesung anonym "Ich bin raus" drücken. Prof sieht live, wann es kippt.
-- **Verständnis-Heatmap** über alle Folien einer Vorlesung.
-- **Misconception-Erkennung**: typische Denkfehler aus Fragen und Lösungsversuchen, aggregiert.
-- **Tutorium-Generator**: Aus den Problemen der Woche automatisch Tutoriumsblatt plus Ablaufplan für den Tutor.
-- **Klausur-Generator mit Abdeckungsmatrix**: zeigt, welche Lernziele und Schwierigkeitsstufen (z. B. nach Bloom) abgedeckt sind.
-- **Aufgaben-Varianten**: aus einer Altaufgabe viele Varianten mit Lösung und Bewertungsschema.
-- **Wöchentlicher Digest** per Mail: Top-Probleme, vorgeschlagene Materialien, offene Freigaben.
-- **Zeitersparnis-Anzeige**: wie viel Arbeit die Agenten übernommen haben.
-
-### Regeln und Integrität
-- **Hausaufgaben-Modus**: Für aktuell bewertete Aufgaben gibt die KI nur Hinweise, keine Lösungen. Prof legt das pro Aufgabe fest.
-- **Datenschutz**: Fragen anonym, DSGVO-konform, EU-Hosting möglich.
-- **LMS-Integration**: Anbindung an [Moodle](https://moodle.org) oder [ILIAS](https://www.ilias.de), z. B. über LTI.
-
-## 7. Was ist neu
-
-- Viele Tools machen nur eine Seite: KI-Tutor für Studierende oder Content-Tool für Lehrende.
-- Neu ist der geschlossene Kreislauf: Fragen der Studierenden → Analyse → Agent erzeugt Material im Stil des Profs → Freigabe → zurück an Studierende.
-- Ähnliche Produkte existieren in Teilen, z. B. [NotebookLM](https://notebooklm.google) (quellenbasierte Antworten) oder [Khanmigo](https://www.khanmigo.ai) (sokratischer Tutor). Vor dem Pitch prüfen, was es genau schon gibt, und Abgrenzung klar formulieren.
-
-## 8. Nutzer-Flows
-
-### Flow Studierende
-1. Kurs öffnen, Folie ansehen.
-2. Frage stellen oder Stelle markieren.
-3. Sofort quellenbasierte Antwort vom Tutor, per Text oder Sprache.
-4. Später: Benachrichtigung, dass der Prof neues Material zum Thema freigegeben hat.
-
-### Flow Lehrende
-1. Materialien einmalig hochladen.
-2. Dashboard zeigt Problem-Cluster.
-3. Agent schlägt Slides, Aufgaben oder Klausur vor.
-4. Prüfen, anpassen, freigeben.
-
-## 9. Architecture and Tech Stack
-
-### 9.1 Overview
-
-We build the platform as a Dockerized web application with a Python backend and a lightweight JavaScript frontend.
-
-**Technology choices:**
-- **Backend:** Python 3.12+ with FastAPI
-- **Frontend:** HTML5, CSS3, Vanilla JavaScript
-- **API communication:** REST API (JSON), with WebSockets where real-time communication is needed
-- **Database:** PostgreSQL
-- **Vector database:** ChromaDB or PostgreSQL with pgvector
-- **AI integration:** LLM API with structured prompts and agent workflows
-- **Document processing:** PyMuPDF, python-pptx
-- **Embeddings:** Embedding model for semantic search and clustering
-- **Containerization:** Docker and Docker Compose
-- **Version control:** Git and GitHub
-
-### 9.2 System Architecture
-
-The application consists of the following components:
-
-1. **Frontend (JavaScript/CSS)**
-   - Student interface
-   - Lecturer dashboard
-   - Course and document management
-   - AI tutor chat interface
-   - Exercise and hint interface
-   - Real-time updates
-
-2. **Backend (Python/FastAPI)**
-   - REST API endpoints
-   - User and role management
-   - Course management
-   - Question submission and voting
-   - Document upload and processing
-   - AI orchestration
-   - Approval workflows
-
-3. **AI Services**
-   - RAG pipeline for source-grounded answers
-   - Question clustering and categorization
-   - Source verification agent
-   - Learning material generation agent
-   - Exercise generation and adaptive hint system
-
-4. **Data Layer**
-   - PostgreSQL for users, courses, questions, votes, generated materials and approval states
-   - pgvector or ChromaDB for document embeddings and semantic retrieval
-   - File storage for uploaded PDFs, PowerPoints and other course materials
-
-### 9.3 Backend Structure
-
-We organize the FastAPI backend into independent modules:
-
-```text
-backend/
-├── app/
-│   ├── main.py
-│   ├── api/
-│   │   ├── routes/
-│   │   │   ├── auth.py
-│   │   │   ├── courses.py
-│   │   │   ├── documents.py
-│   │   │   ├── questions.py
-│   │   │   ├── tutor.py
-│   │   │   ├── dashboard.py
-│   │   │   └── materials.py
-│   ├── core/
-│   │   ├── config.py
-│   │   └── security.py
-│   ├── models/
-│   ├── schemas/
-│   ├── services/
-│   │   ├── document_processor.py
-│   │   ├── rag_service.py
-│   │   ├── embedding_service.py
-│   │   ├── clustering_service.py
-│   │   └── agent_service.py
-│   └── database/
-│       ├── connection.py
-│       └── repositories.py
-├── tests/
-├── requirements.txt
-└── Dockerfile
-```
-
-### 9.4 Frontend Structure
-
-We use vanilla JavaScript to keep the frontend lightweight and avoid unnecessary framework overhead during the hackathon.
-
-```text
-frontend/
-├── index.html
-├── pages/
-│   ├── student.html
-│   ├── lecturer.html
-│   └── course.html
-├── css/
-│   ├── style.css
-│   ├── student.css
-│   └── lecturer.css
-├── js/
-│   ├── api.js
-│   ├── auth.js
-│   ├── student.js
-│   ├── lecturer.js
-│   ├── tutor.js
-│   └── questions.js
-├── assets/
-└── Dockerfile
-```
-
-### 9.5 Docker Architecture
-
-All services run in containers and are orchestrated through Docker Compose.
-
-```text
-Project
-│
-├── frontend        (HTML / CSS / JavaScript)
-│
-├── backend         (Python / FastAPI)
-│
-├── database        (PostgreSQL + pgvector)
-│
-└── storage         (Uploaded course documents)
-```
-
-The frontend communicates with the backend through HTTP requests. FastAPI handles business logic and coordinates database operations and AI services.
-
-Docker Compose allows the entire application to be started with one command:
-
-```bash
-docker compose up --build
-```
-
-### 9.6 AI and RAG Pipeline
-
-The AI functionality is implemented as a collection of backend services:
-
-**Document ingestion:**
-1. Lecturer uploads PDF or PPTX files.
-2. Backend extracts text and preserves page/slide references.
-3. Documents are split into semantically meaningful chunks.
-4. Embeddings are generated and stored in the vector database.
-5. Extracted metadata is linked to the original document.
-
-**Student question answering:**
-1. Student submits a question.
-2. RAG service retrieves relevant document chunks.
-3. LLM generates an answer using only the retrieved context.
-4. Verification step checks whether the answer is supported by the sources.
-5. Answer and source references are returned to the frontend.
-
-**Question clustering:**
-1. Student questions are embedded.
-2. Similar questions are grouped into clusters.
-3. Clusters are assigned relevant topics and lecture references.
-4. Lecturer dashboard displays the most common knowledge gaps.
-
-**Material generation:**
-1. Lecturer selects a question cluster.
-2. Agent retrieves relevant lecture material and examples.
-3. Agent generates a slide or exercise.
-4. Lecturer reviews and edits the result.
-5. Approved material becomes available to students.
-
-### 9.7 MVP Implementation Priorities
-
-We implement the system incrementally:
-
-| Priority | Component | Implementation |
+| Agent | Job | Guardrails |
 |---|---|---|
-| 1 | Infrastructure | FastAPI, frontend, Docker |
-| 2 | Database | Courses, questions, documents |
-| 3 | Document ingestion | PDF/PPTX extraction |
-| 4 | AI Tutor | RAG with source references |
-| 5 | Student feedback | Questions and upvotes |
-| 6 | Lecturer dashboard | Question clustering |
-| 7 | Material generation | AI-generated explanatory slide |
-| 8 | Approval workflow | Lecturer review and publication |
-| 9 | Exercise mode | Generated tasks and graduated hints |
+| **Tutor agent** (the chatbot) | Answers student questions only from the course material and cites every statement with its slide. Follows the student's chosen mode. | Valid citations only. A second check verifies every claim against the sources. Homework only gets hints. |
+| **Research agent** | For each lecture topic, gathers everything the course says: slides, the lecturer's own words in the recordings, old exam tasks with official solutions, typical mistakes. Rewrites it as a clearer study note. It explains the lecture better and adds nothing new. The tutor uses these notes for "Go deeper". | Every item cites lecture sources that back its wording. No formula or symbol the lecture does not use. No vocabulary from outside the course. |
+| **Analysing agent** | Finds out what a student does not know yet. Each tutor question and each graded exam answer is evidence for a gap or misconception on a lecture topic. Tracks these per student and checks readiness for each real exam task. | Problem descriptions never contain names. Grading feedback never reveals results of the official solution. Verdict and score stay consistent. |
+| **Teaching-assistant agent** | Supports the teaching staff. It labels problem clusters and drafts explanatory slides, exercises, FAQ entries, mock exams, tutorial sheets and task variants in the lecturer's style. | Drafts must cite lecture sources and never name a student. Nothing is published without the lecturer's approval. |
 
-**Architecture principle:** Keep the application as a modular monolith for the hackathon. Separate responsibilities into services and modules, but avoid microservices and unnecessary infrastructure. This makes development, debugging and deployment significantly easier.
+## 4. For students
 
-## 10. MVP für den Hackathon
+- **AI tutor with modes.** Students choose how the tutor talks:
+  - Tutor: explains the principle, then checks understanding.
+  - Study buddy: casual and encouraging.
+  - Strict: exact definitions and notation.
+  - More modes are planned.
 
-Muss:
-- Upload von Slides und Altklausuren für einen Beispielkurs.
-- Studierende stellen Fragen, Tutor antwortet mit Folien-Quellen.
-- Fragen werden geclustert, Dashboard für Lehrende.
-- Ein Agent erzeugt aus einem Cluster eine neue Slide im Stil des Profs, mit Freigabe-Button.
-- Aufgaben-Modus mit gestuften Tipps.
+  Below each answer: *Go deeper* (built on the research agent's note), *Simpler* and *Show an example* (taken from a real exam task).
+- **Slides in a side panel.** Uploaded slides and transcripts open next to the chat. Every cited source opens the exact slide. Students ask their understanding or general questions directly in the chat; there are no per-slide question buttons.
+- **Real exam practice with feedback.**
+  - The old exam is parsed into tasks and subtasks with points and official solutions.
+  - Students answer each subtask and get graded feedback with half points, without the solution being revealed.
+  - Graduated hints: direction, method, first step.
+  - The official solution unlocks after an attempt or after all hints.
+  - Before starting, *What you need for this task* shows the lecture topics the task requires and how ready the student is on each one.
+- **Individual start page ("My focus").**
+  - The problems the analysing agent tracked for this student, with priority, evidence and next steps: review the slide, ask the tutor to go deeper, practise the matching exam task.
+  - Solving a related exam subtask closes the gap automatically.
+  - The tutor knows the student's open problems and addresses them directly ("📌 Your focus").
+- **Private questions to the teaching team.**
+  - Only the student and the teaching staff see the question, and the staff never see the student's name.
+  - Staff reply directly, and only the asker is notified.
+  - There is no public question list and no upvoting.
+- **Problem board.**
+  - Similar questions are grouped anonymously into problem clusters that every student can open.
+  - Students comment there, shown only as "Student", and the teaching team can answer in the thread.
+  - Approved material for the problem is linked.
+  - While typing a private question, matching clusters are suggested so students can join the discussion.
+- **Study tools.**
+  - Flashcards from the slides (spaced repetition)
+  - Exam countdown plan
+  - Knowledge map with missing foundations
+  - Feynman mode (explain it to a confused peer) and an oral exam simulator, both with voice
+  - Opt-in study groups
 
-Kann:
-- Sprach-Modus.
-- Probeklausur-Generator.
-- Feynman-Modus oder Prüfungssimulator.
+## 5. For lecturers and tutors
 
-Später:
-- LMS-Integration, Live-Signal in der Vorlesung, Lerngruppen-Matching.
+- **Overview of occurring student problems.**
+  - Anonymous per-topic counts of students with an open gap or misconception, with anonymised descriptions.
+  - Plus problem clusters ranked by size, urgency and exam relevance, questions per day, and a comprehension heatmap per slide.
+- **Problem clusters.** The private questions (anonymous) and the board discussion per topic. The teaching staff can post in the thread and generate an explanatory slide, exercise or FAQ entry.
+- **Inbox.** Private questions with the AI tutor's instant answer. Staff reply privately or mark them as handled.
+- **Materials and approval.** Edit, approve, reject or export drafts as PPTX in the lecturer's own template. Also: mock exam with a coverage matrix, tutorial sheet of the week, task variants.
+- **Live.** Anonymous "I'm lost" signals during the lecture.
+- **Insights.** Typical misconceptions and a weekly email digest.
+- **Agent harnesses.** What each agent may do (tools, guardrails, budget), recent run traces, and the research notes per topic.
+- **Knowledge base.**
+  - Upload PDF, PPTX, TXT or MD. Page and slide references are kept.
+  - The system learns the lecturer's style (language, density, notation, accent colour).
+  - Old exams become practice tasks automatically.
+  - Graded homework is marked so the tutor only gives hints for it.
 
-## 11. Demo-Ablauf (ca. 3 Minuten)
+## 6. Rules and integrity
 
-1. Prof lädt Slides und Altklausur hoch.
-2. Drei Studierende stellen ähnliche Fragen zu einem Thema.
-3. Tutor antwortet mit Quelle. Bei einer Frage außerhalb des Materials sagt er das ehrlich.
-4. Dashboard zeigt das Cluster. Agent erzeugt eine neue Erklär-Slide im Stil des Profs. Prof gibt frei.
-5. Studierende üben mit generierter Aufgabe und gestuften Tipps, kurz per Sprache.
+- **Lecture only.** The tutor and the research agent use only the uploaded course material, so they do not teach a different notation or method. Questions outside the material get an honest "not covered", with the option to ask the teaching team privately.
+- **Learning, not cheating.** Homework mode gives hints only. Exam feedback never reveals the official solution.
+- **Privacy.**
+  - Questions and comments are anonymous to staff.
+  - Personal problem tracking is visible only to the student; staff see only aggregates.
+  - Data export and account deletion are built in.
+- **Human in the loop.** Nothing generated reaches students without the lecturer's approval.
 
-## 12. Risiken
+## 7. User flows
 
-- Halluzinationen trotz RAG. Gegenmaßnahme: Verifier, Quellenpflicht, ehrliches "weiß ich nicht".
-- Stil-Kopie der Slides kann im Hackathon-Zeitrahmen schwer sein. Fallback: Template aus den hochgeladenen Folien ableiten.
-- Echte Kursdaten und Urheberrecht. Für die Demo eigene oder freie Materialien nutzen.
-- Scope zu groß. Strikt am MVP bleiben.
+**Student**
+1. Opens *My focus* and sees the gaps the analysing agent tracked.
+2. Asks the tutor about one of them, gets an answer with slide sources, and opens the slide in the side panel.
+3. Asks to *Go deeper* and gets the research agent's lecture-faithful explanation.
+4. Practises the real exam task that needs the topic and gets per-subtask feedback.
+5. A solved subtask closes the gap. A wrong answer becomes a new focus topic.
+6. Still stuck? Asks the teaching team privately, or comments on the matching problem on the board.
 
-## 13. Offene Fragen
+**Lecturer**
+1. Uploads slides, recordings and the old exam.
+2. Sees in the overview which topics many students struggle with.
+3. Opens a problem cluster, reads the anonymous questions and the board discussion, and answers in the thread.
+4. Lets the teaching-assistant agent draft an explanatory slide, edits it, and approves it.
+5. Students who asked or commented get a personal notification.
 
-- Name des Produkts?
-- Bewertungskriterien von Reply genau? (Innovation, Umsetzung, Pitch, Business-Case?)
-- Dauer des Hackathons und Teamgröße?
-- Welcher Beispielkurs und welche Materialien für die Demo?
-- Tech-Stack und KI-Modell?
-- Fokus im Pitch: Lehrende entlasten oder Studierende besser lernen lassen?
+## 8. Architecture
 
-## 14. Umsetzungsstand
+The system is a modular monolith in Docker Compose: frontend (static HTML/CSS/vanilla JS on nginx), backend (Python 3.12, FastAPI, async SQLAlchemy) and PostgreSQL with pgvector.
 
-Implementiert als **LernLoop** (Arbeitstitel). Start mit `docker compose up --build -d`, dann http://localhost:8080 (Demo-Zugänge `prof`, `anna`, `ben`, `chris`, Passwort `demo`). Aktueller Stand, Demo-Skript und Architekturübersicht: [STATE.md](STATE.md).
+```text
+Browser ── nginx (static frontend, proxies /api and /ws) ── FastAPI ── PostgreSQL + pgvector
+                                                              │
+                                                              ├── agents/      harness + tutor, research, analyst, assistant
+                                                              ├── services/    retrieval, clustering, exam practice, generation, learning tools
+                                                              └── Claude API   (optional; every agent has an offline policy)
+```
+
+**Retrieval.**
+- Local feature-hashing embeddings in pgvector.
+- Results are re-ranked with BM25 and IDF.
+- Compound-aware query expansion.
+- A coverage gate decides when the material does not cover a question.
+- Every chunk keeps its document, page or slide, and recording timestamp.
+
+**Agent harness** (`backend/app/agents/harness.py`). With an API key, an agent runs a tool-use loop on the Claude Messages API (`claude-opus-5-5`) with structured output. Without a key, or when the API fails, the agent's offline policy produces the same output type deterministically. Guardrails run in both cases, and each run is stored as a trace.
+
+**Closed loop.**
+1. Questions and comments are embedded, grounded in the slide they concern, and clustered.
+2. The analysing agent tracks problems per student.
+3. Staff see anonymous aggregates.
+4. The teaching-assistant agent drafts material, and the lecturer approves it.
+5. Students are notified, and solved exam tasks close the tracked gaps.
+
+**Real time.** WebSockets per course carry new questions, cluster comments, replies, published material and live signals.
+
+**Integration.** LTI 1.1 launch from Moodle or ILIAS.
+
+## 9. Demo (about 3 minutes)
+
+1. **Anna** opens *My focus*. The analysing agent tracked "Knapsack: running time" as a gap, and Task 3 of the old exam shows it as missing.
+2. **Anna** clicks *Explain it to me*. The tutor answers in Tutor mode with sources and opens slide 9 in the side panel.
+3. She clicks *Go deeper*: the research agent's note with the lecturer's own quote from the recording and the worked example from the old exam.
+4. **Anna** answers Task 3 d) in *Exam practice*, gets points and feedback without the solution, and the gap updates.
+5. **Ben** asks the teaching team privately. While he types, the board suggests the existing "Knapsack" problem, and he adds an anonymous comment there.
+6. **Prof** sees in *Overview* how many students struggle with knapsack, opens the cluster with the questions and the discussion, and lets the teaching-assistant agent draft a slide. Prof approves it, and Anna and Ben are notified.
+7. **Prof** opens *Agent harnesses*: the four agents, their tools and guardrails, and the live traces.
+
+## 10. Risks
+
+- **Hallucinations.** Mitigated by the lecture-only rule, citations, the verifier and the research guardrails. Remaining risk: lexical checks are approximate.
+- **Gap detection quality.** Without Claude, the analysing agent uses heuristics: confusion words, repeated questions, key terms of the official solution. With Claude it reasons over the evidence.
+- **Privacy.** Anonymity relies on the API never exposing authors to staff. This is covered by tests.
+- **Acceptance by lecturers.** Every draft needs their approval, and the lecturer's style and template are used.
+
+## 11. Open questions
+
+- Which further tutor modes do students want (e.g. Socratic only, exam coach, native-language explanations)?
+- Should lecturers be able to edit research notes before the tutor uses them?
+- k-anonymity thresholds for the staff overview in small courses.

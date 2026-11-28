@@ -57,7 +57,7 @@ async def test_related_problems_suggested(client, student, student2, course_id):
     related = res.json()
     assert related and related[0]["size"] >= 1 and "comment_count" in related[0]
     res = await client.get(
-        f"/api/courses/{course_id}/questions/related", params={"text": "How do I bake bread?"}, headers=student2
+        f"/api/courses/{course_id}/questions/related", params={"text": "How do I tune a guitar string?"}, headers=student2
     )
     assert res.json() == []
 
