@@ -99,12 +99,3 @@ table.coverage tr.gap td:first-child { color: var(--warn); }
 .inbox-item.answered { opacity: .75; }
 .inbox-item textarea { min-height: 70px; margin-top: 8px; }
 
-/* Agents */
-.agent-card { border: 1px solid var(--border); border-radius: 14px; padding: 18px; background: var(--surface); box-shadow: var(--shadow-sm); }
-.agent-card h3 { display: flex; align-items: center; gap: 8px; }
-.agent-card .icon { color: var(--primary); }
-.agent-card ul { padding-left: 18px; margin: 6px 0; font-size: 13.5px; }
-.agent-card .label { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 700; margin-top: 10px; }
-.run-row td { vertical-align: top; }
-.run-steps { font-family: var(--mono); font-size: 12px; color: var(--muted); }
-table.data th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
