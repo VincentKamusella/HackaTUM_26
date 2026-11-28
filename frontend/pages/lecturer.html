@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dashboard · LernLoop</title>
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="/css/lecturer.css">
+</head>
+<body>
+  <header class="app-header"></header>
+  <main class="container">
+    <nav class="tabs" data-group="lecturer">
+      <button class="tab active" data-panel="panel-dashboard">Dashboard</button>
+      <button class="tab" data-panel="panel-clusters">Problem-Cluster</button>
+    </nav>
+
+    <section class="tab-panel active" id="panel-dashboard" data-group="lecturer">
+      <div class="grid grid-4" id="stats"></div>
+      <div class="grid grid-2" style="margin-top:16px;align-items:start">
+        <section class="card">
+          <div class="row between">
+            <h3>Wo hängt der Kurs gerade?</h3>
+            <button class="btn ghost small" id="recluster" title="Alle Fragen neu gruppieren">Neu clustern</button>
+          </div>
+          <ul class="list" id="top-clusters"></ul>
+        </section>
+        <section class="card viz-root">
+          <h3>Fragen pro Tag</h3>
+          <div class="legend" id="timeline-legend"></div>
+          <div id="timeline" class="chart"></div>
+          <details class="small"><summary class="muted">Als Tabelle</summary><div id="timeline-table"></div></details>
+        </section>
+      </div>
+      <section class="card viz-root" style="margin-top:16px">
+        <div class="row between">
+          <h3>Verständnis-Heatmap</h3>
+          <span class="small muted">Markierungen „Hier verstehe ich nichts“, Fragen und Live-Signale pro Folie</span>
+        </div>
+        <div id="heatmap"></div>
+      </section>
+    </section>
+
+    <section class="tab-panel" id="panel-clusters" data-group="lecturer">
+      <div class="cluster-layout">
+        <aside class="card"><ul class="list" id="cluster-list"></ul></aside>
+        <section class="card" id="cluster-detail"><p class="empty">Wähle ein Cluster.</p></section>
+      </div>
+    </section>
+  </main>
+  <div id="viz-tooltip" class="viz-tooltip hidden" role="tooltip"></div>
+  <script src="/js/api.js"></script>
+  <script src="/js/ui.js"></script>
+  <script src="/js/auth.js"></script>
+  <script src="/js/lecturer.js"></script>
+</body>
+</html>

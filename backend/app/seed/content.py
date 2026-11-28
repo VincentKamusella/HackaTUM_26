@@ -218,3 +218,23 @@ EXERCISE_SHEET = {
         ]),
     ],
 }
+
+
+# (author, text, days_ago, urgency, voters) – memoization is left out on purpose for the live demo.
+DEMO_QUESTIONS = [
+    ("anna", "Wie wende ich das Master-Theorem an?", 6, "normal", ["ben", "chris"]),
+    ("ben", "Welcher Fall vom Master-Theorem gilt bei T(n) = 2T(n/2) + n?", 5, "normal", ["anna"]),
+    ("chris", "Wie löse ich Rekurrenzen mit dem Master-Theorem, wenn f(n) = n log n ist?", 3, "high", []),
+    ("anna", "Warum funktioniert Dijkstra nicht mit negativen Kanten?", 4, "normal", ["chris"]),
+    ("chris", "Dijkstra mit negativen Kantengewichten liefert falsche Distanzen, warum?", 2, "normal", []),
+    ("ben", "Warum ist der Rucksack-Algorithmus pseudopolynomiell?", 2, "high", ["anna", "chris"]),
+    ("chris", "Was heißt pseudopolynomielle Laufzeit genau?", 1, "normal", ["ben"]),
+    ("anna", "Wieso ist Rucksack NP-schwer, obwohl die DP-Laufzeit n mal W ist?", 1, "high", []),
+    ("ben", "Ist Quicksort stabil?", 5, "low", []),
+]
+# (author, lecture_number, slide, days_ago)
+DEMO_MARKERS = [
+    ("anna", 5, 9, 1), ("ben", 5, 9, 1), ("chris", 5, 9, 0),
+    ("ben", 3, 5, 4), ("chris", 3, 5, 3),
+    ("anna", 6, 4, 2),
+]

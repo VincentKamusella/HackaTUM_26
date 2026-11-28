@@ -50,6 +50,10 @@ class Hit:
     def label(self) -> str:
         return source_label(self.kind, self.page, self.lecture_number, self.document_title)
 
+    @property
+    def is_overview(self) -> bool:
+        return _is_overview(self.kind, self.page, self.heading)
+
     def source(self, ref: str) -> dict:
         return {
             "ref": ref,
@@ -188,6 +192,11 @@ async def retrieve(
 
 
 MIN_TERM_COVERAGE = 0.5
+
+
+def best_topic_hit(hits: list[Hit]) -> Hit | None:
+    """The hit that best names the topic: first non-overview slide, else the top hit."""
+    return next((h for h in hits if not h.is_overview), hits[0] if hits else None)
 
 
 def relevant_hits(query: str, hits: list[Hit], idf: dict[str, float]) -> list[Hit]:

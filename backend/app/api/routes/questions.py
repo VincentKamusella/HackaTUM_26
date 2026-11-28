@@ -6,12 +6,12 @@ from app.api.deps import DB, CurrentUser, course_access, get_course_role, is_sta
 from app.core.events import hub
 from app.models import Chunk, Document, Question, User, Vote
 from app.schemas import QuestionIn, QuestionOut, SimilarQuestion
-from app.services.embedding_service import embed
+from app.services.clustering_service import assign_question, question_embedding
 from app.services.rag_service import answer_question, source_label
 
 router = APIRouter(tags=["questions"])
 
-SIMILAR_THRESHOLD = 0.4
+SIMILAR_THRESHOLD = 0.45
 MARKER_TEXT = "Hier verstehe ich nichts"
 
 
@@ -51,51 +51,51 @@ async def serialize(db: AsyncSession, user: User, questions: list[Question]) -> 
     ]
 
 
-async def _page_context(db: AsyncSession, document_id: int, page: int) -> tuple[str, str]:
-    """Heading and text of a slide, used to embed markers/questions attached to that slide."""
-    rows = (await db.execute(
-        select(Chunk.heading, Chunk.text).where(Chunk.document_id == document_id, Chunk.page == page)
-        .order_by(Chunk.chunk_index)
-    )).all()
-    if not rows:
-        return "", ""
-    return rows[0][0], " ".join(text for _, text in rows)
+async def _page_heading(db: AsyncSession, document_id: int, page: int) -> str:
+    heading = await db.scalar(
+        select(Chunk.heading).where(Chunk.document_id == document_id, Chunk.page == page).order_by(Chunk.chunk_index)
+        .limit(1)
+    )
+    return heading or ""
 
 
 @router.post("/courses/{course_id}/questions", response_model=QuestionOut, status_code=201)
 async def create_question(course_id: int, body: QuestionIn, user: CurrentUser, db: DB):
     course = await course_access(db, user, course_id)
-    heading, page_text = "", ""
+    heading = ""
     if body.document_id:
         document = await db.get(Document, body.document_id)
         if not document or document.course_id != course_id:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Dokument nicht gefunden")
-        heading, page_text = await _page_context(db, body.document_id, body.page or 1)
+        heading = await _page_heading(db, body.document_id, body.page or 1)
 
     text = body.text.strip()
     if body.is_marker:
         if not body.document_id:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "Markierungen brauchen eine Folie")
         text = f"{MARKER_TEXT}: {heading}" if not text else text
-        embed_text = f"{heading} {page_text[:500]}"
+        embed_text = heading
     else:
         if len(text) < 5:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Bitte formuliere die Frage etwas genauer")
-        embed_text = f"{text} {heading}".strip()
+        embed_text = text
+    embedding = await question_embedding(db, course_id, embed_text, document_id=body.document_id, page=body.page)
 
     question = Question(
         course_id=course_id, author_id=user.id, text=text, context="slide" if body.document_id else body.context,
         document_id=body.document_id, page=body.page if body.document_id else None, urgency=body.urgency,
-        is_marker=body.is_marker, embedding=embed(embed_text),
+        is_marker=body.is_marker, embedding=embedding,
     )
     if body.with_answer and not body.is_marker:
         result = await answer_question(db, course, text)
         question.tutor_answer = {k: result[k] for k in ("answer", "sources", "covered", "homework_mode", "engine")}
     db.add(question)
     await db.commit()
+    cluster = await assign_question(db, question)
     out = (await serialize(db, user, [question]))[0]
     await hub.broadcast(course_id, "question.created", {"id": question.id, "is_marker": question.is_marker,
                                                         "document_id": question.document_id, "page": question.page})
+    await hub.broadcast(course_id, "cluster.updated", {"id": cluster.id}, staff_only=True)
     return out
 
 
@@ -127,7 +127,7 @@ async def list_questions(
 async def similar_questions(course_id: int, user: CurrentUser, db: DB, text: str = Query(min_length=5)):
     """Suggest existing questions to upvote instead of asking a duplicate."""
     await course_access(db, user, course_id)
-    distance = Question.embedding.cosine_distance(embed(text))
+    distance = Question.embedding.cosine_distance(await question_embedding(db, course_id, text))
     rows = (await db.execute(
         select(Question, distance.label("d"))
         .where(Question.course_id == course_id, Question.is_marker.is_(False))

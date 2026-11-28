@@ -22,7 +22,7 @@ class Settings(BaseSettings):
     # RAG thresholds (cosine similarity, hashing embeddings)
     retrieval_top_k: int = 5
     retrieval_min_score: float = 0.12
-    cluster_threshold: float = 0.35
+    cluster_threshold: float = 0.3
 
     seed_demo: bool = True
 

@@ -164,3 +164,31 @@ class SimilarQuestion(BaseModel):
     votes: int
     score: float
     has_voted: bool
+
+
+# --- clusters & dashboard ---------------------------------------------------
+class ClusterOut(ORM):
+    id: int
+    title: str
+    summary: str
+    learning_objective: str
+    misconception: str
+    document_id: int | None
+    page: int | None
+    chapter: str
+    reference: str | None = None
+    exam_relevance: float
+    priority: float
+    status: str
+    size: int
+    sample_questions: list[str] = []
+    updated_at: datetime
+
+
+class ClusterDetail(ClusterOut):
+    questions: list[QuestionOut] = []
+
+
+class ClusterUpdate(BaseModel):
+    title: str | None = Field(default=None, max_length=256)
+    status: str | None = Field(default=None, pattern="^(open|addressed)$")

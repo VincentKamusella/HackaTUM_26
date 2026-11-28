@@ -27,7 +27,7 @@ Tests: `docker compose exec backend pytest -q`
 | 3 | Document ingestion (PDF/PPTX) | done |
 | 4 | AI tutor (RAG + sources + verifier) | done |
 | 5 | Student feedback (questions, upvotes) | done |
-| 6 | Lecturer dashboard (clustering) | open |
+| 6 | Lecturer dashboard (clustering) | done |
 | 7 | Material generation (explanatory slide) | open |
 | 8 | Approval workflow | open |
 | 9 | Exercise mode (graduated hints) | open |
@@ -54,6 +54,9 @@ Tests: `docker compose exec backend pytest -q`
 - Student UI `pages/student.html`: slide viewer (rendered PDF pages, PPTX as text, keyboard nav, search) and tutor chat (source chips open the cited slide, verification badge, "anonym an Lehrende senden" when not covered).
 - Questions (`api/routes/questions.py`): anonymous (author never serialized), upvote toggle, top/new/mine sorting, similar-question suggestions (upvote instead of duplicate), "Hier verstehe ich nichts" slide markers, immediate tutor answer attached to each question, staff can mark answered.
 - Real-time: WebSocket hub per course (`core/events.py`, `/ws/courses/{id}?token=`), events `question.created|voted|deleted`, `presence` for staff. Client→server message handlers pluggable via `ws.HANDLERS`.
+- Clustering (`services/clustering_service.py`): question embeddings are grounded in the course material (mixed with the attached/retrieved topic slide), so paraphrases about the same slide cluster even without shared words. Incremental assignment on every new question + on-demand average-linkage re-clustering. Each cluster maps to slide, chapter, learning goal (from the lecture's "Lernziele" slide), exam relevance (centroid vs. old-exam chunks) and priority (count + votes, urgency, exam relevance). Claude labels clusters (title, summary, learning goal, misconception) at sizes 2/3/5/8/...; offline uses slide heading + keywords.
+- Dashboard API + `pages/lecturer.html`: stat tiles, priority-ranked "Wo hängt der Kurs?", grouped-bar timeline (hover tooltip, table view), Verständnis-Heatmap per slide (markers + questions + live signals), cluster detail with all anonymous questions, mark addressed/reopen, live refresh via WebSocket.
+- Demo seed includes 9 questions with votes and 6 slide markers spread over the last week (memoization topic left free for the live demo).
 - Tests: separate `lernloop_test` DB, recreated per run (`backend/tests/conftest.py`).
 
 ## Known limitations

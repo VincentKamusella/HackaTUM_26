@@ -1,6 +1,6 @@
 """SQLAlchemy ORM models. One module keeps the schema easy to scan during the hackathon."""
 
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import StrEnum
 
 from pgvector.sqlalchemy import Vector
@@ -21,6 +21,10 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from app.core.config import get_settings
 
 EMBED_DIM = get_settings().embedding_dim
+
+
+def _utcnow() -> datetime:
+    return datetime.now(UTC)
 
 
 class Base(DeclarativeBase):
@@ -146,10 +150,11 @@ class Cluster(TimestampMixin, Base):
     exam_relevance: Mapped[float] = mapped_column(Float, default=0.0)
     priority: Mapped[float] = mapped_column(Float, default=0.0)
     status: Mapped[str] = mapped_column(String(16), default="open")  # open | addressed
+    size: Mapped[int] = mapped_column(Integer, default=0)  # questions incl. markers
+    labeled_size: Mapped[int] = mapped_column(Integer, default=0)  # size when the AI label was written
     centroid: Mapped[list[float]] = mapped_column(Vector(EMBED_DIM))
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
-    )
+    # Python-side timestamps: server-side onupdate would expire the attribute (lazy load fails in async).
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
 
 
 class Question(TimestampMixin, Base):

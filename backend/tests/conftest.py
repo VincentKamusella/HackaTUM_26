@@ -41,7 +41,7 @@ async def database():
         await conn.run_sync(Base.metadata.drop_all)
     await init_db()
     async with SessionLocal() as db:
-        course = await seed_demo(db)
+        course = await seed_demo(db, with_questions=False)
     yield course
     await engine.dispose()
 

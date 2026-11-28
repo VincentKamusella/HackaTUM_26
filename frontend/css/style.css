@@ -105,7 +105,7 @@ input[type="checkbox"] { width: auto; }
   display: inline-flex; align-items: center; gap: 6px; justify-content: center;
   font: inherit; font-weight: 600; cursor: pointer;
   padding: 8px 14px; border-radius: 8px; border: 1px solid transparent;
-  background: var(--primary); color: #fff; transition: background .15s, opacity .15s;
+  background: var(--primary); color: #fff; transition: background .15s, opacity .15s; text-decoration: none;
 }
 .btn:hover { background: var(--primary-strong); }
 .btn:disabled { opacity: .55; cursor: progress; }
