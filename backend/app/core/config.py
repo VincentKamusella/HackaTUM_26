@@ -9,7 +9,7 @@ class Settings(BaseSettings):
     app_name: str = "LernLoop"
     database_url: str = "postgresql+asyncpg://lernloop:lernloop@localhost:5433/lernloop"
     storage_dir: str = "./storage"
-    secret_key: str = "change-me-in-production"
+    secret_key: str = "dev-only-secret-key-change-me-in-production"
     token_ttl_hours: int = 24 * 7
     cors_origins: list[str] = ["http://localhost:8080", "http://127.0.0.1:8080"]
 

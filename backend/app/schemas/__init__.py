@@ -1,0 +1,66 @@
+"""Pydantic request/response schemas."""
+
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class ORM(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+
+# --- auth -------------------------------------------------------------------
+class LoginIn(BaseModel):
+    username: str
+    password: str
+
+
+class RegisterIn(BaseModel):
+    username: str = Field(min_length=3, max_length=64, pattern=r"^[a-zA-Z0-9_.-]+$")
+    display_name: str = Field(min_length=1, max_length=128)
+    password: str = Field(min_length=4, max_length=128)
+    role: str = Field(default="student", pattern="^(student|tutor|lecturer)$")
+
+
+class UserOut(ORM):
+    id: int
+    username: str
+    display_name: str
+    role: str
+
+
+class TokenOut(BaseModel):
+    token: str
+    user: UserOut
+
+
+# --- courses ----------------------------------------------------------------
+class CourseIn(BaseModel):
+    code: str = Field(min_length=1, max_length=32)
+    title: str = Field(min_length=1, max_length=256)
+    description: str = ""
+    semester: str = ""
+    exam_date: datetime | None = None
+
+
+class CourseUpdate(BaseModel):
+    title: str | None = None
+    description: str | None = None
+    semester: str | None = None
+    exam_date: datetime | None = None
+
+
+class CourseOut(ORM):
+    id: int
+    code: str
+    title: str
+    description: str
+    semester: str
+    exam_date: datetime | None
+    join_code: str
+    style_profile: dict
+    my_role: str | None = None
+
+
+class JoinIn(BaseModel):
+    join_code: str

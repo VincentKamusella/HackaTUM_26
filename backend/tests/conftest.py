@@ -1,0 +1,76 @@
+"""Test fixtures. Tests run against a dedicated `<db>_test` Postgres database."""
+
+import os
+
+import asyncpg
+import pytest
+
+_base_url = os.environ.get("DATABASE_URL", "postgresql+asyncpg://lernloop:lernloop@localhost:5433/lernloop")
+_server, _, _db_name = _base_url.rpartition("/")
+TEST_DB = f"{_db_name}_test"
+os.environ["DATABASE_URL"] = f"{_server}/{TEST_DB}"
+os.environ["SEED_DEMO"] = "false"
+os.environ["ANTHROPIC_API_KEY"] = ""  # tests always use deterministic offline mode
+os.environ["STORAGE_DIR"] = "/tmp/lernloop-test-storage"
+
+from httpx import ASGITransport, AsyncClient  # noqa: E402
+
+from app.database.connection import SessionLocal, engine, init_db  # noqa: E402
+from app.main import app  # noqa: E402
+from app.models import Base  # noqa: E402
+from app.seed.demo import seed_demo  # noqa: E402
+
+
+async def _ensure_database() -> None:
+    dsn = _server.replace("postgresql+asyncpg", "postgresql") + "/postgres"
+    conn = await asyncpg.connect(dsn)
+    try:
+        if not await conn.fetchval("SELECT 1 FROM pg_database WHERE datname = $1", TEST_DB):
+            await conn.execute(f'CREATE DATABASE "{TEST_DB}"')
+    finally:
+        await conn.close()
+
+
+@pytest.fixture(scope="session", autouse=True)
+async def database():
+    await _ensure_database()
+    await init_db()
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.drop_all)
+    await init_db()
+    async with SessionLocal() as db:
+        course = await seed_demo(db)
+    yield course
+    await engine.dispose()
+
+
+@pytest.fixture
+async def client():
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        yield c
+
+
+async def login(client: AsyncClient, username: str, password: str = "demo") -> dict:
+    res = await client.post("/api/auth/login", json={"username": username, "password": password})
+    assert res.status_code == 200, res.text
+    return {"Authorization": f"Bearer {res.json()['token']}"}
+
+
+@pytest.fixture
+async def prof(client):
+    return await login(client, "prof")
+
+
+@pytest.fixture
+async def student(client):
+    return await login(client, "anna")
+
+
+@pytest.fixture
+async def student2(client):
+    return await login(client, "ben")
+
+
+@pytest.fixture
+def course_id(database):
+    return database.id

@@ -8,18 +8,106 @@
 </head>
 <body>
   <main class="center-page">
-    <section class="card login-card">
+    <section class="card login-card" id="login-view">
       <h1 class="brand">Lern<span>Loop</span></h1>
       <p class="muted">Fragen sammeln, verstehen, Material erzeugen. Der geschlossene Lernkreislauf für die Uni.</p>
-      <p id="health" class="muted small">Verbinde mit Backend…</p>
+      <form id="login-form">
+        <label for="username">Benutzername</label>
+        <input id="username" autocomplete="username" required>
+        <label for="password">Passwort</label>
+        <input id="password" type="password" autocomplete="current-password" required>
+        <div class="row" style="margin-top:14px">
+          <button class="btn" type="submit">Anmelden</button>
+        </div>
+      </form>
+      <p class="small muted" style="margin-top:16px">Demo-Zugänge (Passwort <span class="mono">demo</span>):</p>
+      <div class="row" id="demo-users">
+        <button class="btn secondary small" data-user="prof">Prof</button>
+        <button class="btn secondary small" data-user="tutor">Tutor</button>
+        <button class="btn secondary small" data-user="anna">Anna</button>
+        <button class="btn secondary small" data-user="ben">Ben</button>
+        <button class="btn secondary small" data-user="chris">Chris</button>
+      </div>
+      <p id="health" class="muted small" style="margin-top:16px"></p>
+    </section>
+
+    <section class="card login-card hidden" id="course-view">
+      <div class="row between">
+        <h2>Meine Kurse</h2>
+        <button class="btn secondary small" id="logout">Abmelden</button>
+      </div>
+      <ul class="list" id="course-list"></ul>
+      <form id="join-form" class="row" style="margin-top:12px">
+        <input id="join-code" placeholder="Kurscode, z. B. ADS2026" style="flex:1">
+        <button class="btn secondary" type="submit">Beitreten</button>
+      </form>
+      <form id="create-form" class="hidden" style="margin-top:12px">
+        <label>Neuen Kurs anlegen</label>
+        <div class="row">
+          <input id="new-code" placeholder="Kürzel" style="width:110px" required>
+          <input id="new-title" placeholder="Titel" style="flex:1" required>
+          <button class="btn secondary" type="submit">Anlegen</button>
+        </div>
+      </form>
     </section>
   </main>
   <script src="/js/api.js"></script>
+  <script src="/js/ui.js"></script>
+  <script src="/js/auth.js"></script>
   <script>
-    api("/health").then(h => {
-      document.getElementById("health").textContent =
-        `Backend ok · KI-Modus: ${h.llm_mode === "claude" ? "Claude (" + h.model + ")" : "Offline (ohne API-Key)"}`;
-    }).catch(e => { document.getElementById("health").textContent = "Backend nicht erreichbar: " + e.message; });
+    const $ = (id) => document.getElementById(id);
+
+    api("/health").then((h) => {
+      $("health").textContent = `KI-Modus: ${h.llm_mode === "claude" ? "Claude (" + h.model + ")" : "Offline (kein API-Key gesetzt)"}`;
+    }).catch((e) => { $("health").textContent = "Backend nicht erreichbar: " + e.message; });
+
+    async function doLogin(username, password) {
+      try {
+        const res = await api("/auth/login", { method: "POST", body: { username, password } });
+        Session.save(res.token, res.user);
+        await showCourses();
+      } catch (e) { toast(e.message, "error"); }
+    }
+
+    async function showCourses() {
+      const user = Session.user;
+      const courses = await api("/courses");
+      $("login-view").classList.add("hidden");
+      $("course-view").classList.remove("hidden");
+      $("create-form").classList.toggle("hidden", user.role !== "lecturer");
+      $("course-list").innerHTML = courses.length ? courses.map((c) => `
+        <li class="row between">
+          <div><strong>${esc(c.title)}</strong><div class="small muted">${esc(c.code)} · ${esc(c.semester)} · Code ${esc(c.join_code)}</div></div>
+          <button class="btn small" data-course="${c.id}" data-role="${c.my_role}">Öffnen</button>
+        </li>`).join("") : `<li class="empty">Noch keinem Kurs beigetreten.</li>`;
+    }
+
+    $("course-list").addEventListener("click", (ev) => {
+      const b = ev.target.closest("[data-course]");
+      if (!b) return;
+      Session.setCourse(b.dataset.course);
+      location.href = homeFor(b.dataset.role);
+    });
+    $("login-form").addEventListener("submit", (ev) => { ev.preventDefault(); doLogin($("username").value, $("password").value); });
+    $("demo-users").addEventListener("click", (ev) => {
+      const b = ev.target.closest("[data-user]");
+      if (b) doLogin(b.dataset.user, "demo");
+    });
+    $("logout").onclick = () => Session.logout();
+    $("join-form").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      try { await api("/courses/join", { method: "POST", body: { join_code: $("join-code").value } }); await showCourses(); }
+      catch (e) { toast(e.message, "error"); }
+    });
+    $("create-form").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      try {
+        await api("/courses", { method: "POST", body: { code: $("new-code").value, title: $("new-title").value } });
+        await showCourses();
+      } catch (e) { toast(e.message, "error"); }
+    });
+
+    if (getToken() && Session.user) showCourses().catch(() => Session.logout());
   </script>
 </body>
 </html>

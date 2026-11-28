@@ -23,7 +23,7 @@ Tests: `docker compose exec backend pytest -q`
 | # | Component | Status |
 |---|-----------|--------|
 | 1 | Infrastructure (FastAPI, frontend, Docker) | done |
-| 2 | Database (courses, questions, documents) | open |
+| 2 | Database (courses, questions, documents) | done |
 | 3 | Document ingestion (PDF/PPTX) | open |
 | 4 | AI tutor (RAG + sources + verifier) | open |
 | 5 | Student feedback (questions, upvotes) | open |
@@ -36,6 +36,11 @@ Tests: `docker compose exec backend pytest -q`
 
 - Docker Compose with `db` (pgvector/pg16), `backend` (FastAPI, Python 3.12), `frontend` (nginx, static vanilla JS, proxies `/api` and `/ws`).
 - `GET /api/health` reports the AI mode: `claude` when `ANTHROPIC_API_KEY` is set, else `offline`.
+- Full schema in `backend/app/models/__init__.py` (users, courses, enrollments, documents, chunks with pgvector, questions, votes, clusters, materials, notifications, tutor messages, exercises, topic levels, topics, confusion signals, flashcards). Created via `create_all` on startup.
+- Auth: bcrypt + JWT bearer tokens (`/api/auth/login|register|me`). Course roles via enrollments (student / tutor / lecturer), join by course code.
+- Demo seed on first start: users `prof`, `tutor`, `anna`, `ben`, `chris` (password `demo`), course `IN0007 Algorithmen und Datenstrukturen` (join code `ADS2026`).
+- Frontend: login page with demo-user buttons, course list, join/create course.
+- Tests: separate `lernloop_test` DB, recreated per run (`backend/tests/conftest.py`).
 
 ## Known limitations
 

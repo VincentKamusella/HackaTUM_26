@@ -1,12 +1,28 @@
+import logging
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import health
+from app.api.routes import auth, courses, health
 from app.core.config import get_settings
+from app.database.connection import SessionLocal, init_db
+from app.seed.demo import seed_demo
 
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 settings = get_settings()
 
-app = FastAPI(title=f"{settings.app_name} API", version="0.1.0")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    await init_db()
+    if settings.seed_demo:
+        async with SessionLocal() as db:
+            await seed_demo(db)
+    yield
+
+
+app = FastAPI(title=f"{settings.app_name} API", version="0.1.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
@@ -15,4 +31,5 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.include_router(health.router, prefix="/api")
+for router in (health.router, auth.router, courses.router):
+    app.include_router(router, prefix="/api")
