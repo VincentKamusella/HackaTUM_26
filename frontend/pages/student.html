@@ -15,6 +15,7 @@
       <button class="tab active" data-panel="panel-slides">Folien</button>
       <button class="tab" data-panel="panel-tutor">KI-Tutor</button>
       <button class="tab" data-panel="panel-questions">Fragen</button>
+      <button class="tab" data-panel="panel-materials">Neues Material</button>
     </nav>
 
     <!-- Slides -->
@@ -108,12 +109,19 @@
         </div>
       </div>
     </section>
+    <!-- Published material -->
+    <section class="tab-panel" id="panel-materials" data-group="student">
+      <p class="muted">Von den Lehrenden geprüft und freigegeben, entstanden aus euren Fragen.</p>
+      <div class="grid grid-2" id="material-feed" style="align-items:start"></div>
+    </section>
   </main>
   <script src="/js/api.js"></script>
   <script src="/js/ui.js"></script>
   <script src="/js/auth.js"></script>
   <script src="/js/tutor.js"></script>
   <script src="/js/questions.js"></script>
+  <script src="/js/materials.js"></script>
+  <script src="/js/notifications.js"></script>
   <script src="/js/student.js"></script>
 </body>
 </html>

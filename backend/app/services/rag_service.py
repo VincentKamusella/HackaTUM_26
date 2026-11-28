@@ -87,9 +87,9 @@ async def course_idf(db: AsyncSession, course_id: int) -> dict[str, float]:
     if cached and cached[0] == n_chunks:
         return cached[1]
     df: dict[str, int] = {}
-    for heading, text in (await db.execute(
-        select(Chunk.heading, Chunk.text).where(Chunk.course_id == course_id)
-    )).all():
+    for heading, text in (
+        await db.execute(select(Chunk.heading, Chunk.text).where(Chunk.course_id == course_id))
+    ).all():
         for token in set(tokenize(f"{heading} {text}")):
             df[token] = df.get(token, 0) + 1
     idf = {t: math.log((n_chunks + 1) / (c + 1)) + 1.0 for t, c in df.items()}
@@ -182,7 +182,8 @@ async def retrieve(
             page=chunk.page,
             heading=chunk.heading,
             text=chunk.text,
-            score=(1.0 - float(dist)) * (OVERVIEW_PENALTY if _is_overview(doc.kind, chunk.page, chunk.heading) else 1.0),
+            score=(1.0 - float(dist))
+            * (OVERVIEW_PENALTY if _is_overview(doc.kind, chunk.page, chunk.heading) else 1.0),
             is_homework=doc.is_homework,
         )
         for chunk, doc, dist in rows.all()
@@ -210,7 +211,8 @@ def relevant_hits(query: str, hits: list[Hit], idf: dict[str, float]) -> list[Hi
         return []
     q_tokens = set(tokenize(query))
     kept = [
-        h for h in hits
+        h
+        for h in hits
         if h.score >= max(min_score, hits[0].score * 0.55)
         and any(_token_covered(t, set(tokenize(f"{h.heading} {h.text}"))) for t in q_tokens)
     ]
@@ -331,8 +333,10 @@ def offline_answer(question: str, hits: list[Hit], homework: bool) -> str:
         for i, hit in enumerate(hits, start=1):
             if not hit.is_homework:
                 parts.append(f"- Schau dir {hit.label} („{hit.heading}“) an [S{i}].")
-        parts.append("**Tipp:** Überlege zuerst, welche Methode aus diesen Folien zur Aufgabe passt, "
-                     "und formuliere dann den ersten Schritt selbst.")
+        parts.append(
+            "**Tipp:** Überlege zuerst, welche Methode aus diesen Folien zur Aufgabe passt, "
+            "und formuliere dann den ersten Schritt selbst."
+        )
         return "\n".join(parts)
     parts.append("Das steht dazu im Kursmaterial:")
     for i, hit in enumerate(hits[:3], start=1):
@@ -359,15 +363,21 @@ async def answer_question(
     idf = await course_idf(db, course.id)
     hits = relevant_hits(question, await retrieve(db, course.id, question), idf)
     if not hits:
-        return {"answer": NOT_COVERED, "sources": [], "covered": False, "homework_mode": False,
-                "verification": None, "engine": "claude" if llm.enabled() else "offline"}
+        return {
+            "answer": NOT_COVERED,
+            "sources": [],
+            "covered": False,
+            "homework_mode": False,
+            "verification": None,
+            "engine": "claude" if llm.enabled() else "offline",
+        }
 
     homework = is_homework_question(question, hits)
     if homework:
         # Point to the lecture concepts the assignment needs instead of the assignment itself.
         task = next(h for h in hits if h.is_homework)
         concepts = await retrieve(db, course.id, task.text, k=4, kinds=["slides", "script"], exclude_homework=True)
-        hits = [c for c in concepts if c.score >= concepts[0].score * 0.6][:3] + [task]
+        hits = [*[c for c in concepts if c.score >= concepts[0].score * 0.6][:3], task]
 
     convo = "\n".join(f"{role}: {text}" for role, text in (history or [])[-6:])
     prompt = (

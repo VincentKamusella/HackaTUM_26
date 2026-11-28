@@ -5,8 +5,9 @@ from app.services.rag_service import Hit, TutorAnswer, Verification, lexical_ver
 
 
 async def ask(client, headers, course_id, question, **extra):
-    res = await client.post(f"/api/courses/{course_id}/tutor/ask", headers=headers,
-                            json={"question": question, "session": "test", **extra})
+    res = await client.post(
+        f"/api/courses/{course_id}/tutor/ask", headers=headers, json={"question": question, "session": "test", **extra}
+    )
     assert res.status_code == 200, res.text
     return res.json()
 
@@ -42,18 +43,23 @@ async def test_general_question_is_not_homework(client, student, course_id):
 
 async def test_history_roundtrip(client, student2, course_id):
     await ask(client, student2, course_id, "Was ist das Master-Theorem?")
-    history = (await client.get(f"/api/courses/{course_id}/tutor/history", params={"session": "test"},
-                                headers=student2)).json()
+    history = (
+        await client.get(f"/api/courses/{course_id}/tutor/history", params={"session": "test"}, headers=student2)
+    ).json()
     assert [m["role"] for m in history] == ["user", "assistant"]
     await client.delete(f"/api/courses/{course_id}/tutor/history", params={"session": "test"}, headers=student2)
-    history = (await client.get(f"/api/courses/{course_id}/tutor/history", params={"session": "test"},
-                                headers=student2)).json()
+    history = (
+        await client.get(f"/api/courses/{course_id}/tutor/history", params={"session": "test"}, headers=student2)
+    ).json()
     assert history == []
 
 
 async def test_search_jumps_to_slide(client, student, course_id):
-    hits = (await client.get(f"/api/courses/{course_id}/search", params={"q": "Bellman-Ford negative Zyklen"},
-                             headers=student)).json()
+    hits = (
+        await client.get(
+            f"/api/courses/{course_id}/search", params={"q": "Bellman-Ford negative Zyklen"}, headers=student
+        )
+    ).json()
     assert hits[0]["label"] == "Folie 5, Vorlesung 6"
 
 
@@ -78,8 +84,11 @@ async def test_claude_path_uses_verifier_correction(client, student, course_id, 
         if schema is TutorAnswer:
             assert "[S1]" in prompt and "Nutze ausschließlich" in system
             return TutorAnswer(covered=True, answer="Dijkstra ist immer optimal [S1]", used_sources=["S1"])
-        return Verification(supported=False, unsupported_claims=["immer optimal"],
-                            corrected_answer="Dijkstra braucht nichtnegative Kanten [S1]")
+        return Verification(
+            supported=False,
+            unsupported_claims=["immer optimal"],
+            corrected_answer="Dijkstra braucht nichtnegative Kanten [S1]",
+        )
 
     monkeypatch.setattr(llm, "enabled", lambda: True)
     monkeypatch.setattr(rag_service.llm, "structured", fake_structured)

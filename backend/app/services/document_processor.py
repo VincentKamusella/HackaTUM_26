@@ -105,9 +105,7 @@ def strip_repeated_lines(pages: list[Page], min_share: float = 0.6, edge: int = 
         lines = page.text.splitlines()
         non_empty = [i for i, ln in enumerate(lines) if ln.strip()]
         edge_idx = set(non_empty[:edge] + non_empty[-edge:])
-        page.text = "\n".join(
-            ln for i, ln in enumerate(lines) if not (i in edge_idx and norm(ln) in repeated)
-        ).strip()
+        page.text = "\n".join(ln for i, ln in enumerate(lines) if not (i in edge_idx and norm(ln) in repeated)).strip()
         if norm(page.heading) in repeated:
             page.heading = _first_line(page.text)
     return pages
@@ -136,7 +134,7 @@ def _split_tasks(page: Page) -> list[str] | None:
     if len(starts) < 2:
         return None
     chunks = []
-    for a, b in zip(starts, starts[1:] + [len(lines)], strict=False):
+    for a, b in zip(starts, [*starts[1:], len(lines)], strict=False):
         chunks.append(f"{page.heading}\n" + "\n".join(lines[a:b]).strip())
     return chunks
 
@@ -211,7 +209,7 @@ def render_page_png(path: Path, page_number: int, cache_dir: Path, zoom: float =
 def _is_accent(rgb: tuple[float, float, float]) -> bool:
     """Saturated, not near-white/black: a plausible brand/accent color."""
     hi, lo = max(rgb), min(rgb)
-    return hi - lo > 0.2 and 0.15 < hi
+    return hi - lo > 0.2 and hi > 0.15
 
 
 def _hex(rgb: tuple[float, float, float]) -> str:
@@ -291,10 +289,13 @@ async def refresh_style_profile(db: AsyncSession, course: Course) -> dict:
     )
     pages: dict[tuple[int, int], Page] = {}
     template_id = None
-    slide_docs = (await db.scalars(
-        select(Document).where(Document.course_id == course.id, Document.kind == "slides", Document.status == "ready")
-        .order_by(Document.id)
-    )).all()
+    slide_docs = (
+        await db.scalars(
+            select(Document)
+            .where(Document.course_id == course.id, Document.kind == "slides", Document.status == "ready")
+            .order_by(Document.id)
+        )
+    ).all()
     accent = next((c for d in slide_docs if (c := extract_accent_color(Path(d.path)))), None)
     for doc_id, page_no, heading, text, filename in rows.all():
         key = (doc_id, page_no)

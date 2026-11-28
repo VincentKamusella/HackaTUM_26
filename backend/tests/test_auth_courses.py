@@ -46,8 +46,6 @@ async def test_lecturer_creates_course(client, prof):
 
 
 async def test_non_member_gets_403(client, course_id):
-    res = await client.post(
-        "/api/auth/register", json={"username": "eve", "display_name": "Eve", "password": "secret"}
-    )
+    res = await client.post("/api/auth/register", json={"username": "eve", "display_name": "Eve", "password": "secret"})
     headers = {"Authorization": f"Bearer {res.json()['token']}"}
     assert (await client.get(f"/api/courses/{course_id}", headers=headers)).status_code == 403

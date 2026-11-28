@@ -14,8 +14,12 @@ async def ask_tutor(course_id: int, body: TutorAsk, user: CurrentUser, db: DB):
     course = await course_access(db, user, course_id)
     previous = await db.scalars(
         select(TutorMessage)
-        .where(TutorMessage.course_id == course_id, TutorMessage.user_id == user.id,
-               TutorMessage.session == body.session, TutorMessage.mode == "tutor")
+        .where(
+            TutorMessage.course_id == course_id,
+            TutorMessage.user_id == user.id,
+            TutorMessage.session == body.session,
+            TutorMessage.mode == "tutor",
+        )
         .order_by(TutorMessage.id.desc())
         .limit(6)
     )
@@ -42,8 +46,12 @@ async def tutor_history(course_id: int, user: CurrentUser, db: DB, session: str 
     await course_access(db, user, course_id)
     rows = await db.scalars(
         select(TutorMessage)
-        .where(TutorMessage.course_id == course_id, TutorMessage.user_id == user.id,
-               TutorMessage.session == session, TutorMessage.mode == "tutor")
+        .where(
+            TutorMessage.course_id == course_id,
+            TutorMessage.user_id == user.id,
+            TutorMessage.session == session,
+            TutorMessage.mode == "tutor",
+        )
         .order_by(TutorMessage.id)
     )
     return rows.all()
@@ -53,8 +61,12 @@ async def tutor_history(course_id: int, user: CurrentUser, db: DB, session: str 
 async def clear_history(course_id: int, user: CurrentUser, db: DB, session: str = "default"):
     await course_access(db, user, course_id)
     await db.execute(
-        delete(TutorMessage).where(TutorMessage.course_id == course_id, TutorMessage.user_id == user.id,
-                                   TutorMessage.session == session, TutorMessage.mode == "tutor")
+        delete(TutorMessage).where(
+            TutorMessage.course_id == course_id,
+            TutorMessage.user_id == user.id,
+            TutorMessage.session == session,
+            TutorMessage.mode == "tutor",
+        )
     )
     await db.commit()
 
@@ -65,7 +77,15 @@ async def search(course_id: int, user: CurrentUser, db: DB, q: str = Query(min_l
     await course_access(db, user, course_id)
     hits = await retrieve(db, course_id, q, k=min(k, 20))
     return [
-        SearchHit(document_id=h.document_id, document_title=h.document_title, kind=h.kind, page=h.page,
-                  label=h.label, heading=h.heading, snippet=h.text[:300], score=round(h.score, 3))
+        SearchHit(
+            document_id=h.document_id,
+            document_title=h.document_title,
+            kind=h.kind,
+            page=h.page,
+            label=h.label,
+            heading=h.heading,
+            snippet=h.text[:300],
+            score=round(h.score, 3),
+        )
         for h in hits
     ]

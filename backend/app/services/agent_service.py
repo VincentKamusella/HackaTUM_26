@@ -72,40 +72,65 @@ def style_brief(course: Course) -> str:
     p = course.style_profile or {}
     if not p:
         return "Kein Stilprofil vorhanden: schreibe sachlich und knapp."
-    return "\n".join([
-        f"- Sprache: {'Deutsch' if p.get('language') == 'de' else 'Englisch'}",
-        f"- Ansprache: {'„wir“ (Wir-Form)' if p.get('addresses_students_as') == 'wir' else 'neutral'}",
-        f"- Dichte: ca. {p.get('avg_points_per_slide', 4)} Punkte und {p.get('avg_words_per_slide', 40)} Wörter pro Folie",
-        f"- Notation: {', '.join(p.get('notation', [])) or 'wie in den Quellen'}",
-        f"- Typische Folientitel: {'; '.join(p.get('example_headings', [])[:8])}",
-        f"- Schlüsselbegriffe: {', '.join(p.get('key_terms', [])[:10])}",
-        f"- Beispiele üblich: {'ja' if p.get('uses_examples') else 'nein'}",
-        *([f"- Beschreibung: {p['description']}"] if p.get("description") else []),
-    ])
+    return "\n".join(
+        [
+            f"- Sprache: {'Deutsch' if p.get('language') == 'de' else 'Englisch'}",
+            f"- Ansprache: {'„wir“ (Wir-Form)' if p.get('addresses_students_as') == 'wir' else 'neutral'}",
+            f"- Dichte: ca. {p.get('avg_points_per_slide', 4)} Punkte und "
+            f"{p.get('avg_words_per_slide', 40)} Wörter pro Folie",
+            f"- Notation: {', '.join(p.get('notation', [])) or 'wie in den Quellen'}",
+            f"- Typische Folientitel: {'; '.join(p.get('example_headings', [])[:8])}",
+            f"- Schlüsselbegriffe: {', '.join(p.get('key_terms', [])[:10])}",
+            f"- Beispiele üblich: {'ja' if p.get('uses_examples') else 'nein'}",
+            *([f"- Beschreibung: {p['description']}"] if p.get("description") else []),
+        ]
+    )
 
 
 async def build_context(db: AsyncSession, course: Course, cluster: Cluster | None, topic: str = "") -> Context:
     questions: list[str] = []
     slides: list[Hit] = []
     if cluster:
-        questions = list((await db.scalars(
-            select(Question.text).where(Question.cluster_id == cluster.id, Question.is_marker.is_(False))
-            .order_by(Question.id.desc()).limit(15)
-        )).all())
+        questions = list(
+            (
+                await db.scalars(
+                    select(Question.text)
+                    .where(Question.cluster_id == cluster.id, Question.is_marker.is_(False))
+                    .order_by(Question.id.desc())
+                    .limit(15)
+                )
+            ).all()
+        )
         topic = topic or cluster.title
         if cluster.document_id and cluster.page:
             # the mapped slide first, so drafts build on what students actually looked at
-            row = (await db.execute(
-                select(Chunk, Document).join(Document, Document.id == Chunk.document_id)
-                .where(Chunk.document_id == cluster.document_id, Chunk.page == cluster.page).limit(1)
-            )).first()
+            row = (
+                await db.execute(
+                    select(Chunk, Document)
+                    .join(Document, Document.id == Chunk.document_id)
+                    .where(Chunk.document_id == cluster.document_id, Chunk.page == cluster.page)
+                    .limit(1)
+                )
+            ).first()
             if row:
                 chunk, doc = row
-                slides.append(Hit(chunk.id, doc.id, doc.title, doc.kind, doc.lecture_number, chunk.page,
-                                  chunk.heading, chunk.text, 1.0, doc.is_homework))
+                slides.append(
+                    Hit(
+                        chunk.id,
+                        doc.id,
+                        doc.title,
+                        doc.kind,
+                        doc.lecture_number,
+                        chunk.page,
+                        chunk.heading,
+                        chunk.text,
+                        1.0,
+                        doc.is_homework,
+                    )
+                )
     query = " ".join([topic, *questions[:8]])
     for hit in await retrieve(db, course.id, query, k=5, kinds=["slides", "script"]):
-        if all(h.chunk_id != hit.chunk_id for h in slides) and len(slides) < 4:
+        if not hit.is_overview and all(h.chunk_id != hit.chunk_id for h in slides) and len(slides) < 4:
             slides.append(hit)
     tasks = await retrieve(db, course.id, query, k=2, kinds=["exam", "exercise"], exclude_homework=True)
     return Context(course, cluster, topic, questions, slides, tasks)
@@ -118,7 +143,7 @@ def _lines(hit: Hit) -> list[str]:
 
 def _relevant_lines(ctx: Context, limit: int) -> list[tuple[str, int]]:
     """Best (line, source number) pairs. Only the mapped slide may contribute lines without term overlap."""
-    q_tokens = set(tokenize(" ".join(ctx.questions + [ctx.topic])))
+    q_tokens = set(tokenize(" ".join([*ctx.questions, ctx.topic])))
     seen, ranked = set(), []
     for rank, hit in enumerate(ctx.slides):
         for line in _lines(hit):
@@ -167,8 +192,7 @@ def offline_slide(ctx: Context) -> tuple[dict, list[dict]]:
         task, _ = split_task(ctx.tasks[0])
         example = f"Klausurbezug ({ctx.tasks[0].label}): {task[0]}" if task else ""
     notes = "Ergänzungsfolie zu den Fragen der Studierenden:\n" + "\n".join(f"- {q}" for q in ctx.questions[:6])
-    content = {"title": f"Nochmal erklärt: {heading}", "bullets": bullets, "example": example,
-               "speaker_notes": notes}
+    content = {"title": f"Nochmal erklärt: {heading}", "bullets": bullets, "example": example, "speaker_notes": notes}
     return content, [h.source(f"S{i}") for i, h in enumerate(ctx.sources, 1)][:4]
 
 
@@ -178,25 +202,41 @@ def offline_exercise(ctx: Context, difficulty: int = 2) -> tuple[dict, list[dict
         task_hit = ctx.tasks[0]
         task, solution = split_task(task_hit)
         statement = (f"Übung zu „{ctx.topic}“ (angelehnt an {task_hit.label}):\n" + "\n".join(task)).strip()
-        solution_text = "\n".join(s.split(":", 1)[-1].strip() if s.lower().startswith("lösung") else s
-                                  for s in solution) or f"Siehe {task_hit.label}."
+        solution_text = (
+            "\n".join(s.split(":", 1)[-1].strip() if s.lower().startswith("lösung") else s for s in solution)
+            or f"Siehe {task_hit.label}."
+        )
         sources = [task_hit.source("S1")] + ([slide.source("S2")] if slide else [])
     else:
         lines = _lines(slide) if slide else []
-        statement = (f"Erkläre in eigenen Worten: {ctx.topic}. Gehe dabei auf folgende Aussage ein:\n"
-                     + (lines[0] if lines else ctx.topic))
+        statement = f"Erkläre in eigenen Worten: {ctx.topic}. Gehe dabei auf folgende Aussage ein:\n" + (
+            lines[0] if lines else ctx.topic
+        )
         solution_text = "\n".join(lines) or "Siehe Vorlesungsfolien."
         sources = [slide.source("S1")] if slide else []
-    method = next((ln for ln in (_lines(slide) if slide else [])
-                   if re.search(r"Rekurrenz|Teilproblem|Laufzeit|Fall|Relax|Pivot|Tabelle", ln)), "")
+    method = next(
+        (
+            ln
+            for ln in (_lines(slide) if slide else [])
+            if re.search(r"Rekurrenz|Teilproblem|Laufzeit|Fall|Relax|Pivot|Tabelle", ln)
+        ),
+        "",
+    )
     hints = [
-        f"Richtung: Welche Idee aus {slide.label} („{slide.heading}“) steckt hinter der Aufgabe?" if slide
+        f"Richtung: Welche Idee aus {slide.label} („{slide.heading}“) steckt hinter der Aufgabe?"
+        if slide
         else "Richtung: Welches Thema der Vorlesung passt zur Aufgabe?",
         f"Methode: {method}" if method else "Methode: Schreibe zuerst auf, was gegeben und was gesucht ist.",
         f"Erster Schritt: {first_step_hint(solution_text)}",
     ]
-    content = {"title": f"Übung: {ctx.topic}", "statement": statement, "hints": hints,
-               "solution": solution_text, "difficulty": difficulty, "bloom_level": "apply"}
+    content = {
+        "title": f"Übung: {ctx.topic}",
+        "statement": statement,
+        "hints": hints,
+        "solution": solution_text,
+        "difficulty": difficulty,
+        "bloom_level": "apply",
+    }
     return content, sources
 
 
@@ -226,7 +266,8 @@ async def generate_slide(ctx: Context) -> tuple[dict, list[dict], str]:
         f"Erstelle EINE ergänzende Erklär-Folie, die genau dieses Verständnisproblem auflöst.\n"
         f"Thema: {ctx.topic}\n"
         + (f"Typischer Denkfehler: {ctx.cluster.misconception}\n" if ctx.cluster and ctx.cluster.misconception else "")
-        + "Fragen der Studierenden:\n" + "\n".join(f"- {q}" for q in ctx.questions)
+        + "Fragen der Studierenden:\n"
+        + "\n".join(f"- {q}" for q in ctx.questions)
         + f"\n\nQUELLEN:\n{ctx.source_block()}",
         SlideDraft,
         effort="high",
@@ -261,7 +302,8 @@ async def generate_faq(ctx: Context) -> tuple[dict, list[dict], str]:
     result = await llm.structured(
         f"{GENERAL_RULES}\n\nSTIL DER LEHRPERSON:\n{style_brief(ctx.course)}",
         "Formuliere einen FAQ-Eintrag: die gemeinsame Frage hinter diesen Studierendenfragen und eine kurze, "
-        "quellenbasierte Antwort.\n" + "\n".join(f"- {q}" for q in ctx.questions)
+        "quellenbasierte Antwort.\n"
+        + "\n".join(f"- {q}" for q in ctx.questions)
         + f"\n\nQUELLEN:\n{ctx.source_block()}",
         FaqDraft,
         effort="medium",
@@ -275,16 +317,26 @@ GENERATORS = {"slide": generate_slide, "exercise": generate_exercise, "faq": gen
 
 
 async def generate_material(
-    db: AsyncSession, course: Course, kind: str, *, cluster: Cluster | None = None, topic: str = "",
+    db: AsyncSession,
+    course: Course,
+    kind: str,
+    *,
+    cluster: Cluster | None = None,
+    topic: str = "",
     created_by: int | None = None,
 ) -> Material:
     ctx = await build_context(db, course, cluster, topic)
     content, sources, engine = await GENERATORS[kind](ctx)
     title = content.get("title") or content.get("question") or ctx.topic
     material = Material(
-        course_id=course.id, cluster_id=cluster.id if cluster else None, kind=kind, title=title[:250],
-        content={**content, "engine": engine, "questions": ctx.questions[:10]}, sources=sources,
-        minutes_saved=MINUTES_SAVED.get(kind, 15), created_by=created_by,
+        course_id=course.id,
+        cluster_id=cluster.id if cluster else None,
+        kind=kind,
+        title=title[:250],
+        content={**content, "engine": engine, "questions": ctx.questions[:10]},
+        sources=sources,
+        minutes_saved=MINUTES_SAVED.get(kind, 15),
+        created_by=created_by,
     )
     db.add(material)
     await db.commit()

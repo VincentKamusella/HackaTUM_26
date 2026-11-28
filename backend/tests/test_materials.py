@@ -8,8 +8,11 @@ from app.services.agent_service import SlideDraft, first_step_hint
 
 async def knapsack_cluster(client, student, prof, course_id) -> int:
     for text in ("Warum ist der Rucksack-Algorithmus pseudopolynomiell?", "Was heißt pseudopolynomielle Laufzeit?"):
-        q = (await client.post(f"/api/courses/{course_id}/questions", headers=student,
-                               json={"text": text, "with_answer": False})).json()
+        q = (
+            await client.post(
+                f"/api/courses/{course_id}/questions", headers=student, json={"text": text, "with_answer": False}
+            )
+        ).json()
     return q["cluster_id"]
 
 
@@ -50,8 +53,9 @@ async def test_drafts_hidden_from_students(client, student, prof, course_id):
 async def test_edit_and_export_pptx_uses_template(client, student, prof, course_id):
     cluster_id = await knapsack_cluster(client, student, prof, course_id)
     draft = (await generate(client, prof, cluster_id, "slide")).json()
-    res = await client.patch(f"/api/materials/{draft['id']}", headers=prof,
-                             json={"content": {"title": "Pseudopolynomiell – was heißt das?"}})
+    res = await client.patch(
+        f"/api/materials/{draft['id']}", headers=prof, json={"content": {"title": "Pseudopolynomiell – was heißt das?"}}
+    )
     assert res.json()["content"]["title"] == "Pseudopolynomiell – was heißt das?"
     assert res.json()["content"]["bullets"] == draft["content"]["bullets"]  # merge, not replace
 
@@ -70,8 +74,13 @@ async def test_claude_slide_uses_style_and_sources(client, student, prof, course
 
     async def fake_structured(system, prompt, schema, **kwargs):
         seen.update(system=system, prompt=prompt)
-        return SlideDraft(title="Pseudopolynomiell", bullets=["Θ(n·W) hängt vom Zahlenwert W ab [S1]"],
-                          example="W = 2^k", speaker_notes="n", source_refs=["S1"])
+        return SlideDraft(
+            title="Pseudopolynomiell",
+            bullets=["Θ(n·W) hängt vom Zahlenwert W ab [S1]"],
+            example="W = 2^k",
+            speaker_notes="n",
+            source_refs=["S1"],
+        )
 
     monkeypatch.setattr(llm, "enabled", lambda: True)
     monkeypatch.setattr(agent_service.llm, "structured", fake_structured)

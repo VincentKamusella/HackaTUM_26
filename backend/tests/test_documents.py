@@ -59,8 +59,10 @@ async def test_upload_pdf_and_render_page(client, prof, course_id):
 async def test_upload_markdown_pages(client, prof, course_id):
     text = "# Hashing\nHashfunktionen verteilen Schlüssel.\n---\n# Kollisionen\nVerkettung oder offene Adressierung."
     res = await client.post(
-        f"/api/courses/{course_id}/documents", headers=prof,
-        files={"file": ("hashing.md", text.encode(), "text/markdown")}, data={"kind": "script"},
+        f"/api/courses/{course_id}/documents",
+        headers=prof,
+        files={"file": ("hashing.md", text.encode(), "text/markdown")},
+        data={"kind": "script"},
     )
     doc = res.json()
     detail = (await client.get(f"/api/documents/{doc['id']}", headers=prof)).json()
@@ -70,8 +72,10 @@ async def test_upload_markdown_pages(client, prof, course_id):
 
 async def test_corrupt_pdf_marked_failed(client, prof, course_id):
     res = await client.post(
-        f"/api/courses/{course_id}/documents", headers=prof,
-        files={"file": ("kaputt.pdf", b"not a pdf", "application/pdf")}, data={"kind": "other"},
+        f"/api/courses/{course_id}/documents",
+        headers=prof,
+        files={"file": ("kaputt.pdf", b"not a pdf", "application/pdf")},
+        data={"kind": "other"},
     )
     assert res.status_code == 201 and res.json()["status"] == "failed"
     await client.delete(f"/api/documents/{res.json()['id']}", headers=prof)
@@ -81,12 +85,15 @@ async def test_student_cannot_upload_and_bad_format_rejected(client, student, pr
     pdf = pymupdf.open()
     pdf.new_page()
     res = await client.post(
-        f"/api/courses/{course_id}/documents", headers=student,
+        f"/api/courses/{course_id}/documents",
+        headers=student,
         files={"file": ("x.pdf", pdf.tobytes(), "application/pdf")},
     )
     assert res.status_code == 403
     res = await client.post(
-        f"/api/courses/{course_id}/documents", headers=prof, files={"file": ("x.exe", b"MZ", "application/octet-stream")}
+        f"/api/courses/{course_id}/documents",
+        headers=prof,
+        files={"file": ("x.exe", b"MZ", "application/octet-stream")},
     )
     assert res.status_code == 400
 

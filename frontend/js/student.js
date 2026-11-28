@@ -98,6 +98,13 @@ async function search(q) {
   });
 
   window.openSource = (docId, page) => { switchTab("panel-slides"); openDoc(docId, page); };
+  const openMaterial = async (id) => {
+    switchTab("panel-materials");
+    await loadMaterials();
+    document.getElementById(`material-${id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
+  Notifications.init(course.id, { onOpen: openMaterial });
+  loadMaterials();
   Tutor.init(course.id, { onSourceClick: window.openSource });
   Questions.init(course.id);
 
@@ -105,6 +112,29 @@ async function search(q) {
     if (msg.event.startsWith("question.") && document.getElementById("panel-questions").classList.contains("active")) {
       Questions.load();
     }
+    if (msg.event === "material.published") {
+      toast(`Neues Material freigegeben: ${msg.data.title}`);
+      Notifications.refresh();
+      loadMaterials();
+    }
     document.dispatchEvent(new CustomEvent("socket", { detail: msg }));
   });
+  document.getElementById("material-feed").addEventListener("click", (ev) => {
+    const chip = ev.target.closest(".source-chip");
+    if (chip) window.openSource(Number(chip.dataset.doc), Number(chip.dataset.page));
+  });
 })();
+
+async function loadMaterials() {
+  const list = await api(`/courses/${State.course.id}/materials`);
+  const accent = (State.course.style_profile || {}).accent_color;
+  document.getElementById("material-feed").innerHTML = list.length ? list.map((m) => `
+    <article class="card material-card" id="material-${m.id}">
+      <div class="meta"><span class="badge primary">${KIND_NAMES[m.kind] || m.kind}</span>
+        <span class="small muted">freigegeben ${fmtDate(m.reviewed_at)}</span></div>
+      <h3>${esc(m.title)}</h3>
+      ${renderMaterialBody(m, accent, { showSolution: m.kind !== "slide" })}
+      <p class="small muted" style="margin-top:8px">Quellen: ${sourceChips(m.sources)}</p>
+      ${m.kind === "slide" ? `<a class="btn secondary small" href="/api/materials/${m.id}/export.pptx?token=${getToken()}">PPTX herunterladen</a>` : ""}
+    </article>`).join("") : `<p class="empty">Noch kein neues Material. Stell Fragen – daraus entsteht es.</p>`;
+}

@@ -6,7 +6,6 @@ and means a flaky network never breaks a user flow.
 """
 
 import logging
-from typing import TypeVar
 
 import anthropic
 from pydantic import BaseModel
@@ -14,8 +13,6 @@ from pydantic import BaseModel
 from app.core.config import get_settings
 
 log = logging.getLogger(__name__)
-
-T = TypeVar("T", bound=BaseModel)
 
 _client: anthropic.AsyncAnthropic | None = None
 
@@ -31,7 +28,7 @@ def client() -> anthropic.AsyncAnthropic:
     return _client
 
 
-async def structured(
+async def structured[T: BaseModel](
     system: str,
     prompt: str,
     schema: type[T],

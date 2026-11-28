@@ -216,3 +216,12 @@ class MaterialOut(ORM):
 class MaterialUpdate(BaseModel):
     title: str | None = Field(default=None, max_length=256)
     content: dict | None = None
+
+
+class NotificationOut(ORM):
+    id: int
+    course_id: int
+    text: str
+    material_id: int | None
+    read: bool
+    created_at: datetime

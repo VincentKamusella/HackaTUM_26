@@ -32,7 +32,13 @@ app.add_middleware(
 )
 
 for router in (
-    health.router, auth.router, courses.router, documents.router, tutor.router, questions.router, dashboard.router,
+    health.router,
+    auth.router,
+    courses.router,
+    documents.router,
+    tutor.router,
+    questions.router,
+    dashboard.router,
     materials.router,
 ):
     app.include_router(router, prefix="/api")

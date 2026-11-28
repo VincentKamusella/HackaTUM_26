@@ -51,13 +51,22 @@ async def upload_document(
     course = await course_access(db, user, course_id, staff=True)
     suffix = Path(file.filename or "").suffix.lower()
     if suffix not in SUPPORTED_SUFFIXES:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Format {suffix or '?'} nicht unterstützt (PDF, PPTX, TXT, MD)")
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, f"Format {suffix or '?'} nicht unterstützt (PDF, PPTX, TXT, MD)"
+        )
     data = await file.read()
     if len(data) > MAX_UPLOAD_BYTES:
         raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "Datei zu groß (max. 50 MB)")
     return await store_and_ingest(
-        db, course, filename=file.filename, data=data, title=title, kind=kind,
-        lecture_number=lecture_number, is_homework=is_homework, uploaded_by=user.id,
+        db,
+        course,
+        filename=file.filename,
+        data=data,
+        title=title,
+        kind=kind,
+        lecture_number=lecture_number,
+        is_homework=is_homework,
+        uploaded_by=user.id,
     )
 
 
@@ -65,7 +74,8 @@ async def upload_document(
 async def list_documents(course_id: int, user: CurrentUser, db: DB):
     await course_access(db, user, course_id)
     rows = await db.scalars(
-        select(Document).where(Document.course_id == course_id)
+        select(Document)
+        .where(Document.course_id == course_id)
         .order_by(Document.lecture_number.nulls_last(), Document.id)
     )
     return rows.all()
@@ -120,4 +130,3 @@ async def page_image(document_id: int, page: int, db: DB, user: Annotated[User, 
     except IndexError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Seite existiert nicht") from exc
     return FileResponse(png, media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
-

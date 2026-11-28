@@ -103,7 +103,11 @@ const Review = {
         <div>${editable ? this.editorFields(m) : ""}</div>
       </div>
       <div class="row" style="margin-top:14px" id="review-actions">
-        ${editable ? `<button class="btn secondary" data-act="save">Änderungen speichern</button>` : ""}
+        ${editable ? `<button class="btn success" data-act="publish">✓ Freigeben</button>
+          <button class="btn secondary" data-act="save">Änderungen speichern</button>
+          <button class="btn ghost" data-act="reject">Verwerfen</button>` : ""}
+        ${m.status === "published" ? `<button class="btn secondary" data-act="unpublish">Freigabe zurückziehen</button>` : ""}
+        ${m.status === "rejected" ? `<button class="btn secondary" data-act="publish">Doch freigeben</button>` : ""}
         ${m.kind === "slide" || m.kind === "exercise" || m.kind === "faq" || m.kind === "exam"
           ? `<a class="btn secondary" href="/api/materials/${m.id}/export.pptx?token=${getToken()}">Als PPTX exportieren</a>` : ""}
         <button class="btn ghost" data-act="delete">Löschen</button>
@@ -121,6 +125,22 @@ const Review = {
         const content = this.collect();
         this.current = await api(`/materials/${m.id}`, { method: "PATCH", body: { title: content.title || content.question, content } });
         toast("Gespeichert");
+        this.render();
+      }
+      if (b.dataset.act === "publish") {
+        if (m.status === "draft") {
+          await api(`/materials/${m.id}`, { method: "PATCH", body: { content: this.collect() } });
+        }
+        this.current = await api(`/materials/${m.id}/publish`, { method: "POST" });
+        toast("Freigegeben – Studierende wurden benachrichtigt");
+        this.render();
+      }
+      if (b.dataset.act === "reject") {
+        this.current = await api(`/materials/${m.id}/reject`, { method: "POST" });
+        this.render();
+      }
+      if (b.dataset.act === "unpublish") {
+        this.current = await api(`/materials/${m.id}/unpublish`, { method: "POST" });
         this.render();
       }
       if (b.dataset.act === "delete" && confirm("Material löschen?")) {

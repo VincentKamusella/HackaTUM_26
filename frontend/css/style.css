@@ -192,9 +192,14 @@ input[type="checkbox"] { width: auto; }
 .slide-preview li { margin: .35em 0; }
 .slide-preview li::marker { color: var(--accent); }
 .slide-example { margin: 0 1.2em 1em; padding: .5em .8em; background: #f2f4fa; border-radius: 6px; font-size: .9em; }
+.material-card .slide-preview { max-width: 760px; }
 .hint-list { padding-left: 20px; }
 .hint-list li { margin: 4px 0; }
 .task { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin: 8px 0; }
 .material-card .meta { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
 
 .segmented .btn.active { background: var(--primary-soft); color: var(--primary); }
+
+/* Notifications */
+.notif { position: relative; }
+.notif-panel { position: absolute; right: 0; top: 36px; width: 340px; max-height: 420px; overflow: auto; z-index: 30; padding: 8px 14px; }

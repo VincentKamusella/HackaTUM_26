@@ -70,21 +70,36 @@ def material_to_pptx(material: Material, course: Course, template: Document | No
         lines = list(c.get("bullets", []))
         if c.get("example"):
             lines.append(f"Beispiel: {c['example']}")
-        _add_slide(prs, c.get("title", material.title), lines, "\n\n".join(filter(None, [c.get("speaker_notes"), sources])),
-                   accent, from_template)
+        _add_slide(
+            prs,
+            c.get("title", material.title),
+            lines,
+            "\n\n".join(filter(None, [c.get("speaker_notes"), sources])),
+            accent,
+            from_template,
+        )
     elif material.kind == "exercise":
-        _add_slide(prs, c.get("title", material.title), c.get("statement", "").splitlines(), sources, accent,
-                   from_template)
-        _add_slide(prs, "Tipps", [f"Tipp {i}: {h}" for i, h in enumerate(c.get("hints", []), 1)], "", accent,
-                   from_template)
+        _add_slide(
+            prs, c.get("title", material.title), c.get("statement", "").splitlines(), sources, accent, from_template
+        )
+        _add_slide(
+            prs, "Tipps", [f"Tipp {i}: {h}" for i, h in enumerate(c.get("hints", []), 1)], "", accent, from_template
+        )
         _add_slide(prs, "Lösung", c.get("solution", "").splitlines(), "", accent, from_template)
     elif material.kind == "faq":
-        _add_slide(prs, c.get("question", material.title), c.get("answer", "").splitlines(), sources, accent,
-                   from_template)
+        _add_slide(
+            prs, c.get("question", material.title), c.get("answer", "").splitlines(), sources, accent, from_template
+        )
     else:
         for task in c.get("tasks", []):
-            _add_slide(prs, f"{task.get('title', 'Aufgabe')} ({task.get('points', '?')} P.)",
-                       task.get("statement", "").splitlines(), task.get("solution", ""), accent, from_template)
+            _add_slide(
+                prs,
+                f"{task.get('title', 'Aufgabe')} ({task.get('points', '?')} P.)",
+                task.get("statement", "").splitlines(),
+                task.get("solution", ""),
+                accent,
+                from_template,
+            )
     out = io.BytesIO()
     prs.save(out)
     return out.getvalue()

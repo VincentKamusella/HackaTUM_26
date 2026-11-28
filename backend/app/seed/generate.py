@@ -24,8 +24,7 @@ def slides_pdf(lecture: dict, course_code: str = "ADS") -> bytes:
         page = doc.new_page(width=SLIDE_W, height=SLIDE_H)
         _fonts(page)
         page.draw_rect(pymupdf.Rect(0, 0, SLIDE_W, 82), color=None, fill=PRIMARY)
-        page.insert_textbox(pymupdf.Rect(40, 24, SLIDE_W - 40, 80), title, fontname="dvb", fontsize=26,
-                            color=(1, 1, 1))
+        page.insert_textbox(pymupdf.Rect(40, 24, SLIDE_W - 40, 80), title, fontname="dvb", fontsize=26, color=(1, 1, 1))
         y = 112
         for bullet in bullets:
             rect = pymupdf.Rect(70, y, SLIDE_W - 60, y + 90)

@@ -29,7 +29,7 @@ Tests: `docker compose exec backend pytest -q`
 | 5 | Student feedback (questions, upvotes) | done |
 | 6 | Lecturer dashboard (clustering) | done |
 | 7 | Material generation (explanatory slide) | done |
-| 8 | Approval workflow | open |
+| 8 | Approval workflow | done |
 | 9 | Exercise mode (graduated hints) | open |
 
 ## Current state
@@ -60,6 +60,9 @@ Tests: `docker compose exec backend pytest -q`
 - Material agent (`services/agent_service.py`): from a cluster it gathers the questions, the mapped slide, related slides and old-exam tasks plus the style profile (language, Wir-Form, density, notation, typical titles, accent color) and drafts an explanatory slide, an exam-style exercise with 3 graduated hints, or a FAQ entry. Claude path uses structured outputs; offline drafts are assembled from the sources (hint 3 reveals only the start of the solution).
 - PPTX export (`services/export_service.py`) uses the lecturer's uploaded PPTX as template (layouts, fonts) or a 16:9 deck in the learned accent color; speaker notes carry the student questions and sources.
 - Lecturer UI: generate buttons in cluster detail, "Material & Freigaben" tab with slide preview in the lecturer's accent color, editor (title, bullets, example, notes, hints, solution), PPTX download.
+- Approval workflow: drafts are invisible to students (404). Publish/reject/unpublish by staff; publishing marks the cluster addressed and its questions answered, creates notifications (personal "Zu deiner Frage …" for askers) and pushes `material.published` live. Dashboard counts saved minutes.
+- Student UI: "Neues Material" feed (slide preview in lecturer accent color, exercises with hints/solution, FAQ, PPTX download), notification bell with live toast.
+- Backend linted/formatted with ruff (`backend/pyproject.toml`).
 - Tests: separate `lernloop_test` DB, recreated per run (`backend/tests/conftest.py`).
 
 ## Known limitations

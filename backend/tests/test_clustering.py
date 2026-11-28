@@ -15,8 +15,9 @@ KNAPSACK = [
 
 
 async def ask(client, headers, course_id, text, **extra):
-    res = await client.post(f"/api/courses/{course_id}/questions", headers=headers,
-                            json={"text": text, "with_answer": False, **extra})
+    res = await client.post(
+        f"/api/courses/{course_id}/questions", headers=headers, json={"text": text, "with_answer": False, **extra}
+    )
     assert res.status_code == 201, res.text
     return res.json()
 
@@ -67,16 +68,21 @@ async def test_addressed_cluster_and_recluster(client, prof, course_id):
 
     res = await client.post(f"/api/courses/{course_id}/clusters/recluster", headers=prof)
     assert res.status_code == 200 and res.json()["clusters"] >= 1
-    after = (await client.get(f"/api/courses/{course_id}/clusters", params={"include_addressed": True},
-                              headers=prof)).json()
+    after = (
+        await client.get(f"/api/courses/{course_id}/clusters", params={"include_addressed": True}, headers=prof)
+    ).json()
     assert any(c["id"] == target["id"] and c["status"] == "addressed" for c in after)
 
 
 async def test_llm_labels_cluster(client, student, prof, course_id, monkeypatch):
     async def fake_structured(system, prompt, schema, **kwargs):
         assert schema is ClusterLabel and "Fragen:" in prompt
-        return ClusterLabel(title="Dijkstra & negative Kanten", summary="s", learning_objective="lo",
-                            misconception="Dijkstra funktioniert immer")
+        return ClusterLabel(
+            title="Dijkstra & negative Kanten",
+            summary="s",
+            learning_objective="lo",
+            misconception="Dijkstra funktioniert immer",
+        )
 
     monkeypatch.setattr(llm, "enabled", lambda: True)
     monkeypatch.setattr(clustering_service.llm, "structured", fake_structured)

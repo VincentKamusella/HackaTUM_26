@@ -16,9 +16,7 @@ bearer = HTTPBearer(auto_error=False)
 DB = Annotated[AsyncSession, Depends(get_db)]
 
 
-async def get_current_user(
-    db: DB, creds: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]
-) -> User:
+async def get_current_user(db: DB, creds: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]) -> User:
     user_id = decode_token(creds.credentials) if creds else None
     user = await db.get(User, user_id) if user_id else None
     if not user:

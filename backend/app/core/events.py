@@ -33,11 +33,19 @@ class Hub:
     def online(self, course_id: int) -> int:
         return len(self.courses.get(course_id, ()))
 
-    async def broadcast(self, course_id: int, event: str, data: dict | None = None, *, staff_only: bool = False,
-                        user_id: int | None = None) -> None:
+    async def broadcast(
+        self,
+        course_id: int,
+        event: str,
+        data: dict | None = None,
+        *,
+        staff_only: bool = False,
+        user_id: int | None = None,
+    ) -> None:
         message = {"event": event, "data": data or {}}
         targets = [
-            c for c in self.courses.get(course_id, set())
+            c
+            for c in self.courses.get(course_id, set())
             if (not staff_only or c.staff) and (user_id is None or c.user_id == user_id)
         ]
         results = await asyncio.gather(*(c.ws.send_json(message) for c in targets), return_exceptions=True)

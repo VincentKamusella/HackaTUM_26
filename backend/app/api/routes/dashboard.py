@@ -27,8 +27,10 @@ async def cluster_out(db: AsyncSession, cluster: Cluster, samples: int = 3) -> C
     out = ClusterOut.model_validate(cluster)
     out.reference = cluster_reference(cluster, doc)
     texts = await db.scalars(
-        select(Question.text).where(Question.cluster_id == cluster.id, Question.is_marker.is_(False))
-        .order_by(Question.id.desc()).limit(samples)
+        select(Question.text)
+        .where(Question.cluster_id == cluster.id, Question.is_marker.is_(False))
+        .order_by(Question.id.desc())
+        .limit(samples)
     )
     out.sample_questions = list(texts.all())
     return out
@@ -56,8 +58,9 @@ async def list_clusters(course_id: int, user: CurrentUser, db: DB, include_addre
 async def get_cluster(cluster_id: int, user: CurrentUser, db: DB):
     cluster = await _cluster(db, user, cluster_id)
     detail = ClusterDetail(**(await cluster_out(db, cluster)).model_dump())
-    questions = (await db.scalars(select(Question).where(Question.cluster_id == cluster_id)
-                                  .order_by(Question.id.desc()))).all()
+    questions = (
+        await db.scalars(select(Question).where(Question.cluster_id == cluster_id).order_by(Question.id.desc()))
+    ).all()
     detail.questions = await serialize(db, user, list(questions))
     return detail
 
@@ -96,64 +99,99 @@ async def dashboard(course_id: int, user: CurrentUser, db: DB):
         "markers_total": await count(select(func.count(Question.id)).where(q, Question.is_marker.is_(True))),
         "active_students_week": await count(
             select(func.count(distinct(TutorMessage.user_id))).where(
-                TutorMessage.course_id == course_id, TutorMessage.created_at >= week_ago)
+                TutorMessage.course_id == course_id, TutorMessage.created_at >= week_ago
+            )
         ),
-        "tutor_answers": await count(select(func.count(TutorMessage.id)).where(
-            TutorMessage.course_id == course_id, TutorMessage.role == "assistant"))
+        "tutor_answers": await count(
+            select(func.count(TutorMessage.id)).where(
+                TutorMessage.course_id == course_id, TutorMessage.role == "assistant"
+            )
+        )
         + await count(select(func.count(Question.id)).where(q, Question.tutor_answer.is_not(None))),
-        "open_clusters": await count(select(func.count(Cluster.id)).where(
-            Cluster.course_id == course_id, Cluster.status == "open")),
-        "materials_pending": await count(select(func.count(Material.id)).where(
-            Material.course_id == course_id, Material.status == "draft")),
-        "materials_published": await count(select(func.count(Material.id)).where(
-            Material.course_id == course_id, Material.status == "published")),
-        "minutes_saved": await count(select(func.coalesce(func.sum(Material.minutes_saved), 0)).where(
-            Material.course_id == course_id, Material.status == "published")),
+        "open_clusters": await count(
+            select(func.count(Cluster.id)).where(Cluster.course_id == course_id, Cluster.status == "open")
+        ),
+        "materials_pending": await count(
+            select(func.count(Material.id)).where(Material.course_id == course_id, Material.status == "draft")
+        ),
+        "materials_published": await count(
+            select(func.count(Material.id)).where(Material.course_id == course_id, Material.status == "published")
+        ),
+        "minutes_saved": await count(
+            select(func.coalesce(func.sum(Material.minutes_saved), 0)).where(
+                Material.course_id == course_id, Material.status == "published"
+            )
+        ),
         "online": hub.online(course_id),
     }
 
-    clusters = (await db.scalars(
-        select(Cluster).where(Cluster.course_id == course_id, Cluster.status == "open")
-        .order_by(Cluster.priority.desc()).limit(6)
-    )).all()
+    clusters = (
+        await db.scalars(
+            select(Cluster)
+            .where(Cluster.course_id == course_id, Cluster.status == "open")
+            .order_by(Cluster.priority.desc())
+            .limit(6)
+        )
+    ).all()
 
     # Verständnis-Heatmap: confusion per slide (markers count fully, questions and live signals too).
-    slides = (await db.scalars(
-        select(Document).where(Document.course_id == course_id, Document.kind == "slides",
-                               Document.status == "ready").order_by(Document.lecture_number.nulls_last(), Document.id)
-    )).all()
+    slides = (
+        await db.scalars(
+            select(Document)
+            .where(Document.course_id == course_id, Document.kind == "slides", Document.status == "ready")
+            .order_by(Document.lecture_number.nulls_last(), Document.id)
+        )
+    ).all()
     per_page: dict[tuple[int, int], dict] = {}
-    for doc_id, page, is_marker, n in (await db.execute(
-        select(Question.document_id, Question.page, Question.is_marker, func.count(Question.id))
-        .where(q, Question.document_id.is_not(None)).group_by(Question.document_id, Question.page, Question.is_marker)
-    )).all():
+    for doc_id, page, is_marker, n in (
+        await db.execute(
+            select(Question.document_id, Question.page, Question.is_marker, func.count(Question.id))
+            .where(q, Question.document_id.is_not(None))
+            .group_by(Question.document_id, Question.page, Question.is_marker)
+        )
+    ).all():
         cell = per_page.setdefault((doc_id, page), {"markers": 0, "questions": 0, "live": 0})
         cell["markers" if is_marker else "questions"] += n
-    for doc_id, page, n in (await db.execute(
-        select(ConfusionSignal.document_id, ConfusionSignal.page, func.count(ConfusionSignal.id))
-        .where(ConfusionSignal.course_id == course_id, ConfusionSignal.document_id.is_not(None))
-        .group_by(ConfusionSignal.document_id, ConfusionSignal.page)
-    )).all():
+    for doc_id, page, n in (
+        await db.execute(
+            select(ConfusionSignal.document_id, ConfusionSignal.page, func.count(ConfusionSignal.id))
+            .where(ConfusionSignal.course_id == course_id, ConfusionSignal.document_id.is_not(None))
+            .group_by(ConfusionSignal.document_id, ConfusionSignal.page)
+        )
+    ).all():
         per_page.setdefault((doc_id, page), {"markers": 0, "questions": 0, "live": 0})["live"] += n
     # Questions without a slide count towards the slide their cluster maps to.
-    for doc_id, page, n in (await db.execute(
-        select(Cluster.document_id, Cluster.page, func.count(Question.id))
-        .join(Question, Question.cluster_id == Cluster.id)
-        .where(q, Question.document_id.is_(None), Cluster.document_id.is_not(None))
-        .group_by(Cluster.document_id, Cluster.page)
-    )).all():
+    for doc_id, page, n in (
+        await db.execute(
+            select(Cluster.document_id, Cluster.page, func.count(Question.id))
+            .join(Question, Question.cluster_id == Cluster.id)
+            .where(q, Question.document_id.is_(None), Cluster.document_id.is_not(None))
+            .group_by(Cluster.document_id, Cluster.page)
+        )
+    ).all():
         per_page.setdefault((doc_id, page), {"markers": 0, "questions": 0, "live": 0})["questions"] += n
 
-    headings = dict(((d, p), h) for d, p, h in (await db.execute(
-        select(Chunk.document_id, Chunk.page, Chunk.heading)
-        .where(Chunk.course_id == course_id, Chunk.chunk_index == 0)
-    )).all())
+    headings = dict(
+        ((d, p), h)
+        for d, p, h in (
+            await db.execute(
+                select(Chunk.document_id, Chunk.page, Chunk.heading).where(
+                    Chunk.course_id == course_id, Chunk.chunk_index == 0
+                )
+            )
+        ).all()
+    )
     heatmap = [
         {
-            "document_id": doc.id, "title": doc.title, "lecture_number": doc.lecture_number,
+            "document_id": doc.id,
+            "title": doc.title,
+            "lecture_number": doc.lecture_number,
             "pages": [
-                {"page": p, "heading": headings.get((doc.id, p), ""),
-                 **per_page.get((doc.id, p), {"markers": 0, "questions": 0, "live": 0})}
+                {
+                    "page": p,
+                    "heading": headings.get((doc.id, p), ""),
+                    **per_page.get((doc.id, p), {"markers": 0, "questions": 0, "live": 0}),
+                }
                 for p in range(1, doc.page_count + 1)
             ],
         }
@@ -162,19 +200,29 @@ async def dashboard(course_id: int, user: CurrentUser, db: DB):
 
     since = (now - timedelta(days=13)).date()
     day = cast(Question.created_at, Date)
-    q_by_day = dict((await db.execute(
-        select(day, func.count(Question.id)).where(q, Question.created_at >= since).group_by(day)
-    )).all())
+    q_by_day = dict(
+        (
+            await db.execute(select(day, func.count(Question.id)).where(q, Question.created_at >= since).group_by(day))
+        ).all()
+    )
     t_day = cast(TutorMessage.created_at, Date)
-    t_by_day = dict((await db.execute(
-        select(t_day, func.count(TutorMessage.id)).where(
-            TutorMessage.course_id == course_id, TutorMessage.role == "user", TutorMessage.created_at >= since)
-        .group_by(t_day)
-    )).all())
+    t_by_day = dict(
+        (
+            await db.execute(
+                select(t_day, func.count(TutorMessage.id))
+                .where(
+                    TutorMessage.course_id == course_id, TutorMessage.role == "user", TutorMessage.created_at >= since
+                )
+                .group_by(t_day)
+            )
+        ).all()
+    )
     timeline = [
-        {"date": (since + timedelta(days=i)).isoformat(),
-         "questions": q_by_day.get(since + timedelta(days=i), 0),
-         "tutor": t_by_day.get(since + timedelta(days=i), 0)}
+        {
+            "date": (since + timedelta(days=i)).isoformat(),
+            "questions": q_by_day.get(since + timedelta(days=i), 0),
+            "tutor": t_by_day.get(since + timedelta(days=i), 0),
+        }
         for i in range(14)
     ]
 

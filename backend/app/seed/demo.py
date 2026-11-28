@@ -74,8 +74,15 @@ async def seed_documents(db: AsyncSession, course: Course, uploaded_by: int) -> 
     ]
     for filename, data, spec, kind in files:
         await store_and_ingest(
-            db, course, filename=filename, data=data, title=spec["title"], kind=kind,
-            lecture_number=spec.get("lecture"), is_homework=kind == "exercise", uploaded_by=uploaded_by,
+            db,
+            course,
+            filename=filename,
+            data=data,
+            title=spec["title"],
+            kind=kind,
+            lecture_number=spec.get("lecture"),
+            is_homework=kind == "exercise",
+            uploaded_by=uploaded_by,
         )
 
 
@@ -84,13 +91,18 @@ async def seed_questions(db: AsyncSession, course: Course, users: dict[str, User
     now = datetime.now(UTC)
     slides = {
         d.lecture_number: d
-        for d in (await db.scalars(select(Document).where(Document.course_id == course.id,
-                                                          Document.kind == "slides"))).all()
+        for d in (
+            await db.scalars(select(Document).where(Document.course_id == course.id, Document.kind == "slides"))
+        ).all()
     }
     for author, text, days_ago, urgency, voters in content.DEMO_QUESTIONS:
         question = Question(
-            course_id=course.id, author_id=users[author].id, text=text, urgency=urgency,
-            embedding=await question_embedding(db, course.id, text), created_at=now - timedelta(days=days_ago),
+            course_id=course.id,
+            author_id=users[author].id,
+            text=text,
+            urgency=urgency,
+            embedding=await question_embedding(db, course.id, text),
+            created_at=now - timedelta(days=days_ago),
         )
         if not llm.enabled():
             result = await answer_question(db, course, text)
@@ -103,12 +115,17 @@ async def seed_questions(db: AsyncSession, course: Course, users: dict[str, User
 
     for author, lecture, page, days_ago in content.DEMO_MARKERS:
         doc = slides[lecture]
-        heading = await db.scalar(
-            select(Chunk.heading).where(Chunk.document_id == doc.id, Chunk.page == page).limit(1)
-        ) or ""
+        heading = (
+            await db.scalar(select(Chunk.heading).where(Chunk.document_id == doc.id, Chunk.page == page).limit(1)) or ""
+        )
         question = Question(
-            course_id=course.id, author_id=users[author].id, text=f"Hier verstehe ich nichts: {heading}",
-            context="slide", document_id=doc.id, page=page, is_marker=True,
+            course_id=course.id,
+            author_id=users[author].id,
+            text=f"Hier verstehe ich nichts: {heading}",
+            context="slide",
+            document_id=doc.id,
+            page=page,
+            is_marker=True,
             embedding=await question_embedding(db, course.id, heading, document_id=doc.id, page=page),
             created_at=now - timedelta(days=days_ago),
         )

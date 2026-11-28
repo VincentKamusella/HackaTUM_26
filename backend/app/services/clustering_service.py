@@ -31,7 +31,12 @@ def _normalize(vec) -> list[float]:
 
 
 async def question_embedding(
-    db: AsyncSession, course_id: int, text: str, *, document_id: int | None = None, page: int | None = None,
+    db: AsyncSession,
+    course_id: int,
+    text: str,
+    *,
+    document_id: int | None = None,
+    page: int | None = None,
 ) -> list[float]:
     """Embed a question grounded in the course material.
 
@@ -43,8 +48,10 @@ async def question_embedding(
     anchor = None
     if document_id:
         anchor = await db.scalar(
-            select(Chunk.embedding).where(Chunk.document_id == document_id, Chunk.page == (page or 1))
-            .order_by(Chunk.chunk_index).limit(1)
+            select(Chunk.embedding)
+            .where(Chunk.document_id == document_id, Chunk.page == (page or 1))
+            .order_by(Chunk.chunk_index)
+            .limit(1)
         )
     else:
         hits = relevant_hits(text, await retrieve(db, course_id, text, k=3), await course_idf(db, course_id))
@@ -67,8 +74,11 @@ async def _exam_relevance(db: AsyncSession, course_id: int, centroid: list[float
     """How strongly the topic appears in old exams: best similarity of the (slide-grounded) centroid to exam chunks."""
     distance = Chunk.embedding.cosine_distance(centroid)
     best = await db.scalar(
-        select(1 - distance).join(Document, Document.id == Chunk.document_id)
-        .where(Chunk.course_id == course_id, Document.kind == "exam").order_by(distance).limit(1)
+        select(1 - distance)
+        .join(Document, Document.id == Chunk.document_id)
+        .where(Chunk.course_id == course_id, Document.kind == "exam")
+        .order_by(distance)
+        .limit(1)
     )
     return round(max(0.0, min(1.0, float(best) / EXAM_SIMILARITY_FULL)), 3) if best is not None else 0.0
 
@@ -77,10 +87,14 @@ async def _learning_goals(db: AsyncSession, document_id: int | None) -> list[str
     """Goal lines from the "Lernziele"/"Learning goals" slide of the lecture the cluster maps to."""
     if not document_id:
         return []
-    texts = (await db.scalars(
-        select(Chunk.text).where(Chunk.document_id == document_id,
-                                 func.lower(Chunk.heading).regexp_match("^(lernziel|learning (goal|objective))"))
-    )).all()
+    texts = (
+        await db.scalars(
+            select(Chunk.text).where(
+                Chunk.document_id == document_id,
+                func.lower(Chunk.heading).regexp_match("^(lernziel|learning (goal|objective))"),
+            )
+        )
+    ).all()
     return [ln.strip("-• ") for text in texts for ln in text.splitlines()[1:] if ln.strip()]
 
 
@@ -95,16 +109,23 @@ async def _label(db: AsyncSession, course: Course, cluster: Cluster, members: li
     texts = [q.text for q in members]
     heading = ""
     if cluster.document_id and cluster.page:
-        heading = await db.scalar(
-            select(Chunk.heading).where(Chunk.document_id == cluster.document_id, Chunk.page == cluster.page).limit(1)
-        ) or ""
+        heading = (
+            await db.scalar(
+                select(Chunk.heading)
+                .where(Chunk.document_id == cluster.document_id, Chunk.page == cluster.page)
+                .limit(1)
+            )
+            or ""
+        )
     goals = await _learning_goals(db, cluster.document_id)
     result = await llm.structured(
         "Du analysierst anonyme Studierendenfragen für Lehrende. Fasse das gemeinsame Verständnisproblem präzise "
         "zusammen. Antworte auf Deutsch.",
         f"Kurs: {course.title}\nZugeordnete Folie: {heading}\n"
-        "Lernziele der Vorlesung:\n" + "\n".join(f"- {g}" for g in goals) +
-        "\n\nFragen:\n" + "\n".join(f"- {t}" for t in texts[:25]),
+        "Lernziele der Vorlesung:\n"
+        + "\n".join(f"- {g}" for g in goals)
+        + "\n\nFragen:\n"
+        + "\n".join(f"- {t}" for t in texts[:25]),
         ClusterLabel,
         effort="low",
     )
@@ -118,9 +139,7 @@ async def _label(db: AsyncSession, course: Course, cluster: Cluster, members: li
         terms = keywords(real, top=3)
         cluster.title = (heading or " · ".join(terms) or real[0][:60])[:250]
         n_markers = sum(q.is_marker for q in members)
-        cluster.summary = (
-            f"{len(members) - n_markers} Fragen, {n_markers} Markierungen. Beispiel: „{real[0][:140]}“"
-        )
+        cluster.summary = f"{len(members) - n_markers} Fragen, {n_markers} Markierungen. Beispiel: „{real[0][:140]}“"
         topic = {t for t in tokenize(" ".join(real) + " " + heading) if len(t) >= 5}
         scored = sorted(goals, key=lambda g: -len(topic & set(tokenize(g))))
         cluster.learning_objective = scored[0] if scored and topic & set(tokenize(scored[0])) else heading
@@ -149,9 +168,7 @@ async def refresh_cluster(db: AsyncSession, course: Course, cluster: Cluster, *,
         doc = await db.get(Document, cluster.document_id)
         cluster.chapter = doc.title if doc else ""
 
-    votes = await db.scalar(
-        select(func.count(Vote.id)).where(Vote.question_id.in_([q.id for q in members]))
-    ) or 0
+    votes = await db.scalar(select(func.count(Vote.id)).where(Vote.question_id.in_([q.id for q in members]))) or 0
     cluster.exam_relevance = await _exam_relevance(db, course.id, cluster.centroid)
     urgency = float(np.mean([URGENCY_WEIGHT.get(q.urgency, 1.0) for q in members]))
     weight = sum(0.5 if q.is_marker else 1.0 for q in members) + votes
@@ -165,11 +182,14 @@ async def assign_question(db: AsyncSession, question: Question) -> Cluster:
     """Attach a new question to the nearest open cluster, or open a new one."""
     course = await db.get(Course, question.course_id)
     distance = Cluster.centroid.cosine_distance(question.embedding)
-    row = (await db.execute(
-        select(Cluster, distance.label("d"))
-        .where(Cluster.course_id == question.course_id, Cluster.status == "open")
-        .order_by(distance).limit(1)
-    )).first()
+    row = (
+        await db.execute(
+            select(Cluster, distance.label("d"))
+            .where(Cluster.course_id == question.course_id, Cluster.status == "open")
+            .order_by(distance)
+            .limit(1)
+        )
+    ).first()
     if row and 1 - float(row.d) >= get_settings().cluster_threshold:
         cluster = row.Cluster
     else:
@@ -204,10 +224,15 @@ def agglomerate(vectors: np.ndarray, threshold: float) -> list[list[int]]:
 
 async def recluster(db: AsyncSession, course: Course) -> int:
     """Rebuild all open clusters from scratch. Addressed clusters keep their questions."""
-    questions = list((await db.scalars(
-        select(Question).outerjoin(Cluster, Cluster.id == Question.cluster_id)
-        .where(Question.course_id == course.id, (Cluster.status == "open") | (Question.cluster_id.is_(None)))
-    )).all())
+    questions = list(
+        (
+            await db.scalars(
+                select(Question)
+                .outerjoin(Cluster, Cluster.id == Question.cluster_id)
+                .where(Question.course_id == course.id, (Cluster.status == "open") | (Question.cluster_id.is_(None)))
+            )
+        ).all()
+    )
     await db.execute(update(Question).where(Question.id.in_([q.id for q in questions])).values(cluster_id=None))
     old = (await db.scalars(select(Cluster).where(Cluster.course_id == course.id, Cluster.status == "open"))).all()
     for cluster in old:

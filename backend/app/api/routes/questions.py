@@ -25,9 +25,11 @@ async def _labels(db: AsyncSession, questions: list[Question]) -> dict[int, str]
         return {}
     docs = {d.id: d for d in (await db.scalars(select(Document).where(Document.id.in_(doc_ids)))).all()}
     return {
-        q.id: source_label(docs[q.document_id].kind, q.page or 1, docs[q.document_id].lecture_number,
-                           docs[q.document_id].title)
-        for q in questions if q.document_id in docs
+        q.id: source_label(
+            docs[q.document_id].kind, q.page or 1, docs[q.document_id].lecture_number, docs[q.document_id].title
+        )
+        for q in questions
+        if q.document_id in docs
     }
 
 
@@ -35,17 +37,34 @@ async def serialize(db: AsyncSession, user: User, questions: list[Question]) -> 
     if not questions:
         return []
     ids = [q.id for q in questions]
-    counts = dict((await db.execute(
-        select(Vote.question_id, func.count(Vote.id)).where(Vote.question_id.in_(ids)).group_by(Vote.question_id)
-    )).all())
+    counts = dict(
+        (
+            await db.execute(
+                select(Vote.question_id, func.count(Vote.id))
+                .where(Vote.question_id.in_(ids))
+                .group_by(Vote.question_id)
+            )
+        ).all()
+    )
     mine = set(await db.scalars(select(Vote.question_id).where(Vote.question_id.in_(ids), Vote.user_id == user.id)))
     labels = await _labels(db, questions)
     return [
         QuestionOut(
-            id=q.id, text=q.text, context=q.context, document_id=q.document_id, page=q.page,
-            source_label=labels.get(q.id), urgency=q.urgency, is_marker=q.is_marker, status=q.status,
-            cluster_id=q.cluster_id, votes=counts.get(q.id, 0), has_voted=q.id in mine,
-            is_mine=q.author_id == user.id, tutor_answer=q.tutor_answer, created_at=q.created_at,
+            id=q.id,
+            text=q.text,
+            context=q.context,
+            document_id=q.document_id,
+            page=q.page,
+            source_label=labels.get(q.id),
+            urgency=q.urgency,
+            is_marker=q.is_marker,
+            status=q.status,
+            cluster_id=q.cluster_id,
+            votes=counts.get(q.id, 0),
+            has_voted=q.id in mine,
+            is_mine=q.author_id == user.id,
+            tutor_answer=q.tutor_answer,
+            created_at=q.created_at,
         )
         for q in questions
     ]
@@ -53,7 +72,9 @@ async def serialize(db: AsyncSession, user: User, questions: list[Question]) -> 
 
 async def _page_heading(db: AsyncSession, document_id: int, page: int) -> str:
     heading = await db.scalar(
-        select(Chunk.heading).where(Chunk.document_id == document_id, Chunk.page == page).order_by(Chunk.chunk_index)
+        select(Chunk.heading)
+        .where(Chunk.document_id == document_id, Chunk.page == page)
+        .order_by(Chunk.chunk_index)
         .limit(1)
     )
     return heading or ""
@@ -73,7 +94,7 @@ async def create_question(course_id: int, body: QuestionIn, user: CurrentUser, d
     if body.is_marker:
         if not body.document_id:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "Markierungen brauchen eine Folie")
-        text = f"{MARKER_TEXT}: {heading}" if not text else text
+        text = text if text else f"{MARKER_TEXT}: {heading}"
         embed_text = heading
     else:
         if len(text) < 5:
@@ -82,9 +103,15 @@ async def create_question(course_id: int, body: QuestionIn, user: CurrentUser, d
     embedding = await question_embedding(db, course_id, embed_text, document_id=body.document_id, page=body.page)
 
     question = Question(
-        course_id=course_id, author_id=user.id, text=text, context="slide" if body.document_id else body.context,
-        document_id=body.document_id, page=body.page if body.document_id else None, urgency=body.urgency,
-        is_marker=body.is_marker, embedding=embedding,
+        course_id=course_id,
+        author_id=user.id,
+        text=text,
+        context="slide" if body.document_id else body.context,
+        document_id=body.document_id,
+        page=body.page if body.document_id else None,
+        urgency=body.urgency,
+        is_marker=body.is_marker,
+        embedding=embedding,
     )
     if body.with_answer and not body.is_marker:
         result = await answer_question(db, course, text)
@@ -93,18 +120,32 @@ async def create_question(course_id: int, body: QuestionIn, user: CurrentUser, d
     await db.commit()
     cluster = await assign_question(db, question)
     out = (await serialize(db, user, [question]))[0]
-    await hub.broadcast(course_id, "question.created", {"id": question.id, "is_marker": question.is_marker,
-                                                        "document_id": question.document_id, "page": question.page})
+    await hub.broadcast(
+        course_id,
+        "question.created",
+        {
+            "id": question.id,
+            "is_marker": question.is_marker,
+            "document_id": question.document_id,
+            "page": question.page,
+        },
+    )
     await hub.broadcast(course_id, "cluster.updated", {"id": cluster.id}, staff_only=True)
     return out
 
 
 @router.get("/courses/{course_id}/questions", response_model=list[QuestionOut])
 async def list_questions(
-    course_id: int, user: CurrentUser, db: DB,
+    course_id: int,
+    user: CurrentUser,
+    db: DB,
     sort: str = Query(default="top", pattern="^(top|new)$"),
-    document_id: int | None = None, page: int | None = None,
-    mine: bool = False, include_markers: bool = False, cluster_id: int | None = None, limit: int = 100,
+    document_id: int | None = None,
+    page: int | None = None,
+    mine: bool = False,
+    include_markers: bool = False,
+    cluster_id: int | None = None,
+    limit: int = 100,
 ):
     await course_access(db, user, course_id)
     stmt = select(Question).where(Question.course_id == course_id)
@@ -128,16 +169,24 @@ async def similar_questions(course_id: int, user: CurrentUser, db: DB, text: str
     """Suggest existing questions to upvote instead of asking a duplicate."""
     await course_access(db, user, course_id)
     distance = Question.embedding.cosine_distance(await question_embedding(db, course_id, text))
-    rows = (await db.execute(
-        select(Question, distance.label("d"))
-        .where(Question.course_id == course_id, Question.is_marker.is_(False))
-        .order_by(distance).limit(5)
-    )).all()
+    rows = (
+        await db.execute(
+            select(Question, distance.label("d"))
+            .where(Question.course_id == course_id, Question.is_marker.is_(False))
+            .order_by(distance)
+            .limit(5)
+        )
+    ).all()
     candidates = [(q, 1 - float(d)) for q, d in rows if 1 - float(d) >= SIMILAR_THRESHOLD]
     serialized = {o.id: o for o in await serialize(db, user, [q for q, _ in candidates])}
     return [
-        SimilarQuestion(id=q.id, text=q.text, votes=serialized[q.id].votes, score=round(score, 3),
-                        has_voted=serialized[q.id].has_voted)
+        SimilarQuestion(
+            id=q.id,
+            text=q.text,
+            votes=serialized[q.id].votes,
+            score=round(score, 3),
+            has_voted=serialized[q.id].has_voted,
+        )
         for q, score in candidates
     ]
 
@@ -160,8 +209,9 @@ async def toggle_vote(question_id: int, user: CurrentUser, db: DB):
 
 
 @router.patch("/questions/{question_id}", response_model=QuestionOut)
-async def set_status(question_id: int, user: CurrentUser, db: DB, status_: str = Query(alias="status",
-                     pattern="^(open|answered)$")):
+async def set_status(
+    question_id: int, user: CurrentUser, db: DB, status_: str = Query(alias="status", pattern="^(open|answered)$")
+):
     question = await db.get(Question, question_id)
     if not question:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Frage nicht gefunden")

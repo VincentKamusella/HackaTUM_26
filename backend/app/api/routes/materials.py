@@ -1,14 +1,26 @@
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import Response
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.api.deps import DB, CurrentUser, course_access, get_course_role, is_staff_role
 from app.api.routes.documents import user_from_header_or_query
 from app.core.events import hub
-from app.models import Cluster, Course, Document, Material, MaterialStatus, User
-from app.schemas import GenerateIn, MaterialOut, MaterialUpdate
+from app.models import (
+    Cluster,
+    Course,
+    Document,
+    Enrollment,
+    Material,
+    MaterialStatus,
+    Notification,
+    Question,
+    Role,
+    User,
+)
+from app.schemas import GenerateIn, MaterialOut, MaterialUpdate, NotificationOut
 from app.services.agent_service import generate_material
 from app.services.export_service import material_to_pptx
 
@@ -39,7 +51,10 @@ async def generate_for_cluster(cluster_id: int, body: GenerateIn, user: CurrentU
 
 @router.get("/courses/{course_id}/materials", response_model=list[MaterialOut])
 async def list_materials(
-    course_id: int, user: CurrentUser, db: DB, cluster_id: int | None = None,
+    course_id: int,
+    user: CurrentUser,
+    db: DB,
+    cluster_id: int | None = None,
     status_: str | None = Query(default=None, alias="status", pattern="^(draft|published|rejected)$"),
 ):
     await course_access(db, user, course_id)
@@ -86,6 +101,106 @@ async def export_pptx(material_id: int, db: DB, user: Annotated[User, Depends(us
     data = material_to_pptx(material, course, template)
     filename = f"lernloop_{material.kind}_{material.id}.pptx"
     return Response(
-        data, media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        data,
+        media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+async def _notify_students(db, material: Material, lecturer: User) -> int:
+    """Notify every student; those who asked in the cluster get a personal message."""
+    askers: dict[int, str] = {}
+    if material.cluster_id:
+        rows = await db.execute(
+            select(Question.author_id, Question.text).where(
+                Question.cluster_id == material.cluster_id,
+                Question.is_marker.is_(False),
+                Question.author_id.is_not(None),
+            )
+        )
+        for author_id, text in rows.all():
+            askers.setdefault(author_id, text)
+    students = (
+        await db.scalars(
+            select(Enrollment.user_id).where(
+                Enrollment.course_id == material.course_id, Enrollment.role == Role.student
+            )
+        )
+    ).all()
+    kind = {
+        "slide": "eine neue Erklär-Folie",
+        "exercise": "eine neue Übungsaufgabe",
+        "faq": "einen FAQ-Eintrag",
+        "exam": "eine Probeklausur",
+        "tutorial": "ein Tutoriumsblatt",
+    }.get(material.kind, "neues Material")
+    for student_id in students:
+        if student_id in askers:
+            text = f"Zu deiner Frage „{askers[student_id][:80]}“ hat {lecturer.display_name} {kind} freigegeben."
+        else:
+            text = f"{lecturer.display_name} hat {kind} freigegeben: {material.title}"
+        db.add(Notification(user_id=student_id, course_id=material.course_id, text=text, material_id=material.id))
+    return len(students)
+
+
+@router.post("/materials/{material_id}/publish", response_model=MaterialOut)
+async def publish_material(material_id: int, user: CurrentUser, db: DB, resolve_cluster: bool = True):
+    """Human in the loop: only now do students see the material."""
+    material = await _material(db, user, material_id, staff=True)
+    if material.status == MaterialStatus.published:
+        return material
+    material.status = MaterialStatus.published
+    material.reviewed_by = user.id
+    material.reviewed_at = datetime.now(UTC)
+    if material.cluster_id and resolve_cluster:
+        cluster = await db.get(Cluster, material.cluster_id)
+        if cluster:
+            cluster.status = "addressed"
+        await db.execute(update(Question).where(Question.cluster_id == material.cluster_id).values(status="answered"))
+    await _notify_students(db, material, user)
+    await db.commit()
+    await hub.broadcast(
+        material.course_id, "material.published", {"id": material.id, "title": material.title, "kind": material.kind}
+    )
+    await hub.broadcast(material.course_id, "material.updated", {"id": material.id}, staff_only=True)
+    return material
+
+
+@router.post("/materials/{material_id}/reject", response_model=MaterialOut)
+async def reject_material(material_id: int, user: CurrentUser, db: DB):
+    material = await _material(db, user, material_id, staff=True)
+    material.status = MaterialStatus.rejected
+    material.reviewed_by = user.id
+    material.reviewed_at = datetime.now(UTC)
+    await db.commit()
+    await hub.broadcast(material.course_id, "material.updated", {"id": material.id}, staff_only=True)
+    return material
+
+
+@router.post("/materials/{material_id}/unpublish", response_model=MaterialOut)
+async def unpublish_material(material_id: int, user: CurrentUser, db: DB):
+    material = await _material(db, user, material_id, staff=True)
+    material.status = MaterialStatus.draft
+    await db.commit()
+    await hub.broadcast(material.course_id, "material.updated", {"id": material.id})
+    return material
+
+
+@router.get("/courses/{course_id}/notifications", response_model=list[NotificationOut])
+async def my_notifications(course_id: int, user: CurrentUser, db: DB, unread_only: bool = False):
+    await course_access(db, user, course_id)
+    stmt = select(Notification).where(Notification.user_id == user.id, Notification.course_id == course_id)
+    if unread_only:
+        stmt = stmt.where(Notification.read.is_(False))
+    return (await db.scalars(stmt.order_by(Notification.id.desc()).limit(50))).all()
+
+
+@router.post("/courses/{course_id}/notifications/read", status_code=204)
+async def mark_read(course_id: int, user: CurrentUser, db: DB):
+    await course_access(db, user, course_id)
+    await db.execute(
+        update(Notification)
+        .where(Notification.user_id == user.id, Notification.course_id == course_id)
+        .values(read=True)
+    )
+    await db.commit()
