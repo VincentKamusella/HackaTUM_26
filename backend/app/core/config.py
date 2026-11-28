@@ -26,6 +26,11 @@ class Settings(BaseSettings):
 
     seed_demo: bool = True
 
+    # LMS integration (LTI 1.1 basic launch from Moodle / ILIAS)
+    lti_consumer_key: str = "lernloop"
+    lti_shared_secret: str = ""
+    lti_launch_url: str = ""  # set if the public URL differs from what the backend sees
+
     # Optional mail delivery for the weekly digest (preview works without it)
     smtp_host: str = ""
     smtp_port: int = 587

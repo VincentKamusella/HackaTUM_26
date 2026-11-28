@@ -14,6 +14,7 @@ from app.api.routes import (
     health,
     learning,
     live,
+    lti,
     materials,
     peers,
     privacy,
@@ -62,6 +63,7 @@ for router in (
     learning.router,
     peers.router,
     privacy.router,
+    lti.router,
 ):
     app.include_router(router, prefix="/api")
 app.include_router(ws.router)

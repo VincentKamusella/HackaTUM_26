@@ -46,6 +46,7 @@ Tests: `docker compose exec backend pytest -q`
 | 17 | Task variants (Aufgaben-Varianten) | done |
 | 18 | Recording transcripts ("Wo hat der Prof das gesagt?") | done |
 | 19 | Privacy (data export, account deletion) and accessibility | done |
+| 20 | LMS integration (LTI 1.1 launch for Moodle/ILIAS) | done |
 
 ## Current state
 
@@ -93,8 +94,10 @@ Tests: `docker compose exec backend pytest -q`
 - Recording transcripts: TXT/MD with `[mm:ss]`/`[hh:mm:ss]` markers are segmented into ~2-minute windows; search, tutor citations and sources read "Aufzeichnung VL 5, ab 6:20". Demo seed includes a self-written transcript of lecture 5.
 - Privacy (`/api/auth/me/export`, `DELETE /api/auth/me`, header menu "Meine Daten"): JSON export of everything stored about the user; account deletion keeps questions only as anonymous statistics (author link removed) and deletes chats, attempts, levels, votes, opt-ins.
 - Accessibility: header toggles for larger text (A+) and high contrast (◐), remembered per browser; visible keyboard focus; reduced motion honoured. Read-aloud and simple language come from the voice mode and tutor styles.
+- LMS integration (`api/routes/lti.py`): LTI 1.1 basic launch at `POST /api/lti/launch` (Moodle/ILIAS "External tool"). OAuth 1.0a HMAC-SHA1 signature check over the exact public URL (nginx forwards host:port and scheme), ±5 min timestamp window, nonce replay protection. Maps LMS user → LernLoop user (Instructor → lecturer, TA → tutor, else student) and `context_id` → course + enrollment, then signs the browser in via the URL fragment. Configure `LTI_CONSUMER_KEY` / `LTI_SHARED_SECRET` (+ `LTI_LAUNCH_URL` behind other proxies). LTI 1.3 would be the production successor.
 - Tests: separate `lernloop_test` DB, recreated per run (`backend/tests/conftest.py`).
 
 ## Known limitations
 
 - No `ANTHROPIC_API_KEY` configured locally, so the app runs in offline mode.
+- A local `.env` (gitignored) was created from `.env.example` with `LTI_SHARED_SECRET=demo-lti-secret` for the LTI demo.

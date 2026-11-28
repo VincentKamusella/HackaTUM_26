@@ -108,7 +108,22 @@
       } catch (e) { toast(e.message, "error"); }
     });
 
-    if (getToken() && Session.user) showCourses().catch(() => Session.logout());
+    // LMS launch (LTI): the backend redirects here with the session in the URL fragment.
+    async function fromLmsLaunch() {
+      const params = new URLSearchParams(location.hash.slice(1));
+      if (!params.get("token")) return false;
+      history.replaceState(null, "", location.pathname);
+      try { localStorage.setItem("token", params.get("token")); } catch {}
+      const user = await api("/auth/me");
+      Session.save(params.get("token"), user);
+      Session.setCourse(params.get("course"));
+      location.href = params.get("next") || homeFor(user.role);
+      return true;
+    }
+
+    fromLmsLaunch().then((launched) => {
+      if (!launched && getToken() && Session.user) showCourses().catch(() => Session.logout());
+    }).catch((e) => toast(e.message, "error"));
   </script>
 </body>
 </html>
