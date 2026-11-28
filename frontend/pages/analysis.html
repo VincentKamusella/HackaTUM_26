@@ -7,6 +7,7 @@
   <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/css/style.css">
   <link rel="stylesheet" href="/vendor/katex/katex.min.css">
+  <link rel="stylesheet" href="/css/delia.css">
   <style>
     .ea-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
     @media (min-width: 1100px) { .ea-grid.result { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); } }
@@ -81,7 +82,8 @@
     <main class="content">
       <div class="ea-grid" id="input-grid">
         <section class="card">
-          <h3>Your solution</h3>
+          <div class="row" style="gap:12px;align-items:center"><div class="delia-stage" id="delia-main"></div>
+            <div><h3 style="margin:0">Show Delia your solution</h3><p class="small muted" id="delia-says" style="margin:4px 0 0">She finds the exact step where it goes wrong.</p></div></div>
           <form id="ea-form">
             <label for="ea-task">Task (text, or upload it as a photo below)</label>
             <textarea id="ea-task" rows="3" placeholder="e.g. Problem 4: the turbine expands from T3 = 850 K, 10 MPa to 600 kPa, η_s = 0.7 …"></textarea>
@@ -114,6 +116,7 @@
   <script src="/js/auth.js"></script>
   <script src="/vendor/katex/katex.min.js"></script>
   <script src="/js/mathfmt.js"></script>
+  <script src="/js/delia.js"></script>
   <script src="/js/scene.js"></script>
   <script src="/js/analysis.js"></script>
 </body>

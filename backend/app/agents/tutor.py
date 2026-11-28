@@ -6,6 +6,7 @@ style -> guardrails (valid citations, grounding check, homework leak check) -> t
 records what the question reveals.
 """
 
+import base64
 import dataclasses
 import re
 
@@ -281,6 +282,9 @@ async def _offline(ctx: RunContext, question: str, style: str, persona: str) -> 
 # --- entry point ------------------------------------------------------------------------------------------------
 
 
+ATTACHABLE = {"image/jpeg", "image/png", "image/webp", "image/gif", "application/pdf"}
+
+
 def not_covered(engine: str) -> dict:
     return {
         "answer": NOT_COVERED,
@@ -316,9 +320,15 @@ async def answer(
     style: str = "standard",
     persona: str = "tutor",
     observe: bool = True,
+    attachments: list[dict] | None = None,
 ) -> dict:
+    """attachments: [{name, media_type, data (bytes), text}] from the chat upload; PDFs carry extracted text."""
+    attachments = attachments or []
+    attached_text = "\n".join(a["text"] for a in attachments if a.get("text"))[:3000]
+    # files help find the right slides: search with the question plus the text of attached PDFs
+    query = f"{question}\n{attached_text}" if attached_text else question
     idf = await course_idf(db, course.id)
-    hits = relevant_hits(question, await retrieve(db, course.id, question), idf)
+    hits = relevant_hits(query, await retrieve(db, course.id, query), idf)
     if not hits:
         return not_covered("llm" if llm.enabled() else "offline")
 
@@ -354,14 +364,31 @@ async def answer(
         )
         + (f"THE STUDENT'S OPEN PROBLEM ON THIS TOPIC: {focus}\n\n" if focus else "")
         + (f"CONVERSATION SO FAR:\n{convo}\n\n" if convo else "")
+        + (
+            "FILES THE STUDENT ATTACHED (read them; they show the student's own work or the task they ask about): "
+            + ", ".join(a["name"] for a in attachments)
+            + (f"\nTEXT OF ATTACHED PDFS:\n{attached_text}" if attached_text else "")
+            + "\n\n"
+            if attachments
+            else ""
+        )
         + f"STUDENT QUESTION:\n{question}"
     )
+    blocks = [
+        {
+            "type": "document" if a["media_type"] == "application/pdf" else "image",
+            "source": {"type": "base64", "media_type": a["media_type"], "data": base64.b64encode(a["data"]).decode()},
+        }
+        for a in attachments
+        if a["media_type"] in ATTACHABLE
+    ]
+    content = [*blocks, {"type": "text", "text": prompt}] if blocks else prompt
     spec = dataclasses.replace(SPEC, system=system_prompt(course, homework, style, persona))
     result = await harness.run(
         spec,
         ctx,
         task=f"answer:{style}:{persona}",
-        prompt=prompt,
+        prompt=content,
         output=TutorAnswer,
         offline=lambda c: _offline(c, question, style, persona),
         summary=question,
@@ -385,4 +412,6 @@ async def answer(
         "research_used": note is not None,
         "focus": focus,
         "run_id": result.run_id,
+        # offline, photos cannot be read; PDFs only through their extracted text
+        "attachments_read": bool(attachments) and (result.engine == "claude" or bool(attached_text)),
     }

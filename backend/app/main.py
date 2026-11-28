@@ -27,6 +27,7 @@ from app.api.routes import (
     questions,
     speech,
     tutor,
+    tutor_chats,
     ws,
 )
 from app.core.config import get_settings
@@ -63,6 +64,7 @@ for router in (
     courses.router,
     documents.router,
     tutor.router,
+    tutor_chats.router,
     questions.router,
     clusters.router,
     dashboard.router,

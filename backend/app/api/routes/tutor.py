@@ -1,40 +1,119 @@
-from fastapi import APIRouter, Query
+import re
+import uuid
+from pathlib import Path
+from typing import Annotated
+
+import pymupdf
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi.responses import FileResponse
+from pydantic import ValidationError
 from sqlalchemy import delete, select
 
 from app.agents import tutor
 from app.api.deps import DB, CurrentUser, course_access
+from app.api.routes.documents import user_from_header_or_query
 from app.core.ratelimit import rate_limit
-from app.models import TutorMessage
+from app.models import TutorMessage, User
 from app.schemas import SearchHit, TutorAsk, TutorMessageOut
+from app.services.document_processor import storage_root
 from app.services.rag_service import retrieve
 
 router = APIRouter(prefix="/courses/{course_id}", tags=["tutor"])
+MAX_FILES = 4
+MAX_FILE_BYTES = 8 * 1024 * 1024
 
 
 @router.post("/tutor/ask", response_model=TutorMessageOut, dependencies=[rate_limit("tutor", 20)])
 async def ask_tutor(course_id: int, body: TutorAsk, user: CurrentUser, db: DB):
-    course = await course_access(db, user, course_id)
-    previous = await db.scalars(
-        select(TutorMessage)
-        .where(
-            TutorMessage.course_id == course_id,
-            TutorMessage.user_id == user.id,
-            TutorMessage.session == body.session,
-            TutorMessage.mode == "tutor",
-        )
-        .order_by(TutorMessage.id.desc())
-        .limit(6)
-    )
-    history = [(m.role, m.content) for m in reversed(previous.all())]
+    return await _ask(db, user, course_id, body, [])
 
-    db.add(TutorMessage(course_id=course_id, user_id=user.id, session=body.session, role="user", content=body.question))
-    result = await tutor.answer(
-        db, course, body.question, user_id=user.id, history=history, style=body.style, persona=body.persona
-    )
-    reply = TutorMessage(
+
+@router.post("/tutor/ask-files", response_model=TutorMessageOut, dependencies=[rate_limit("tutor", 20)])
+async def ask_tutor_with_files(
+    course_id: int,
+    user: CurrentUser,
+    db: DB,
+    question: Annotated[str, Form()] = "",
+    session: Annotated[str, Form()] = "default",
+    style: Annotated[str, Form()] = "standard",
+    persona: Annotated[str, Form()] = "tutor",
+    files: Annotated[list[UploadFile] | None, File()] = None,
+):
+    """Ask with photos or PDFs attached (task sheet, own solution, a slide). Files are kept for the chat history."""
+    files = [f for f in (files or []) if f.filename]
+    if not files and len(question.strip()) < 2:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Type a question or attach a file")
+    if len(files) > MAX_FILES:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"At most {MAX_FILES} files per message")
+    attachments = []
+    for f in files:
+        media_type = f.content_type or ""
+        if media_type not in tutor.ATTACHABLE:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Attach photos (JPEG, PNG, WebP, GIF) or PDFs")
+        data = await f.read()
+        if len(data) > MAX_FILE_BYTES:
+            raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, f"{f.filename} is larger than 8 MB")
+        text = ""
+        if media_type == "application/pdf":
+            try:
+                with pymupdf.open(stream=data, filetype="pdf") as doc:
+                    text = "\n".join(page.get_text() for page in doc)[:6000]
+            except (RuntimeError, ValueError):
+                raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{f.filename} is not a readable PDF") from None
+        attachments.append({"name": f.filename[:120], "media_type": media_type, "data": data, "text": text})
+    q = question.strip() or "Please look at the attached file and explain it using the lecture."
+    try:
+        body = TutorAsk(question=q, session=session, style=style, persona=persona)
+    except ValidationError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, exc.errors()[0]["msg"]) from exc
+    return await _ask(db, user, course_id, body, attachments)
+
+
+async def _ask(db, user, course_id: int, body: TutorAsk, attachments: list[dict]):
+    course = await course_access(db, user, course_id)
+    history = await chat_history(db, course_id, user.id, body.session)
+    stored = [_store(user.id, a) for a in attachments]
+    question = TutorMessage(
         course_id=course_id,
         user_id=user.id,
         session=body.session,
+        role="user",
+        content=body.question,
+        meta={"attachments": stored} if stored else {},
+    )
+    db.add(question)
+    await db.flush()
+    reply = await answer_and_add(
+        db, user, course, body.session, body.question, body.style, body.persona, attachments, history
+    )
+    reply.meta = {**reply.meta, "question_id": question.id}  # lets the chat offer "edit" on the question at once
+    await db.commit()
+    return reply
+
+
+async def chat_history(db, course_id: int, user_id: int, session: str, before_id: int | None = None) -> list:
+    """The last six turns of this chat (before a message, when regenerating)."""
+    q = select(TutorMessage).where(
+        TutorMessage.course_id == course_id,
+        TutorMessage.user_id == user_id,
+        TutorMessage.session == session,
+        TutorMessage.mode == "tutor",
+    )
+    if before_id is not None:
+        q = q.where(TutorMessage.id < before_id)
+    rows = (await db.scalars(q.order_by(TutorMessage.id.desc()).limit(6))).all()
+    return [(m.role, m.content) for m in reversed(rows)]
+
+
+async def answer_and_add(db, user, course, session, question, style, persona, attachments, history) -> TutorMessage:
+    """Ask the tutor agent and add its reply to the session (the caller commits)."""
+    result = await tutor.answer(
+        db, course, question, user_id=user.id, history=history, style=style, persona=persona, attachments=attachments
+    )
+    reply = TutorMessage(
+        course_id=course.id,
+        user_id=user.id,
+        session=session,
         role="assistant",
         content=result["answer"],
         sources=result["sources"],
@@ -42,11 +121,61 @@ async def ask_tutor(course_id: int, body: TutorAsk, user: CurrentUser, db: DB):
             k: result[k]
             for k in ("covered", "homework_mode", "verification", "engine", "topic", "research_used", "focus", "run_id")
         }
-        | {"style": body.style, "persona": body.persona},
+        | {"style": style, "persona": persona}
+        | ({"attachments_read": result.get("attachments_read", False)} if attachments else {}),
     )
     db.add(reply)
-    await db.commit()
+    await db.flush()
     return reply
+
+
+def load_attachments(user_id: int, stored: list[dict]) -> list[dict]:
+    """Stored attachments of a message, read back for regenerating its answer."""
+    out = []
+    for a in stored or []:
+        path = _files_dir(user_id) / a["id"]
+        if not path.is_file():
+            continue
+        data = path.read_bytes()
+        text = ""
+        if a["type"] == "application/pdf":
+            with pymupdf.open(stream=data, filetype="pdf") as doc:
+                text = "\n".join(page.get_text() for page in doc)[:6000]
+        out.append({"name": a["name"], "media_type": a["type"], "data": data, "text": text})
+    return out
+
+
+def delete_files(user_id: int, stored: list[dict]) -> None:
+    for a in stored or []:
+        if re.fullmatch(r"[0-9a-f]{32}", a.get("id", "")):
+            for path in (_files_dir(user_id) / a["id"], _files_dir(user_id) / f"{a['id']}.type"):
+                path.unlink(missing_ok=True)
+
+
+def _files_dir(user_id: int) -> Path:
+    return storage_root() / "tutor" / str(user_id)
+
+
+def _store(user_id: int, a: dict) -> dict:
+    """Keep an attached file so the chat history can show it again; only its owner can fetch it."""
+    file_id = uuid.uuid4().hex
+    folder = _files_dir(user_id)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / file_id).write_bytes(a["data"])
+    (folder / f"{file_id}.type").write_text(a["media_type"])
+    return {"id": file_id, "name": a["name"], "type": a["media_type"], "size": len(a["data"])}
+
+
+@router.get("/tutor/files/{file_id}")
+async def tutor_file(course_id: int, file_id: str, user: Annotated[User, Depends(user_from_header_or_query)], db: DB):
+    await course_access(db, user, course_id)
+    if not re.fullmatch(r"[0-9a-f]{32}", file_id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "File not found")
+    path = _files_dir(user.id) / file_id
+    if not path.is_file():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "File not found")
+    media_type = (path.parent / f"{file_id}.type").read_text().strip()
+    return FileResponse(path, media_type=media_type)
 
 
 @router.get("/tutor/history", response_model=list[TutorMessageOut])

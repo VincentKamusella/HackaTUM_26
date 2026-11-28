@@ -3,6 +3,7 @@ import pytest
 from app.agents.tutor import TutorAnswer, Verification
 from app.services import llm
 from app.services.rag_service import Hit, lexical_verification
+from tests.conftest import login
 
 
 async def ask(client, headers, course_id, question, **extra):
@@ -134,3 +135,72 @@ async def test_claude_path_uses_verifier_correction(client, student, course_id, 
     assert "Persona: Act as a patient tutor" in calls[0]["system"]
     assert msg["content"] == "Dijkstra needs nonnegative edges [S1]"
     assert msg["meta"]["engine"] == "llm" and msg["meta"]["verification"]["method"] == "llm"
+
+
+async def test_sessions_list_separate_chats(client, student2, course_id):
+    """Each chat is its own session; the list shows the first question as title, newest chat first."""
+    for session, question in (("chat-a", "Why does Dijkstra not work with negative edges?"), ("chat-b", "How do I apply the master theorem?")):
+        res = await client.post(
+            f"/api/courses/{course_id}/tutor/ask", headers=student2, json={"question": question, "session": session}
+        )
+        assert res.status_code == 200, res.text
+    chats = (await client.get(f"/api/courses/{course_id}/tutor/sessions", headers=student2)).json()
+    ids = [c["id"] for c in chats]
+    assert ids.index("chat-b") < ids.index("chat-a")
+    chat_a = next(c for c in chats if c["id"] == "chat-a")
+    assert chat_a["title"].startswith("Why does Dijkstra") and chat_a["messages"] == 2
+    await client.delete(f"/api/courses/{course_id}/tutor/history?session=chat-b", headers=student2)
+    ids = [c["id"] for c in (await client.get(f"/api/courses/{course_id}/tutor/sessions", headers=student2)).json()]
+    assert "chat-b" not in ids and "chat-a" in ids
+
+
+def _pdf(text: str) -> bytes:
+    import pymupdf
+
+    doc = pymupdf.open()
+    doc.new_page().insert_text((72, 72), text)
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
+PNG = bytes.fromhex(
+    "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360f8cf0000000301"
+    "0100c9fe92ef0000000049454e44ae426082"
+)
+
+
+async def test_ask_with_files(client, student2, course_id):
+    """A PDF helps retrieval through its text; a photo is stored but cannot be read offline."""
+    files = [
+        ("files", ("sheet.pdf", _pdf("Dijkstra negative edges final vertex"), "application/pdf")),
+        ("files", ("photo.png", PNG, "image/png")),
+    ]
+    res = await client.post(
+        f"/api/courses/{course_id}/tutor/ask-files",
+        headers=student2,
+        data={"question": "What is wrong here?", "session": "files"},
+        files=files,
+    )
+    assert res.status_code == 200, res.text
+    reply = res.json()
+    assert reply["meta"]["covered"] is True and reply["meta"]["attachments_read"] is True
+    history = (await client.get(f"/api/courses/{course_id}/tutor/history?session=files", headers=student2)).json()
+    stored = history[0]["meta"]["attachments"]
+    assert [a["name"] for a in stored] == ["sheet.pdf", "photo.png"]
+    token = student2["Authorization"].split()[1]
+    got = await client.get(f"/api/courses/{course_id}/tutor/files/{stored[1]['id']}?token={token}")
+    assert got.status_code == 200 and got.content == PNG and got.headers["content-type"] == "image/png"
+    other = await login(client, "chris")
+    nope = await client.get(f"/api/courses/{course_id}/tutor/files/{stored[1]['id']}", headers=other)
+    assert nope.status_code in (401, 404)
+
+
+async def test_ask_files_rejects_other_types(client, student2, course_id):
+    res = await client.post(
+        f"/api/courses/{course_id}/tutor/ask-files",
+        headers=student2,
+        data={"question": "Look at this", "session": "files"},
+        files=[("files", ("x.exe", b"MZ", "application/octet-stream"))],
+    )
+    assert res.status_code == 400

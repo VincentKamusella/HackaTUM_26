@@ -76,7 +76,7 @@ Guardrails run on both paths. Embeddings are always local: feature hashing into 
 
 1. **Ben → Thermodynamics I → Exam practice → Task 1.** Under the task: *Solved it on paper? Upload your solution*.
 2. **Demo sample B · knowledge gap → Analyse.** Step 2 is marked wrong ("ΔU over the cycle = Q_in"). The cause on the map: *First law for cycles → Integrals → Closed integral of a state function*.
-3. **Show on my knowledge map.** Focus map: course on top, exam topics below; only the path to the gap is unfolded (First law for cycles → Integrals → Closed integral), everything else is faded. Clicking a box unfolds what it builds on, one path at a time; the breadcrumb folds back. Side panel: "In short" with slide chips, also needed for, typical mistake, why it is marked, reflection, check question.
+3. **Show on my knowledge map.** Full-page open map: exam topics left, skills right, all connected. Gap paths are red; the selected gap lights up its whole chain (First law for cycles → Integrals → Closed integral) and everything else fades. Drag to pan, wheel to zoom; the detail drawer slides in from the right. Side panel: "In short" with slide chips, also needed for, typical mistake, why it is marked, reflection, check question.
 4. **Answer the check question** ("zero, U is a state function …"). The gap closes, the map turns back.
 5. **Samples A and C.** A: no error, linked nodes mastered. C: calculation slip, explicitly *no* knowledge gap.
 6. **Prof → Knowledge map.** Same map: atoms show "n students with this gap", topics and concepts the number of open gaps below them.
@@ -209,7 +209,8 @@ backend/app/api/routes/concepts.py    GET  /courses/{id}/concept-map            
                                       POST /courses/{id}/concept-map/research   staff, ResearchBundle -> draft map (Claude)
                                       POST /courses/{id}/concept-map/approve    draft becomes visible to students
 backend/app/seed/ads_map.py, thermo.py   hand-written maps and sample solutions (paths A/B/C)
-frontend/js/conceptmap.js             focus map: HTML boxes in rows, SVG arrows, one open path; detail panel, check, reflection
+frontend/js/conceptmap.js             full-page open map: columns topics → concepts → skills, curved links, hover/click lights up
+                                      everything a node builds on and needs; pan/zoom; detail drawer with check and reflection
 frontend/js/exam.js                   upload card and diagnosis panel under each old-exam task
 ```
 

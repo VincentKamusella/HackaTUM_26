@@ -11,6 +11,23 @@ const CHECK_NAME = {
 };
 
 
+// Delia on this page: every .delia-stage shows the same state, with one line of what she is doing.
+let deliaTimer;
+function delia(state, says, drawn = false) {
+  if (typeof Delia === "undefined") return;
+  clearTimeout(deliaTimer);
+  document.querySelectorAll(".delia-stage").forEach((el) => { el.dataset.delia = state; Delia.mount(el, state, { drawn, label: `Delia, ${state}` }); });
+  const line = document.getElementById("delia-says");
+  if (line && says) line.textContent = says;
+}
+
+function deliaFor(d) {
+  if (d.status === "correct") return delia("done", "No error found. Your solution holds up.");
+  if (d.status !== "error" || !d.verified) return delia("unsure", "I could not verify this with confidence. A tutor should have a look.");
+  delia("found", `Found it: step ${d.analysis?.error_step ?? "?"}.`);
+  deliaTimer = setTimeout(() => delia("explain", "Here is why, on your own example."), 2600);
+}
+
 function renderResult(d) {
   const a = d.analysis || {};
   document.getElementById("result").classList.remove("hidden");
@@ -28,7 +45,7 @@ function renderResult(d) {
   const reading = (d.reading || []).map((r) => `<li><strong>${esc(r.where)}</strong>: “${MathFmt.prose(r.reading_1)}” or “${MathFmt.prose(r.reading_2)}”?</li>`).join("");
 
   document.getElementById("ea-left").innerHTML = `
-    <div class="row between"><h3 style="margin:0">What happened</h3><div class="row" style="gap:6px">${statusBadge}${verified}
+    <div class="row between"><div class="row" style="gap:10px;align-items:center"><div class="delia-stage" style="width:72px;height:58px"></div><h3 style="margin:0">What happened</h3></div><div class="row" style="gap:6px">${statusBadge}${verified}
       <span class="badge">${d.engine === "offline" ? "worked example" : "Claude"}</span></div></div>
     ${reading ? `<div class="card flat" style="margin-top:10px;background:var(--warn-soft)"><strong>Please confirm what you wrote</strong>
       <ul class="small" style="margin:6px 0 0">${reading}</ul></div>` : ""}
@@ -61,6 +78,7 @@ function renderResult(d) {
     right.innerHTML = `<h3 style="margin-top:0">Animation</h3><p class="small muted">No animation passed the checks${
       (d.scene_problems || []).length ? `: ${esc(d.scene_problems.join("; "))}` : ""}.</p>`;
   }
+  deliaFor(d);
   document.getElementById("result").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
@@ -92,6 +110,12 @@ async function loadProposals() {
     { href: staff ? "/pages/lecturer.html" : "/pages/student.html", label: "Back to the course", icon: "home" },
     { href: "/pages/analysis.html", label: "Error analysis", icon: "sparkles" },
   ]);
+  delia("idle", "She finds the exact step where it goes wrong.", true);
+  for (const id of ["ea-task", "ea-text"]) {
+    const el = document.getElementById(id);
+    el.addEventListener("input", () => { if (document.getElementById("delia-main")?.dataset.delia !== "listen") delia("listen", "Reading along…"); });
+    el.addEventListener("blur", () => { if (document.getElementById("delia-main")?.dataset.delia === "listen") delia("idle", "Ready when you are."); });
+  }
   await loadProposals();
 
   const params = new URLSearchParams(location.search);
@@ -99,9 +123,10 @@ async function loadProposals() {
 
   document.querySelectorAll("[data-demo]").forEach((b) => b.addEventListener("click", () => withBusy(b, async () => {
     try {
+      delia("think", "Solving it myself and checking every number…");
       renderResult(await api(`/courses/${COURSE.id}/analyses/demo/${b.dataset.demo}`, { method: "POST" }));
       await loadProposals();
-    } catch (e) { toast(e.message, "error"); }
+    } catch (e) { delia("unsure", "Something went wrong. Try again."); toast(e.message, "error"); }
   })));
 
   document.getElementById("ea-form").addEventListener("submit", (ev) => {
@@ -112,13 +137,14 @@ async function loadProposals() {
       form.append("text", document.getElementById("ea-text").value);
       for (const f of document.getElementById("ea-files").files) form.append("files", f);
       const task = params.get("task");
+      delia("think", "Reading your solution twice, then solving it myself…");
       try {
         const res = task
           ? await api(`/exam-tasks/${task}/analyse`, { method: "POST", form })
           : await api(`/courses/${COURSE.id}/analyses`, { method: "POST", form });
         renderResult(res);
         await loadProposals();
-      } catch (e) { toast(e.message, "error"); }
+      } catch (e) { delia("unsure", e.message); toast(e.message, "error"); }
     });
   });
 

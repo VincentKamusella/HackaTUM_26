@@ -522,3 +522,4 @@ class Diagnosis(TimestampMixin, Base):
 
 
 from app.models.analysis import ErrorAnalysis  # noqa: E402, F401  (error-analysis agent)
+from app.models.tutor_chat import TutorChat, TutorFolder  # noqa: E402, F401  (AI tutor chat list)
