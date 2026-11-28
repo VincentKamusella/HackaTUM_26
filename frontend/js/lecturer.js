@@ -253,9 +253,7 @@ async function loadInbox() {
     { view: "inbox", label: "Inbox", icon: "inbox" },
     { view: "live", label: "Live", icon: "live" },
     { view: "insights", label: "Insights", icon: "insights" },
-    "Agents",
     { view: "materials", label: "Materials & approval", icon: "materials" },
-    { view: "agents", label: "Agent harnesses", icon: "agents" },
     "Setup",
     { href: "/pages/course.html", label: "Knowledge base", icon: "kb" },
     { href: "/pages/student.html", label: "Student view", icon: "user" },
@@ -267,14 +265,12 @@ async function loadInbox() {
   Review.init(course);
   Live.init(course);
   Insights.init(course);
-  Agents.init(course);
   Router.register("overview", { title: "Overview", subtitle: course.title, onShow: () => loadOverview() });
   Router.register("problems", { title: "Problem clusters", subtitle: "Grouped private questions and board discussions", onShow: () => loadClusters() });
   Router.register("inbox", { title: "Inbox", subtitle: "Private questions to the teaching team", onShow: () => loadInbox() });
   Router.register("live", { title: "Live", subtitle: "During the lecture", onShow: () => Live.refresh() });
   Router.register("insights", { title: "Insights", subtitle: "Misconceptions and weekly digest", onShow: () => Insights.load() });
   Router.register("materials", { title: "Materials & approval", subtitle: "Drafts from the teaching assistant agent", onShow: () => Review.loadList() });
-  Router.register("agents", { title: "Agent harnesses", subtitle: "Tutor, research, analysing and teaching-assistant agents", onShow: () => Agents.load() });
   Router.start("overview");
   api(`/courses/${course.id}/dashboard`).then((d) => renderStats(d.stats));
 

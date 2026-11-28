@@ -137,24 +137,6 @@
         </div>
       </section>
 
-      <!-- Agents -->
-      <section class="view" id="view-agents">
-        <p class="hint-text" style="margin:0 0 14px">Every agent runs inside a harness: fixed role, whitelisted read-only tools, a step budget, guardrails that check its output before anyone sees it, an offline fallback, and a stored trace.</p>
-        <div class="grid grid-2" id="agent-cards"></div>
-        <section class="card" style="margin-top:16px">
-          <div class="card-head"><h3>Recent runs</h3>
-            <select id="run-filter" style="width:auto">
-              <option value="">All agents</option><option value="tutor">Tutor</option><option value="research">Research</option>
-              <option value="analyst">Analysing</option><option value="assistant">Teaching assistant</option>
-            </select></div>
-          <div style="overflow-x:auto"><table class="data" id="runs"></table></div>
-        </section>
-        <section class="card" style="margin-top:16px">
-          <div class="card-head"><h3>Research notes</h3><span class="small muted">lecture-faithful deep explanations the tutor uses for "Go deeper"</span></div>
-          <div class="row nowrap"><select id="research-topic"></select><button class="btn secondary" id="research-run">Run research agent</button></div>
-          <div id="research-note" style="margin-top:12px"></div>
-        </section>
-      </section>
     </main>
   </div>
   <div id="viz-tooltip" class="viz-tooltip hidden" role="tooltip"></div>
@@ -165,7 +147,6 @@
   <script src="/js/review.js"></script>
   <script src="/js/live.js"></script>
   <script src="/js/insights.js"></script>
-  <script src="/js/agents.js"></script>
   <script src="/js/lecturer.js"></script>
 </body>
 </html>
