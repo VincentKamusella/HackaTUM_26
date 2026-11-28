@@ -125,3 +125,42 @@ class SearchHit(BaseModel):
     heading: str
     snippet: str
     score: float
+
+
+# --- questions --------------------------------------------------------------
+class QuestionIn(BaseModel):
+    text: str = Field(default="", max_length=2000)
+    context: str = Field(default="general", pattern="^(lecture|slide|exercise|general)$")
+    document_id: int | None = None
+    page: int | None = None
+    urgency: str = Field(default="normal", pattern="^(low|normal|high)$")
+    is_marker: bool = False
+    with_answer: bool = True
+
+
+class QuestionOut(BaseModel):
+    """Never contains the author: questions are anonymous."""
+
+    id: int
+    text: str
+    context: str
+    document_id: int | None
+    page: int | None
+    source_label: str | None = None
+    urgency: str
+    is_marker: bool
+    status: str
+    cluster_id: int | None
+    votes: int
+    has_voted: bool
+    is_mine: bool
+    tutor_answer: dict | None
+    created_at: datetime
+
+
+class SimilarQuestion(BaseModel):
+    id: int
+    text: str
+    votes: int
+    score: float
+    has_voted: bool

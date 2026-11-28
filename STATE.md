@@ -26,7 +26,7 @@ Tests: `docker compose exec backend pytest -q`
 | 2 | Database (courses, questions, documents) | done |
 | 3 | Document ingestion (PDF/PPTX) | done |
 | 4 | AI tutor (RAG + sources + verifier) | done |
-| 5 | Student feedback (questions, upvotes) | open |
+| 5 | Student feedback (questions, upvotes) | done |
 | 6 | Lecturer dashboard (clustering) | open |
 | 7 | Material generation (explanatory slide) | open |
 | 8 | Approval workflow | open |
@@ -52,6 +52,8 @@ Tests: `docker compose exec backend pytest -q`
 - Explanation styles: standard, simple, analogy, step-by-step, native language.
 - `GET /api/courses/{id}/search` ("Wo hat der Prof das gesagt?") jumps to slide/page.
 - Student UI `pages/student.html`: slide viewer (rendered PDF pages, PPTX as text, keyboard nav, search) and tutor chat (source chips open the cited slide, verification badge, "anonym an Lehrende senden" when not covered).
+- Questions (`api/routes/questions.py`): anonymous (author never serialized), upvote toggle, top/new/mine sorting, similar-question suggestions (upvote instead of duplicate), "Hier verstehe ich nichts" slide markers, immediate tutor answer attached to each question, staff can mark answered.
+- Real-time: WebSocket hub per course (`core/events.py`, `/ws/courses/{id}?token=`), events `question.created|voted|deleted`, `presence` for staff. Client→server message handlers pluggable via `ws.HANDLERS`.
 - Tests: separate `lernloop_test` DB, recreated per run (`backend/tests/conftest.py`).
 
 ## Known limitations

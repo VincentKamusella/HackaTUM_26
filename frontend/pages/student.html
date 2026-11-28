@@ -14,6 +14,7 @@
     <nav class="tabs" data-group="student">
       <button class="tab active" data-panel="panel-slides">Folien</button>
       <button class="tab" data-panel="panel-tutor">KI-Tutor</button>
+      <button class="tab" data-panel="panel-questions">Fragen</button>
     </nav>
 
     <!-- Slides -->
@@ -68,11 +69,51 @@
         </form>
       </div>
     </section>
+    <!-- Questions -->
+    <section class="tab-panel" id="panel-questions" data-group="student">
+      <div class="grid grid-2" style="align-items:start">
+        <div class="card">
+          <h3>Frage stellen</h3>
+          <p class="small muted">Anonym. Lehrende sehen nur gebündelte Themen, nie deinen Namen.</p>
+          <form id="q-form">
+            <div id="q-attach" class="badge primary hidden" style="margin-bottom:6px">📎 <span id="q-attach-label"></span>
+              <button type="button" class="btn ghost small" id="q-attach-clear">×</button></div>
+            <textarea id="q-text" placeholder="Was verstehst du nicht?" required></textarea>
+            <div class="row" style="margin-top:8px">
+              <select id="q-context" style="width:auto">
+                <option value="general">Allgemein</option>
+                <option value="lecture">Vorlesung</option>
+                <option value="exercise">Übung</option>
+              </select>
+              <select id="q-urgency" style="width:auto">
+                <option value="normal">normal</option>
+                <option value="high">dringend (Klausur!)</option>
+                <option value="low">nicht eilig</option>
+              </select>
+              <button class="btn" type="submit" id="q-submit">Anonym senden</button>
+            </div>
+          </form>
+          <div id="q-similar" style="margin-top:12px"></div>
+        </div>
+        <div class="card">
+          <div class="row between">
+            <h3>Fragen im Kurs</h3>
+            <div class="row" id="q-sort">
+              <button class="btn ghost small active" data-sort="top">Top</button>
+              <button class="btn ghost small" data-sort="new">Neu</button>
+              <button class="btn ghost small" data-sort="mine">Meine</button>
+            </div>
+          </div>
+          <ul class="list" id="q-list"></ul>
+        </div>
+      </div>
+    </section>
   </main>
   <script src="/js/api.js"></script>
   <script src="/js/ui.js"></script>
   <script src="/js/auth.js"></script>
   <script src="/js/tutor.js"></script>
+  <script src="/js/questions.js"></script>
   <script src="/js/student.js"></script>
 </body>
 </html>

@@ -30,7 +30,17 @@ function renderPage() {
     ? `<img src="/api/documents/${doc.id}/pages/${State.page}.png?token=${getToken()}" alt="${esc(page.heading)}">`
     : `<div class="page-text">${esc(page.text)}</div>`;
   document.getElementById("viewer-actions").innerHTML = `
+    <button class="btn warn small" id="mark-page">🤔 Hier verstehe ich nichts</button>
+    <button class="btn secondary small" id="question-about-page">Frage zu dieser Folie</button>
     <button class="btn secondary small" id="ask-about-page">Tutor zu dieser Folie fragen</button>`;
+  document.getElementById("mark-page").onclick = (ev) =>
+    withBusy(ev.currentTarget, () => Questions.mark(doc.id, State.page));
+  document.getElementById("question-about-page").onclick = () => {
+    Questions.setAttach({ document_id: doc.id, page: State.page, heading: page.heading,
+                          label: doc.kind === "slides" ? `Folie ${State.page}` : `Seite ${State.page}` });
+    switchTab("panel-questions");
+    document.getElementById("q-text").focus();
+  };
   document.getElementById("ask-about-page").onclick = () => {
     switchTab("panel-tutor");
     const input = document.getElementById("chat-input");
@@ -87,7 +97,14 @@ async function search(q) {
     if (chip) openDoc(Number(chip.dataset.doc), Number(chip.dataset.page));
   });
 
-  Tutor.init(course.id, {
-    onSourceClick: (docId, page) => { switchTab("panel-slides"); openDoc(docId, page); },
+  window.openSource = (docId, page) => { switchTab("panel-slides"); openDoc(docId, page); };
+  Tutor.init(course.id, { onSourceClick: window.openSource });
+  Questions.init(course.id);
+
+  connectSocket(course.id, (msg) => {
+    if (msg.event.startsWith("question.") && document.getElementById("panel-questions").classList.contains("active")) {
+      Questions.load();
+    }
+    document.dispatchEvent(new CustomEvent("socket", { detail: msg }));
   });
 })();

@@ -27,7 +27,7 @@ _RAW_STOPWORDS = (
     und uns unter vom von vor war was weil welche welcher wenn wer wie wieso wir wird wo wurde zu zum zur zwischen
     warum genau eigentlich verstehe verstehen versteh kapiere irgendwie immer man mal schon sehr gut
     beim bedeutet bedeuten heißt heisst meint gemeint erklären erkläre erklärt funktioniert funktionieren
-    nehme nehmen benutze benutzen verwende verwenden brauche brauchen kannst können könnte wofür welchen welches
+    nehme nehmen benutze benutzen verwende verwenden brauche brauchen braucht kannst können könnte wofür welchen welches
     macht machen gibt es habe hast frage fragen jemand
     mean means explain work works does use should could would
     """.split()

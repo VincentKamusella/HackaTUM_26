@@ -26,6 +26,13 @@ EXPLANATION_STYLES = {
 }
 
 
+def source_label(kind: str, page: int, lecture_number: int | None, title: str) -> str:
+    """Human-readable reference, e.g. "Folie 23, Vorlesung 5" or "Altklausur, S. 2"."""
+    if kind == "slides":
+        return f"Folie {page}, Vorlesung {lecture_number}" if lecture_number else f"Folie {page}, {title}"
+    return f"{title}, S. {page}"
+
+
 @dataclass
 class Hit:
     chunk_id: int
@@ -41,10 +48,7 @@ class Hit:
 
     @property
     def label(self) -> str:
-        if self.kind == "slides":
-            return f"Folie {self.page}, Vorlesung {self.lecture_number}" if self.lecture_number else (
-                f"Folie {self.page}, {self.document_title}")
-        return f"{self.document_title}, S. {self.page}"
+        return source_label(self.kind, self.page, self.lecture_number, self.document_title)
 
     def source(self, ref: str) -> dict:
         return {
@@ -128,7 +132,14 @@ def term_coverage(query: str, hits: list["Hit"], idf: dict[str, float]) -> float
         return 0.0
     hit_tokens = set(tokenize(" ".join(f"{h.heading} {h.text}" for h in hits)))
     total = sum(idf_of(idf, t) for t in q_tokens)
-    return sum(idf_of(idf, t) for t in q_tokens if t in hit_tokens) / total
+    return sum(idf_of(idf, t) for t in q_tokens if _token_covered(t, hit_tokens)) / total
+
+
+def _token_covered(token: str, hit_tokens: set[str]) -> bool:
+    """Exact match, or compound match for longer words ("nichtnegativ" ~ "negativ", "Rucksack" ~ "Rucksackproblem")."""
+    if token in hit_tokens:
+        return True
+    return len(token) >= 5 and any(len(h) >= 5 and (h in token or token in h) for h in hit_tokens)
 
 
 async def retrieve(
@@ -191,7 +202,8 @@ def relevant_hits(query: str, hits: list[Hit], idf: dict[str, float]) -> list[Hi
     q_tokens = set(tokenize(query))
     kept = [
         h for h in hits
-        if h.score >= max(min_score, hits[0].score * 0.55) and q_tokens & set(tokenize(f"{h.heading} {h.text}"))
+        if h.score >= max(min_score, hits[0].score * 0.55)
+        and any(_token_covered(t, set(tokenize(f"{h.heading} {h.text}"))) for t in q_tokens)
     ]
     if not kept or term_coverage(query, kept[:3], idf) < MIN_TERM_COVERAGE:
         return []
