@@ -173,7 +173,7 @@ async def export_pptx(material_id: int, db: DB, user: Annotated[User, Depends(us
     template_id = (course.style_profile or {}).get("template_document_id")
     template = await db.get(Document, template_id) if template_id else None
     data = material_to_pptx(material, course, template)
-    filename = f"lernloop_{material.kind}_{material.id}.pptx"
+    filename = f"delta_{material.kind}_{material.id}.pptx"
     return Response(
         data,
         media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",

@@ -286,7 +286,7 @@ async def generate_tutorial(db: AsyncSession, course: Course, *, created_by: int
     for task in tasks:
         plan.append({"minutes": 20, "activity": f"{task['title']} in small groups, give hints step by step only"})
         plan.append({"minutes": 5, "activity": "Short plenary discussion, address the typical misconception"})
-    plan.append({"minutes": 5, "activity": "Wrap-up: collect open questions privately in LernLoop"})
+    plan.append({"minutes": 5, "activity": "Wrap-up: collect open questions privately in Delta"})
     for step in plan:
         step["start"] = minute
         minute += step["minutes"]

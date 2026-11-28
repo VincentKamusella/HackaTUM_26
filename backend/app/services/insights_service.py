@@ -163,7 +163,7 @@ def digest_html(d: dict) -> str:
 
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Weekly digest</title></head>
 <body style="font-family:system-ui,sans-serif;max-width:640px;margin:auto;color:#1b1e2b">
-<h1 style="color:#3b5bdb">LernLoop weekly digest</h1>
+<h1 style="color:#3b5bdb">Delta weekly digest</h1>
 <p><strong>{e(d["course"])}</strong> · {e(d["period_start"])} to {e(d["period_end"])}</p>
 <p>{d["new_questions"]} new private questions · {d["tutor_requests"]} tutor requests ·
 {d["minutes_saved"]} minutes saved by agents</p>
@@ -199,7 +199,7 @@ def send_digest(to: str, d: dict) -> bool:
     if not s.smtp_host:
         return False
     msg = EmailMessage()
-    msg["Subject"] = f"LernLoop weekly digest: {d['course']}"
+    msg["Subject"] = f"Delta weekly digest: {d['course']}"
     msg["From"] = s.smtp_from
     msg["To"] = to
     msg.set_content("Please use the HTML view.")

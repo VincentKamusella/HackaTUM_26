@@ -1,8 +1,8 @@
 # Project State
 
-Working name: **LernLoop**. The concept is in [README.md](README.md). This file describes what is built, how to run it and how to demo it.
+Working name: **Delta**. The concept is in [README.md](README.md). This file describes what is built, how to run it and how to demo it.
 
-Last updated after iteration 32.
+Last updated after iteration 35.
 
 ## How to run
 
@@ -11,6 +11,8 @@ cp .env.example .env            # optional: AWS Bedrock credentials (or ANTHROPI
 docker compose up --build -d    # dev: docker-compose.override.yml adds live code mounts + auto-reload
 ```
 
+For the public deployment (Vercel frontend, Railway backend) see [DEPLOY.md](DEPLOY.md).
+
 For a production-like run without the dev override: `docker compose -f docker-compose.yml up --build -d`.
 
 | Service  | URL                                |
@@ -18,7 +20,7 @@ For a production-like run without the dev override: `docker compose -f docker-co
 | App      | http://localhost:8080              |
 | API      | http://localhost:8000/api/health   |
 | API docs | http://localhost:8000/docs         |
-| Postgres | localhost:5433 (lernloop/lernloop) |
+| Postgres | localhost:5433 (delta/delta) |
 
 The database is seeded on the first start. Run `docker compose down -v` to wipe and re-seed it; this is also needed after schema changes, because there are no migrations.
 
@@ -84,7 +86,7 @@ Guardrails run on both paths. Embeddings are always local: feature hashing into 
 
 Offline, the diagnosis matches the typed steps against the typical mistakes stored in the map (badge "offline patterns"). Photos need Claude (503 offline). With `ANTHROPIC_API_KEY`, Claude transcribes text, photo or PDF and picks the deepest node; nodes outside the map or confidence < 0.6 are only marked at topic level.
 
-## Demo script: one loop from knowledge base to class view (iteration 32)
+## Demo script: one loop from knowledge base to class view (iteration 35)
 
 1. **Prof → Knowledge map → Build from knowledge base.** The panel lists what the knowledge base holds. Type what else belongs to the course ("also the second law from Baehr & Kabelac, and the school maths students lack") → *Build draft*. The research agent outlines the extra sources, the map gets the missing nodes as a **draft** (dashed, staff only). Edit, add or delete nodes, then *Publish to students*: this is the base map every student starts from.
 2. **Chris → AI tutor.** "For the thermal efficiency I have to multiply 3/4 by 2/5. I added the denominators and got 6/9 …". A few seconds after the answer the card **Knowledge map** appears: what the agent thinks the real problem is, and where it filed it. The map had no such node, so it says "This was not on the knowledge map yet. I added it for you under First law for cycles › Thermal efficiency › Multiplying fractions".
@@ -141,7 +143,10 @@ Offline, the diagnosis matches the typed steps against the typical mistakes stor
 | 29 | Concept map down to atomic skills (DAG), focus-map UI, solution upload with error diagnosis and root-cause path, check questions close gaps, second course Thermodynamics I, research-bundle import (Claude), analysis agent with proposed map nodes, KaTeX formulas, "My focus" removed (app starts on the AI tutor) | done |
 | 30 | Amazon Bedrock backend with per-agent models; Bedrock API key detection | done |
 | 31 | OpenRouter backend for single agents (`openrouter:` models); research agent on Claude Opus 5.5 via OpenRouter, other agents on Haiku 5.5 under the hackathon account policy | done |
-| 32 | One loop: lecturer builds the base map from the knowledge base (plus a free-text wish list for the research agent) as a draft, edits and publishes it; the tutor chat files gaps on the map (existing node or a new proposed one) and the student confirms or rejects them in the chat; staff map with class shares per node and review of new nodes | done |
+| 32 | Renamed to Delta; deployment: static frontend on Vercel (`vercel.json`, `BACKEND_URL`), backend + pgvector + volume on Railway (`backend/railway.json`), configurable CORS, `$PORT` | done |
+| 33 | Study Pal MVP: Tutor/Study Pal switch in the AI tutor; silent analysing-agent check per explanation, four-step repair ladder, peer-voice guardrails, truthful summary, private gap signals (`agents/study_pal.py`, `/study-pal` API) | done |
+| 34 | One chatbot, one harness: Tutor and Study Pal as modes of the same agent (`agents/chatbot.py`), one API and one chat history, mode selector from `/tutor/modes`, *Explain it back* hand-off, KaTeX in chat answers | done |
+| 35 | One loop: lecturer builds the base map from the knowledge base (plus a free-text wish list for the research agent) as a draft, edits and publishes it; the tutor chat files gaps on the map (existing node or a new proposed one) and the student confirms or rejects them in the chat; staff map with class shares per node and review of new nodes | done |
 
 ## Features by role
 
@@ -199,6 +204,33 @@ Offline, the diagnosis matches the typed steps against the typical mistakes stor
   - generated materials (mock exam, tutorial sheet, variants, cluster drafts) live in the same folders; approval as before: edit, publish, reject, unpublish, PPTX export. Students only see published ones
   - learned style profile; on first start every course gets a shared *Old exams* folder
 
+## The chatbot: one agent, two modes (iterations 33–34)
+
+There is one chatbot with one harness (`backend/app/agents/chatbot.py`, specified in [chatbot_harness.md](chatbot_harness.md)). The harness holds the shared principles, the agent identity `chatbot` (model `TUTOR_MODEL`), the trace and the mode registry. Each mode registers only what differs:
+
+| Mode | Module | Adds |
+|---|---|---|
+| Tutor | `agents/tutor.py` | lecture tools, personas and styles, guardrails valid_citations, grounded, no_homework_solution |
+| Study Pal | `agents/study_pal.py` | setup (topic, depth), the silent `study_pal_analyst` check per explanation, turn policy with the four-step repair ladder, guardrails peer_voice, no_generic_praise, one_question, no_homework_result, truthful summary |
+
+**In the app:**
+- The AI tutor tab has the mode selector in the chat header, built from `GET /tutor/modes`.
+- A chat can switch modes at any time, and every turn stays in the same chat and history.
+- Tutor answers offer *Explain it back*, which opens Study Pal with the topic prefilled.
+- Study Pal shows a setup strip (topic, depth, optionally the open slide). It ends with *End* or by itself after enough sound explanations, and the summary appears in the chat with *Back to Tutor*.
+
+**API:** `/tutor/ask` takes `mode`; `/tutor/study-pal/start` and `/tutor/study-pal/end` run the round. Study Pal's analysis, ledger and repair state are stripped from every response (`schemas.TutorMessageOut`).
+
+**Learning signals:** after two or more substantive turns, misconceptions and unexplained gaps go into the student's private problems, without raw text.
+
+**Formulas:** `$…$` and `$$…$$` in chat answers render with KaTeX.
+
+**Not yet:**
+- voice replies (mic input works)
+- knowledge-map state updates from Study Pal
+- the oral exam simulator (orphaned since the Study view was removed)
+- the tutor-mode behaviours from chatbot_harness.md A5 (diagnose first, calculation tool, exam stress)
+
 ## Agent layer
 
 ```text
@@ -216,7 +248,7 @@ backend/app/agents/
 
 With a model, the analysing agent's observation of a tutor turn runs in the background after the answer is sent. Offline it runs inline.
 
-The agent layer is internal: there is no UI view and no API endpoint for harness specs, run traces or research notes. Traces are still written to the `agent_runs` table for debugging (`docker compose exec db psql -U lernloop -c 'select agent, task, status from agent_runs'`).
+The agent layer is internal: there is no UI view and no API endpoint for harness specs, run traces or research notes. Traces are still written to the `agent_runs` table for debugging (`docker compose exec db psql -U delta -c 'select agent, task, status from agent_runs'`).
 
 ## Concept map (iteration 29)
 
@@ -279,7 +311,7 @@ backend/app/
     exam_service.py, variant_service.py, exercise_service.py, dialog_service.py,
     learning_service.py, live_service.py, insights_service.py, peer_service.py, export_service.py
   seed/                     English demo course, PDF/PPTX generators, seeding
-backend/tests/              pytest suite (separate lernloop_test DB)
+backend/tests/              pytest suite (separate delta_test DB)
 frontend/
   index.html                login and course selection
   pages/                    student.html, lecturer.html (shared sidebar shell); course.html redirects to the knowledge base

@@ -16,4 +16,5 @@ RUN python -c "from faster_whisper import WhisperModel; WhisperModel('base', dev
 COPY . .
 
 EXPOSE 8000
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Railway and similar hosts pass the port in $PORT and terminate HTTPS in front of the container.
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --forwarded-allow-ips '*'"]

@@ -1,6 +1,14 @@
-# LernLoop – an AI learning platform for university courses
+# Delta – an AI learning platform for university courses
 
-Hackathon project (challenge by [Reply](https://www.reply.com)): make everyday university life easier with AI for students, tutors and lecturers. The current implementation state, how to run it and the demo script are in [STATE.md](STATE.md).
+Hackathon project (challenge by [Reply](https://www.reply.com)): make everyday university life easier with AI for students, tutors and lecturers. The name stands for the Δ, the difference between what a student knows and what the exam needs, which Delta finds and closes.
+
+| Document | Content |
+|---|---|
+| [STATE.md](STATE.md) | What is built, how to run it, demo scripts |
+| [DEPLOY.md](DEPLOY.md) | Public deployment: Vercel frontend, Railway backend |
+| [chatbot_harness.md](chatbot_harness.md) | Chatbot specification: Tutor and Study Pal modes, behaviour and harness contract |
+| [assistant.md](assistant.md) | Teaching-assistant agent harness |
+| [research.md](research.md) | Research agent harness |
 
 ## 1. Problem
 
@@ -12,7 +20,7 @@ Hackathon project (challenge by [Reply](https://www.reply.com)): make everyday u
 
 ## 2. Solution in one sentence
 
-An AI tutor that answers strictly from the lecture. Agents behind it find out what each student does not know yet for the real exam tasks. Students' problems reach the teaching staff anonymously, and a teaching-assistant agent turns them into material in the lecturer's style for the lecturer to approve.
+An AI tutor that answers strictly from the lecture and lets students test themselves by explaining a topic to a study partner. Agents behind it find out what each student does not know yet for the real exam tasks, down to the single wrong step in a solution and the missing skill on a knowledge map. Students' problems reach the teaching staff anonymously, and a teaching-assistant agent turns them into material in the lecturer's style for the lecturer to approve.
 
 ## 3. Four agents, each inside a harness
 
@@ -26,25 +34,35 @@ Every agent runs inside the same harness:
 
 | Agent | Job | Guardrails |
 |---|---|---|
-| **Tutor agent** (the chatbot) | Answers student questions only from the course material and cites every statement with its slide. | Valid citations only. A second check verifies every claim against the sources. Homework only gets hints. |
+| **Chatbot** (one agent, one harness) | Two modes, selectable in the AI tutor tab and switchable within a chat. **Tutor**: answers only from the course material, asks first, explains from intuition to the formal side to an example, and cites every statement with its slide. **Study Pal**: the student explains a topic, and the chatbot acts as a curious peer that asks one question at a time and never lectures. Specified in [chatbot_harness.md](chatbot_harness.md). | Valid citations only. A second model verifies every claim against the sources. Homework only gets hints. Study Pal: one question per turn, no generic praise, a summary with only what the student showed. |
 | **Research agent** | For each lecture topic, gathers everything the course says: slides, the lecturer's own words in the recordings, old exam tasks with official solutions, typical mistakes. Rewrites it as a clearer study note. It explains the lecture better and adds nothing new. The tutor uses these notes for "Go deeper". | Every item cites lecture sources that back its wording. No formula or symbol the lecture does not use. No vocabulary from outside the course. |
-| **Analysing agent** | Finds out what a student does not know yet. Each tutor question and each graded exam answer is evidence for a gap or misconception on a lecture topic. Tracks these per student and checks readiness for each real exam task. | Problem descriptions never contain names. Grading feedback never reveals results of the official solution. Verdict and score stay consistent. |
+| **Analysing agent** | Finds out what a student does not know yet. Each tutor question, Study Pal explanation and exam answer is evidence for a gap or misconception. For an uploaded solution it finds the first wrong step, the error type (slip, gap, misconception, follow-on) and the missing skill on the knowledge map, and re-solves the task itself to check. Tracks all of it per student and checks readiness for each real exam task. Never talks to the student directly. | Problem descriptions never contain names. Grading feedback never reveals results of the official solution. Verdict and score stay consistent. |
 | **Teaching-assistant agent** | Supports the teaching staff. It labels problem clusters and drafts explanatory slides, exercises, FAQ entries, mock exams, tutorial sheets and task variants in the lecturer's style. | Drafts must cite lecture sources and never name a student. Nothing is published without the lecturer's approval. |
 
 ## 4. For students
 
-- **AI tutor.** One tutor voice: explains the principle, then checks understanding. Questions can be typed or spoken (mic, transcribed locally with Whisper). Below each answer: *Go deeper* (built on the research agent's note), *Simpler* and *Show an example* (taken from a real exam task).
-- **Sources open the slide.** Every cited source opens the exact slide in a popup. Students ask their understanding or general questions directly in the chat; there are no per-slide question buttons.
+- **AI tutor (the start page).**
+  - Chats like in ChatGPT or Claude: search, folders, pinned and archived chats, export. Files and photos can be attached.
+  - Questions can be typed or spoken (mic, transcribed locally with Whisper).
+  - Personas: Tutor, Study buddy, Strict examiner.
+  - Below each answer: *Go deeper* (built on the research agent's note), *Simpler* and *Show an example* (taken from a real exam task).
+  - Every cited source opens the exact slide. Understanding and general questions go directly into the chat; there are no per-slide question buttons.
+  - The tutor knows the student's open problems and addresses them directly ("📌 Your focus").
+  - Delia, the tutor's mascot (a brush-stroke Δ), shows what the agent is doing: listening, thinking, found the wrong step, gap closed.
+- **Study Pal mode.** The student explains a topic they already know a bit, and Study Pal asks the questions a smart non-expert would ask, one at a time. A shaky explanation gets a four-step help ladder (where I got lost, a narrower question, a minimal hint, the misconception named), and the student always explains again. The session ends with the student's own key insights and the gaps to revisit, and real gaps flow into the student's private focus. It is a mode of the same chatbot: switch between Tutor and Study Pal at the top of the AI tutor, in the same chat, or use *Explain it back* under a tutor answer; see [chatbot_harness.md](chatbot_harness.md).
 - **Real exam practice with feedback.**
   - The old exam is parsed into tasks and subtasks with points and official solutions.
   - Students answer each subtask and get graded feedback with half points, without the solution being revealed.
   - Graduated hints: direction, method, first step.
   - The official solution unlocks after an attempt or after all hints.
   - Before starting, *What you need for this task* shows the lecture topics the task requires and how ready the student is on each one.
-- **Individual start page ("My focus").**
-  - The problems the analysing agent tracked for this student, with priority, evidence and next steps: review the slide, ask the tutor to go deeper, practise the matching exam task.
-  - Solving a related exam subtask closes the gap automatically.
-  - The tutor knows the student's open problems and addresses them directly ("📌 Your focus").
+  - Under each task, a solution can be uploaded as text, photo or PDF. The analysing agent marks the wrong step and shows the root cause on the knowledge map.
+- **Knowledge map.**
+  - Exam topics broken down to atomic skills, connected by what builds on what.
+  - Per student: gap, gap further down, mastered, not tested yet. Solving a related exam subtask or a check question closes a gap.
+  - Each node has a short summary ("In short"), its slides, a check question and a reflection prompt.
+  - The map grows: the analysing agent proposes new nodes, and the teaching staff confirm them.
+- **Error analysis.** A separate page for any worked task: the agent finds the exact wrong step, checks its own solution and explains it on the student's example, with an animation where it helps.
 - **Private questions to the teaching team.**
   - Only the student and the teaching staff see the question, and the staff never see the student's name.
   - Staff reply directly, and only the asker is notified.
@@ -65,6 +83,7 @@ Every agent runs inside the same harness:
 - **Inbox.** Private questions with the AI tutor's instant answer. Staff reply privately or mark them as handled.
 - **Live.** Anonymous "I'm lost" signals during the lecture.
 - **Insights.** Typical misconceptions and a weekly email digest.
+- **Knowledge map.** The class on the map: share of students stuck per skill, review of the nodes the analysing agent proposes (confirm, merge, reject), and a draft of the base map built from the knowledge base, which the lecturer edits and publishes.
 - **Knowledge base.** Documents and generated materials in one place, in nested folders.
   - Per document: in the knowledge base (the agents read and cite it) and visible to students. Per folder: shared in the students' Exam practice tab.
   - Approval: edit, approve, reject or export drafts as PPTX in the lecturer's own template. Also: mock exam with a coverage matrix, tutorial sheet of the week, task variants.
@@ -86,12 +105,13 @@ Every agent runs inside the same harness:
 ## 7. User flows
 
 **Student**
-1. Opens *My focus* and sees the gaps the analysing agent tracked.
-2. Asks the tutor about one of them, gets an answer with slide sources, and opens the cited slide.
+1. Opens the AI tutor. The tutor points out an open gap ("📌 Your focus"), and the knowledge map shows it in red.
+2. Asks the tutor about it, gets an answer with slide sources, and opens the cited slide.
 3. Asks to *Go deeper* and gets the research agent's lecture-faithful explanation.
-4. Practises the real exam task that needs the topic and gets per-subtask feedback.
-5. A solved subtask closes the gap. A wrong answer becomes a new focus topic.
-6. Still stuck? Asks the teaching team privately, or comments on the matching problem on the board.
+4. Switches to Study Pal and explains the topic back. Study Pal's questions show whether it really sank in.
+5. Practises the real exam task that needs the topic, or uploads a solution; the analysing agent finds the wrong step.
+6. A solved subtask closes the gap on the map. A wrong answer becomes a new focus topic.
+7. Still stuck? Asks the teaching team privately, or comments on the matching problem on the board.
 
 **Lecturer**
 1. Uploads slides, recordings and the old exam.
@@ -107,8 +127,8 @@ The system is a modular monolith in Docker Compose: frontend (static HTML/CSS/va
 ```text
 Browser ── nginx (static frontend, proxies /api and /ws) ── FastAPI ── PostgreSQL + pgvector
                                                               │
-                                                              ├── agents/      harness + tutor, research, analyst, assistant
-                                                              ├── services/    retrieval, clustering, exam practice, generation, learning tools
+                                                              ├── agents/      harness + tutor, research, analyst, assistant, error analysis
+                                                              ├── services/    retrieval, clustering, exam practice, knowledge map, generation, speech
                                                               └── Amazon Bedrock / OpenRouter (per-agent models) or Claude API
                                                                   (optional; every agent has an offline policy)
 ```
@@ -120,7 +140,17 @@ Browser ── nginx (static frontend, proxies /api and /ws) ── FastAPI ─�
 - A coverage gate decides when the material does not cover a question.
 - Every chunk keeps its document, page or slide, and recording timestamp.
 
-**Models.** Each agent runs on its own model, configured per agent: Amazon Bedrock (target: GPT-6.2 Sol for the tutor, Claude Opus 5.5 for the analysing and teaching-assistant agents; under the hackathon account policy currently Claude Haiku 5.5) and OpenRouter for the research agent (Claude Opus 5.5). The Claude API with a single model is the alternative.
+**Models.** Each agent runs on its own model, chosen per agent in the configuration, on Amazon Bedrock or OpenRouter (or one model for all on the Claude API). The current setup puts the stronger models where quality matters most and a low-cost model where the work is cached:
+
+| Agent | Model |
+|---|---|
+| Tutor (chatbot) | GPT-6.1 Terra (OpenRouter) |
+| Analysing agent, error analysis | Claude Sonnet 5.5 (OpenRouter) |
+| Teaching-assistant agent | Claude Sonnet 5.5 (OpenRouter) |
+| Research agent (notes are generated once per topic and cached) | Claude Haiku 5.5 (Bedrock) |
+| Answer verifier, study tools | Claude Haiku 5.5 (Bedrock) |
+
+The tutor's answers are always checked by a different model than the one that wrote them.
 
 **Agent harness** (`backend/app/agents/harness.py`). With model access, an agent runs a tool-use loop with structured output (Bedrock Converse API or Claude Messages API). Without a key, or when the API fails, the agent's offline policy produces the same output type deterministically. Guardrails run in both cases, and each run is stored as a trace in the database. Agent internals (specs, traces, research notes) are not exposed in the UI or the API; staff only see the agents' results.
 
@@ -135,24 +165,27 @@ Browser ── nginx (static frontend, proxies /api and /ws) ── FastAPI ─�
 
 **Integration.** LTI 1.1 launch from Moodle or ILIAS.
 
+**Deployment.** Static frontend on Vercel, backend with Postgres/pgvector and upload storage on Railway; see [DEPLOY.md](DEPLOY.md).
+
 ## 9. Demo (about 3 minutes)
 
-1. **Anna** opens *My focus*. The analysing agent tracked "Knapsack: running time" as a gap, and Task 3 of the old exam shows it as missing.
-2. **Anna** clicks *Explain it to me*. The tutor answers with sources; the source opens slide 9.
+1. **Anna** opens the AI tutor. The analysing agent tracked "Knapsack: running time" as a gap; the knowledge map shows it, and Task 3 of the old exam shows it as missing.
+2. **Anna** asks about it. The tutor answers with sources; the source opens slide 9.
 3. She clicks *Go deeper*: the research agent's note with the lecturer's own quote from the recording and the worked example from the old exam.
-4. **Anna** answers Task 3 d) in *Exam practice*, gets points and feedback without the solution, and the gap updates.
+4. **Anna** answers Task 3 d) in *Exam practice*, gets points and feedback without the solution, and the gap updates on the map. An uploaded photo of a wrong solution gets the exact wrong step and its root cause.
 5. **Ben** asks the teaching team privately. While he types, the board suggests the existing "Knapsack" problem, and he adds an anonymous comment there.
 6. **Prof** sees in *Overview* how many students struggle with knapsack, opens the cluster with the questions and the discussion, and lets the teaching-assistant agent draft a slide. Prof approves it, and Anna and Ben are notified.
 
 ## 10. Risks
 
 - **Hallucinations.** Mitigated by the lecture-only rule, citations, the verifier and the research guardrails. Remaining risk: lexical checks are approximate.
-- **Gap detection quality.** Without a model, the analysing agent uses heuristics: confusion words, repeated questions, key terms of the official solution. With Opus 5.5 it reasons over the evidence.
+- **Gap detection quality.** Without a model, the analysing agent uses heuristics: confusion words, repeated questions, key terms of the official solution. With a model it reasons over the evidence and re-solves tasks to check its own diagnosis.
+- **Model access and cost.** The hackathon accounts limit which models can be used and how much they can spend. When a model is unavailable, the affected agent falls back to its offline policy.
 - **Privacy.** Anonymity relies on the API never exposing authors to staff. This is covered by tests.
 - **Acceptance by lecturers.** Every draft needs their approval, and the lecturer's style and template are used.
 
 ## 11. Open questions
 
-- Which further tutor modes do students want (e.g. Socratic only, exam coach, native-language explanations)?
+- Which further tutor personas do students want (e.g. Socratic only, exam coach)?
 - Should lecturers be able to edit research notes before the tutor uses them?
 - k-anonymity thresholds for the staff overview in small courses.

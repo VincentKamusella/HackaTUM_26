@@ -6,7 +6,7 @@ import shutil
 import asyncpg
 import pytest
 
-_base_url = os.environ.get("DATABASE_URL", "postgresql+asyncpg://lernloop:lernloop@localhost:5433/lernloop")
+_base_url = os.environ.get("DATABASE_URL", "postgresql+asyncpg://delta:delta@localhost:5433/delta")
 _server, _, _db_name = _base_url.rpartition("/")
 TEST_DB = f"{_db_name}_test"
 os.environ["DATABASE_URL"] = f"{_server}/{TEST_DB}"
@@ -27,8 +27,9 @@ for _var in (
 ):
     os.environ.pop(_var, None)  # tests use the built-in model defaults and no real credentials
 os.environ["LTI_SHARED_SECRET"] = ""
+os.environ["LTI_CONSUMER_KEY"] = "delta"
 os.environ["SMTP_HOST"] = ""
-os.environ["STORAGE_DIR"] = "/tmp/lernloop-test-storage"
+os.environ["STORAGE_DIR"] = "/tmp/delta-test-storage"
 
 from httpx import ASGITransport, AsyncClient  # noqa: E402
 from sqlalchemy import text  # noqa: E402

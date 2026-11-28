@@ -332,7 +332,7 @@ const Knowledge = {
         <div><div class="small muted">${esc(DOC_KINDS[d.kind] || d.kind)}${d.lecture_number ? ` · Lecture ${d.lecture_number}` : ""} · ${pages(d.page_count)} · ${esc(d.filename)}</div>
           <h2 style="margin:2px 0 0">${esc(d.title)}</h2></div>
         <div class="row">
-          <a class="btn secondary small" href="/api/documents/${d.id}/file?token=${getToken()}">Download</a>
+          <a class="btn secondary small" href="${API_BASE}/documents/${d.id}/file?token=${getToken()}">Download</a>
           <button class="btn ghost small" data-act="delete-doc">${icon("trash")} Delete</button>
         </div>
       </div>
@@ -355,7 +355,7 @@ const Knowledge = {
       if (!this.view || this.view.type !== "document" || this.view.id !== d.id) return;
       document.getElementById("kb-pages").innerHTML = detail.pages.map((p) => `
         <figure class="page-thumb">
-          ${detail.renderable ? `<img loading="lazy" src="/api/documents/${d.id}/pages/${p.page}.png?token=${getToken()}" alt="Page ${p.page}">`
+          ${detail.renderable ? `<img loading="lazy" src="${API_BASE}/documents/${d.id}/pages/${p.page}.png?token=${getToken()}" alt="Page ${p.page}">`
             : `<pre class="page-text">${esc(p.text)}</pre>`}
           <figcaption class="small muted">Page ${p.page} · ${esc(p.heading)}</figcaption>
         </figure>`).join("") || `<p class="small muted">No pages extracted.</p>`;

@@ -1,4 +1,4 @@
-"""Tutor agent (the chatbot): answers questions strictly from the course material.
+"""Tutor mode of the chatbot (agents/chatbot.py): answers questions strictly from the course material.
 
 Per turn: retrieve lecture sources -> (homework? only hints) -> look at the student's tracked problems
 on the topic -> for "Go deeper" pull the research agent's note -> answer in the chosen persona and
@@ -7,15 +7,14 @@ records what the question reveals.
 """
 
 import base64
-import dataclasses
 import re
 
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agents import analyst, harness, research
+from app.agents import analyst, chatbot, harness, research
 from app.agents.guardrails import strip_invalid_refs, valid_refs
-from app.agents.harness import AgentSpec, Guardrail, GuardrailResult, RunContext
+from app.agents.harness import Guardrail, GuardrailResult, RunContext
 from app.agents.tools import (
     GET_MY_PROBLEMS,
     GET_RESEARCH_NOTE,
@@ -133,26 +132,35 @@ async def _no_homework_solution(ctx: RunContext, out: TutorAnswer) -> GuardrailR
     )
 
 
-SPEC = AgentSpec(
-    name="tutor",
-    title="Tutor agent (chatbot)",
-    purpose="Answers students' questions only from the lecture, in the chosen persona; cites every statement.",
-    system="You are the AI tutor of a university course. Answer only from the numbered course sources [S#].",
-    tools=[SEARCH_LECTURE, READ_SLIDE, SEARCH_EXAM_TASKS, GET_RESEARCH_NOTE, GET_MY_PROBLEMS],
-    guardrails=[
-        Guardrail("valid_citations", "Citations must point to sources the tutor actually read.", _valid_citations),
-        Guardrail("grounded", "A verifier checks every statement against the sources.", _grounded),
-        Guardrail("no_homework_solution", "Graded assignments only get hints.", _no_homework_solution),
-    ],
-    max_steps=3,
-    effort="medium",
+MODE = chatbot.register(
+    chatbot.Mode(
+        name="tutor",
+        label="Tutor",
+        description="Explains course topics from your lecture material, with the slide behind every statement.",
+        role="You explain and answer from the numbered course sources [S#], at the student's level, and guide "
+        "towards understanding instead of solving tasks completely.",
+        tools=[SEARCH_LECTURE, READ_SLIDE, SEARCH_EXAM_TASKS, GET_RESEARCH_NOTE, GET_MY_PROBLEMS],
+        guardrails=[
+            Guardrail("valid_citations", "Citations must point to sources the tutor actually read.", _valid_citations),
+            Guardrail("grounded", "A verifier checks every statement against the sources.", _grounded),
+            Guardrail("no_homework_solution", "Graded assignments only get hints.", _no_homework_solution),
+        ],
+        max_steps=3,
+        effort="medium",
+        options={
+            "personas": [{"name": k, "label": v["label"]} for k, v in PERSONAS.items()],
+            "styles": ["standard", "simple", "example", "deeper"],
+        },
+        placeholder="Ask Delia anything about the lecture…",
+    )
 )
+SPEC = chatbot.spec(MODE)
 
 
 def system_prompt(course: Course, homework: bool, style: str, persona: str) -> str:
     profile = course.style_profile or {}
     rules = [
-        f'You are the AI tutor of the course "{course.title}". Answer in English.',
+        f'You are the AI tutor of the course "{course.title}".',
         "Use only the numbered sources [S1], [S2], … from the course material and the research note. "
         "No general knowledge. Use the tools if you need more lecture material.",
         "Back every technical statement with its source in square brackets, e.g. [S2].",
@@ -407,11 +415,11 @@ async def answer(
         if a["media_type"] in ATTACHABLE
     ]
     content = [*blocks, {"type": "text", "text": prompt}] if blocks else prompt
-    spec = dataclasses.replace(SPEC, system=system_prompt(course, homework, style, persona))
+    spec = chatbot.with_system(SPEC, MODE, system_prompt(course, homework, style, persona))
     result = await harness.run(
         spec,
         ctx,
-        task=f"answer:{style}:{persona}",
+        task=f"tutor:{style}:{persona}",
         prompt=content,
         output=TutorAnswer,
         offline=lambda c: _offline(c, question, style, persona),

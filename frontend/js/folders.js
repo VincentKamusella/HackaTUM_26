@@ -25,7 +25,7 @@ const Folders = {
     if (kind) form.append("kind", kind);
     return api(`/practice-folders/${id}/upload`, { method: "POST", form });
   },
-  fileUrl: (fileId) => `/api/student-files/${fileId}/file?token=${encodeURIComponent(getToken() || "")}`,
+  fileUrl: (fileId) => `${API_BASE}/student-files/${fileId}/file?token=${encodeURIComponent(getToken() || "")}`,
 
   // Expanded folders survive reloads per page.
   openSet(key) {

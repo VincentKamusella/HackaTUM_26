@@ -4,7 +4,22 @@ function esc(value) {
 }
 
 // Minimal, safe markdown: paragraphs, **bold**, *italic*, `code`, bullet lists, line breaks.
+// $…$ and $$…$$ become KaTeX where the page loads it (models write formulas that way); otherwise they stay as text.
+function mathSegments(text) {
+  const parts = [];
+  if (typeof katex === "undefined") return { text, parts };
+  const out = text.replace(/\$\$([^$]+?)\$\$|\$([^$\n]+?)\$/g, (m, block, inline) => {
+    try {
+      parts.push(katex.renderToString((block || inline).trim(), { displayMode: Boolean(block), throwOnError: true }));
+      return `\u0000M${parts.length - 1}\u0000`;
+    } catch { return m; }
+  });
+  return { text: out, parts };
+}
+
 function md(text) {
+  const math = mathSegments(text);
+  text = math.text;
   const lines = esc(text).split(/\n/);
   let html = "", inList = false;
   for (const raw of lines) {
@@ -22,6 +37,7 @@ function md(text) {
     html += line.trim() ? `<p>${line}</p>` : "";
   }
   if (inList) html += "</ul>";
+  html = html.replace(/\u0000M(\d+)\u0000/g, (_, i) => math.parts[Number(i)]);
   return `<div class="md">${html}</div>`;
 }
 
@@ -128,7 +144,7 @@ const Router = {
     const t = this.titles[name] || {};
     document.getElementById("view-title").textContent = t.title || "";
     document.getElementById("view-subtitle").textContent = t.subtitle || "";
-    document.title = `${t.title} · LernLoop`;
+    document.title = `${t.title} · Delta`;
     document.body.classList.remove("nav-open");
     if (location.hash.slice(1) !== name) history.replaceState(null, "", `#${name}`);
     this.current = name;

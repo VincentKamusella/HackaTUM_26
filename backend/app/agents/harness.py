@@ -1,4 +1,4 @@
-"""Agent harness: the one place where every LernLoop agent runs.
+"""Agent harness: the one place where every Delta agent runs.
 
 A harness wraps an agent with
 - a fixed system prompt and role,
@@ -170,13 +170,13 @@ async def _anthropic_loop[T: BaseModel](
     try:
         for step in range(spec.max_steps + 1):
             last = step == spec.max_steps
+            tool_args = {"tools": tools, "tool_choice": {"type": "none" if last else "auto"}} if tools else {}
             response = await llm.client().beta.messages.parse(
                 model=settings.llm_model,
                 max_tokens=16000,
                 system=spec.system,
                 messages=messages,
-                tools=tools,
-                tool_choice={"type": "none"} if last else {"type": "auto"},
+                **tool_args,
                 output_format=output,
                 output_config={"effort": spec.effort},
                 betas=["server-side-fallback-2026-07-01"],

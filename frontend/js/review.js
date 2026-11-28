@@ -81,7 +81,7 @@ const Review = {
         ${m.status === "published" ? `<button class="btn secondary" data-act="unpublish">Unpublish</button>` : ""}
         ${m.status === "rejected" ? `<button class="btn secondary" data-act="publish">Publish anyway</button>` : ""}
         ${["slide", "exercise", "faq", "exam", "tutorial"].includes(m.kind)
-          ? `<a class="btn secondary" href="/api/materials/${m.id}/export.pptx?token=${getToken()}">Export as PPTX</a>` : ""}
+          ? `<a class="btn secondary" href="${API_BASE}/materials/${m.id}/export.pptx?token=${getToken()}">Export as PPTX</a>` : ""}
         <button class="btn ghost" data-act="delete">Delete</button>
       </div>`;
     el.querySelector("#review-actions").addEventListener("click", (ev) => this.act(ev));

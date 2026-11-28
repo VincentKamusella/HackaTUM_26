@@ -35,7 +35,7 @@ def launch_params(roles="Learner", user_id="u-42", **extra) -> dict:
         "context_title": "Algorithmen (Moodle)",
         "context_label": "ADS-M",
         "tool_consumer_instance_guid": "moodle.example.org",
-        "oauth_consumer_key": "lernloop",
+        "oauth_consumer_key": "delta",
         "oauth_signature_method": "HMAC-SHA1",
         "oauth_timestamp": str(int(time.time())),
         "oauth_nonce": uuid.uuid4().hex,
@@ -67,7 +67,7 @@ async def test_lti_launch_creates_user_course_and_signs_in(client, lti_secret):
     assert course["title"] == "Algorithmen (Moodle)" and course["my_role"] == "student"
     assert values["next"] == "/pages/student.html"
 
-    # instructor of the same LMS course lands in the same LernLoop course as lecturer
+    # instructor of the same LMS course lands in the same Delta course as lecturer
     res = await client.post("/api/lti/launch", data=launch_params(roles="Instructor", user_id="t-1"))
     values2 = dict(p.split("=", 1) for p in res.headers["location"].split("#", 1)[1].split("&"))
     assert values2["course"] == values["course"] and values2["next"] == "/pages/lecturer.html"

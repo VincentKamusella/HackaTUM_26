@@ -26,7 +26,12 @@ log = logging.getLogger(__name__)
 _client: anthropic.AsyncAnthropic | None = None
 
 ROLES = ("tutor", "analyst", "assistant", "research", "default")
-ROLE_ALIASES = {"error_analyst": "analyst", "grader": "analyst"}  # agents that share a role's model
+ROLE_ALIASES = {
+    "chatbot": "tutor",  # the one chatbot, in every mode, runs on TUTOR_MODEL
+    "error_analyst": "analyst",
+    "grader": "analyst",
+    "study_pal_analyst": "analyst",
+}  # agents that share a role's model
 
 
 @cache

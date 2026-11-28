@@ -119,7 +119,7 @@ def test_lexical_verifier_flags_unsupported_claim():
 async def test_claude_path_uses_verifier_correction(client, student, course_id, monkeypatch, fake_claude):
     """With an API key, the verifier's corrected answer replaces an unsupported one."""
     answer = TutorAnswer(covered=True, answer="Dijkstra is always optimal [S1] [S9]", used_sources=["S1"])
-    calls = fake_claude(lambda spec, prompt, output: answer if spec.name == "tutor" else None)
+    calls = fake_claude(lambda spec, prompt, output: answer if spec.name == "chatbot" else None)
 
     async def verifier(system, prompt, schema, **kwargs):
         assert schema is Verification and "[S9]" not in prompt  # invalid citation stripped before verifying
@@ -131,7 +131,7 @@ async def test_claude_path_uses_verifier_correction(client, student, course_id, 
 
     monkeypatch.setattr(llm, "structured", verifier)
     msg = await ask(client, student, course_id, "Why does Dijkstra not work with negative edges?")
-    assert calls[0]["agent"] == "tutor" and "Use only the numbered sources" in calls[0]["system"]
+    assert calls[0]["agent"] == "chatbot" and "Use only the numbered sources" in calls[0]["system"]
     assert "Persona: Act as a patient tutor" in calls[0]["system"]
     assert msg["content"] == "Dijkstra needs nonnegative edges [S1]"
     assert msg["meta"]["engine"] == "llm" and msg["meta"]["verification"]["method"] == "llm"

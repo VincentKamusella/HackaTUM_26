@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>LernLoop</title>
+  <title>Delta</title>
   <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/css/style.css">
   <link rel="stylesheet" href="/css/student.css?v=map3">
@@ -56,6 +56,7 @@
               <button type="button" class="tbtn tmain-open" id="tchat-new-head" aria-label="New chat" title="New chat">
                 <svg class="icon" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
               <div class="tmain-title" id="tchat-title" title="Double-click to rename">New chat</div>
+              <div class="segmented mode-switch" id="chat-mode" role="group" aria-label="Chatbot mode"></div>
               <button type="button" class="tbtn" id="tchat-head-menu" aria-label="Chat options" title="Chat options">
                 <svg class="icon" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg></button>
               <button class="hidden" id="voice-mode" aria-hidden="true" tabindex="-1">Voice</button>
@@ -65,12 +66,16 @@
               <svg class="icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12l7 7 7-7"/></svg></button>
             <div class="voice-status small muted hidden" id="voice-status"></div>
             <div class="tfiles hidden" id="chat-files" aria-label="Attached files"></div>
+            <!-- setup a mode needs before its first turn (Study Pal: topic and depth), built from the mode list -->
+            <form class="mode-setup hidden" id="mode-setup" aria-label="Start Study Pal"></form>
+            <datalist id="topic-list"></datalist>
             <form id="chat-form" class="composer">
               <input type="file" id="chat-file" accept="image/jpeg,image/png,image/webp,image/gif,application/pdf" multiple hidden>
               <button type="button" class="btn secondary icon-only" id="chat-attach" title="Attach photos or PDFs" aria-label="Attach photos or PDFs"><svg class="icon" viewBox="0 0 24 24"><path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg></button>
               <textarea id="chat-input" rows="1" placeholder="Ask Delia anything about the lecture…"></textarea>
               <button type="button" class="btn secondary icon-only mic" id="chat-mic" title="Speak your question"><svg class="icon" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v4"/></svg></button>
               <button class="btn" type="submit" id="chat-send">Send <svg class="icon" viewBox="0 0 24 24"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/></svg></button>
+              <button type="button" class="btn ghost hidden" id="chat-end" title="End this Study Pal round and see your summary">End</button>
             </form>
           </section>
         </div>
@@ -172,6 +177,7 @@
     </div>
   </div>
   <div id="viz-tooltip" class="viz-tooltip hidden" role="tooltip"></div>
+  <script src="/js/config.js"></script>
   <script src="/js/api.js"></script>
   <script src="/js/ui.js"></script>
   <script src="/vendor/katex/katex.min.js"></script>

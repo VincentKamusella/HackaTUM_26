@@ -78,6 +78,17 @@ def test_strict_schema_requires_every_field_and_forbids_extras():
     assert "default" not in json.dumps(schema) and "title" not in json.dumps(schema)
 
 
+def test_strict_schema_keeps_fields_named_like_schema_keywords():
+    class Label(BaseModel):
+        title: str
+        format: str = "md"
+        default: int = 0
+
+    schema = bedrock.strict_schema(Label)
+    assert schema["required"] == ["title", "format", "default"]
+    assert schema["properties"]["title"] == {"type": "string"}
+
+
 async def test_structured_call_uses_native_output_format(monkeypatch):
     use_bedrock(monkeypatch)
     requests = script(monkeypatch, [text_reply({"text": "hi", "items": [{"name": "a", "note": None}]})])

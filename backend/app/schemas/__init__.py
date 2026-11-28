@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class ORM(BaseModel):
@@ -107,17 +107,42 @@ class DocumentUpdate(BaseModel):
 class TutorAsk(BaseModel):
     question: str = Field(min_length=2, max_length=4000)
     session: str = Field(default="default", max_length=64)
+    mode: str = Field(default="tutor", pattern="^(tutor|study_pal)$")  # the chatbot's mode for this turn
     style: str = Field(default="standard", pattern="^(standard|simple|example|deeper)$")
     persona: str = Field(default="tutor", pattern="^(tutor|friend|strict)$")
+
+
+# Study Pal keeps its analysis, claim ledger and repair state in the message meta; only these keys leave the API.
+STUDY_PAL_PUBLIC = ("state", "question_count", "source_hint", "engine", "summary", "question_id")
+
+
+def public_study_pal_meta(meta: dict) -> dict:
+    meta = meta or {}
+    out = {k: meta[k] for k in STUDY_PAL_PUBLIC if k in meta}
+    setup = meta.get("setup") or {}
+    if setup:
+        out |= {"topic": setup.get("topic"), "depth": setup.get("depth"), "started": True}
+    out["private_progress"] = {
+        "covered_count": len(meta.get("ledger_correct", [])) or len(meta.get("covered", [])),
+        "open_gap_count": len(meta.get("open_gaps", [])),
+    }
+    return out
 
 
 class TutorMessageOut(ORM):
     id: int
     role: str
+    mode: str = "tutor"
     content: str
     sources: list
     meta: dict
     created_at: datetime
+
+    @model_validator(mode="after")
+    def _hide_private_state(self):
+        if self.mode == "study_pal":
+            self.meta = public_study_pal_meta(self.meta)
+        return self
 
 
 class SearchHit(BaseModel):
@@ -289,6 +314,19 @@ class ExerciseState(BaseModel):
 class DialogStart(BaseModel):
     mode: str = Field(pattern="^(feynman|oral)$")
     topic: str = Field(min_length=2, max_length=256)
+
+
+class StudyPalStart(BaseModel):
+    session: str = Field(max_length=64)
+    topic: str = Field(min_length=2, max_length=256)
+    depth: str = Field(default="solid", pattern="^(rough|solid|almost_exam_ready)$")
+    language: str = Field(default="en", pattern="^[a-z]{2}$")
+    document_id: int | None = None  # the slide the student has open, optional
+    page: int | None = None
+
+
+class StudyPalEnd(BaseModel):
+    session: str = Field(max_length=64)
 
 
 class DialogReply(BaseModel):

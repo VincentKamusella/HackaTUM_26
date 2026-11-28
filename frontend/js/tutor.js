@@ -1,10 +1,18 @@
-// Tutor chat: several chats per course (list on the left, like ChatGPT), source-grounded answers,
-// "go deeper / simpler / example" follow-ups, Delia as the avatar.
+// The chatbot (Delia): several chats per course (list on the left, like ChatGPT), Delia as the avatar.
+// One chatbot with selectable modes (backend: agents/chatbot.py, listed by GET /tutor/modes):
+//   Tutor     – source-grounded answers, "go deeper / simpler / example" follow-ups,
+//   Study Pal – the student explains, the chatbot asks one question at a time; ends with a summary.
+// A chat can switch modes at any time; every turn of every mode lives in the same chat and history.
 const Tutor = {
   courseId: null,
   session: null,
   chats: [],
   suggestions: [],
+  modes: [],
+  mode: "tutor",
+  palActive: false, // a Study Pal round is running in this chat
+  palTopic: "",
+  palDepth: "solid",
 
   init(courseId) {
     this.courseId = courseId;
@@ -20,6 +28,7 @@ const Tutor = {
     input.addEventListener("blur", () => this.listening(false));
     document.getElementById("chat").addEventListener("click", (ev) => this.onClick(ev));
     this.setupFiles();
+    this.setupModes();
 
     // chat list (tutor-chats.js): new, collapse; everything else lives in ChatList
     for (const id of ["tchat-new", "tchat-new-top", "tchat-new-head"]) {
@@ -94,21 +103,178 @@ const Tutor = {
     const history = await api(`/courses/${this.courseId}/tutor/history?session=${encodeURIComponent(session)}`);
     if (session !== this.session) return; // the student switched chats meanwhile
     const chat = document.getElementById("chat");
-    chat.innerHTML = history.length ? "" : `
-      <div class="welcome">
-        ${this.hasDelia() ? `<div class="delia-hero" data-delia="idle">${Delia.svg("idle", { drawn: true, label: "Delia, your tutor" })}</div>` : ""}
-        <h3>Ask Delia anything about the lecture</h3>
-        <p class="muted">Answers come only from your course material, with the slide they are on. A second agent checks every answer.
-          Click a source to see the slide.</p>
-      </div>`;
+    chat.innerHTML = history.length ? "" : this.welcomeHtml();
     let lastQuestion = "";
     history.forEach((m) => {
       if (m.role === "user") lastQuestion = m.content;
       this.render(m, lastQuestion);
     });
+    // the chat continues in the mode of its last turn while a Study Pal round is still running
+    const last = history[history.length - 1];
+    this.palActive = Boolean(last && last.mode === "study_pal" && last.meta.state !== "ended");
+    if (this.palActive) { this.palTopic = last.meta.topic || this.palTopic; this.setMode("study_pal"); }
+    else if (history.length) this.setMode("tutor");
+    else this.setMode(this.mode);
+  },
+
+  welcomeHtml() {
+    const pal = this.mode === "study_pal";
+    const info = this.modeInfo(this.mode);
+    return `<div class="welcome">
+        ${this.hasDelia() ? `<div class="delia-hero" data-delia="${pal ? "listen" : "idle"}">${Delia.svg(pal ? "listen" : "idle", { drawn: true, label: "Delia" })}</div>` : ""}
+        <h3>${pal ? "Explain it to Study Pal" : "Ask Delia anything about the lecture"}</h3>
+        <p class="muted">${pal ? esc(info?.description || "")
+          : "Answers come only from your course material, with the slide they are on. A second agent checks every answer. Click a source to see the slide."}</p>
+      </div>`;
+  },
+
+  // --- modes: one chatbot, selectable modes -------------------------------------------------------
+  async setupModes() {
+    const box = document.getElementById("chat-mode");
+    try { this.modes = await api(`/courses/${this.courseId}/tutor/modes`); } catch { this.modes = [{ name: "tutor", label: "Tutor" }]; }
+    box.innerHTML = this.modes.map((m) => `<button type="button" data-value="${m.name}" title="${esc(m.description || "")}"
+      class="${m.name === this.mode ? "active" : ""}">${esc(m.label)}</button>`).join("");
+    box.classList.toggle("hidden", this.modes.length < 2);
+    segmented(box, (mode) => this.setMode(mode));
+    document.getElementById("mode-setup").addEventListener("submit", (ev) => { ev.preventDefault(); this.startPal(); });
+    document.getElementById("chat-end").addEventListener("click", () => this.endPal());
+    api(`/courses/${this.courseId}/exercises/topics`).then((topics) => {
+      document.getElementById("topic-list").innerHTML = topics.map((t) => `<option value="${esc(t.name)}">`).join("");
+    }).catch(() => {});
+    this.setMode(this.mode);
+  },
+
+  modeInfo(name) { return this.modes.find((m) => m.name === name); },
+
+  setMode(mode, { topic } = {}) {
+    if (!this.modeInfo(mode) && this.modes.length) mode = "tutor";
+    this.mode = mode;
+    if (topic) this.palTopic = topic;
+    const pal = mode === "study_pal";
+    document.querySelectorAll("#chat-mode button").forEach((b) => b.classList.toggle("active", b.dataset.value === mode));
+    const info = this.modeInfo(mode);
+    document.getElementById("chat-input").placeholder = info?.placeholder || "Ask Delia anything about the lecture…";
+    document.getElementById("chat-attach").classList.toggle("hidden", pal);
+    if (pal && this.files.length) this.clearFiles();
+    document.getElementById("chat-end").classList.toggle("hidden", !(pal && this.palActive));
+    document.getElementById("chat-form").classList.toggle("hidden", pal && !this.palActive);
+    const welcome = document.querySelector("#chat .welcome");
+    if (welcome) welcome.outerHTML = this.welcomeHtml();
+    this.renderSetup();
+  },
+
+  renderSetup() {
+    const form = document.getElementById("mode-setup");
+    const show = this.mode === "study_pal" && !this.palActive;
+    form.classList.toggle("hidden", !show);
+    if (!show) return;
+    const depths = this.modeInfo("study_pal")?.options?.depths || [];
+    form.innerHTML = `
+      <div class="mode-setup-row">
+        <label class="mode-setup-topic"><span>Topic</span>
+          <input name="topic" list="topic-list" required minlength="2" autocomplete="off" placeholder="e.g. Bellman-Ford" value="${esc(this.palTopic)}"></label>
+        <div class="mode-setup-depth"><span>How well do you know it?</span>
+          <div class="segmented" id="pal-depth" role="group" aria-label="How well do you know it?">
+            ${depths.map((d) => `<button type="button" data-value="${d.name}" class="${d.name === this.palDepth ? "active" : ""}">${esc(d.label)}</button>`).join("")}
+          </div></div>
+        <button class="btn" type="submit">Start explaining</button>
+      </div>
+      ${Slides.doc ? `<label class="mode-setup-slide"><input type="checkbox" name="slide"> Start from the slide I have open</label>` : ""}
+      <p class="small muted">You explain; Study Pal asks one question at a time. It won't lecture.</p>`;
+    segmented(form.querySelector("#pal-depth"), (d) => { this.palDepth = d; });
+    form.querySelector("input[name=topic]").focus();
+  },
+
+  async startPal() {
+    const form = document.getElementById("mode-setup");
+    const topic = form.querySelector("input[name=topic]").value.trim();
+    if (topic.length < 2) return;
+    this.palTopic = topic;
+    const lang = (navigator.language || "en").slice(0, 2).toLowerCase();
+    const body = { session: this.session, topic, depth: this.palDepth, language: /^[a-z]{2}$/.test(lang) ? lang : "en" };
+    if (form.querySelector("input[name=slide]")?.checked && Slides.doc) Object.assign(body, { document_id: Slides.doc.id, page: Slides.page });
+    try {
+      const msg = await api(`/courses/${this.courseId}/tutor/study-pal/start`, { method: "POST", body });
+      this.render(msg);
+      this.palActive = msg.meta.state !== "ended";
+      this.setMode("study_pal");
+      if (this.palActive) document.getElementById("chat-input").focus();
+      ChatList.load().then(() => this.refreshTitle()).catch(() => {});
+    } catch (e) { toast(e.message, "error"); }
+  },
+
+  async endPal() {
+    try {
+      const msg = await api(`/courses/${this.courseId}/tutor/study-pal/end`, { method: "POST", body: { session: this.session } });
+      this.render(msg);
+      this.palActive = false;
+      this.setMode("study_pal"); // shows the setup for another round; the summary offers the way back to Tutor
+    } catch (e) { toast(e.message, "error"); }
+  },
+
+  async sendPal(text) {
+    const input = document.getElementById("chat-input");
+    const typed = text === undefined;
+    const explanation = (text ?? input.value).trim();
+    if (!explanation) return null;
+    if (!this.palActive) { this.renderSetup(); toast("Pick a topic and start Study Pal first"); return null; }
+    if (typed) { input.value = ""; input.style.height = "auto"; }
+    const asked = this.render({ role: "user", mode: "study_pal", content: explanation });
+    const pending = this.render({ role: "assistant", content: "", sources: [], meta: {} });
+    pending.innerHTML = `<span class="typing"><i></i><i></i><i></i></span> <span class="muted small">Study Pal is thinking about your explanation…</span>`;
+    this.avatar(pending, "think");
+    try {
+      const reply = await api(`/courses/${this.courseId}/tutor/ask`, {
+        method: "POST", body: { question: explanation, session: this.session, mode: "study_pal" },
+      });
+      pending.remove();
+      if (reply.meta?.question_id && !asked.dataset.id) {
+        asked.dataset.id = reply.meta.question_id;
+        asked.insertAdjacentHTML("beforeend", this.toolsHtml("user"));
+      }
+      this.render(reply);
+      ChatList.load().then(() => this.refreshTitle()).catch(() => {});
+      if (reply.meta.state === "wrap_up") await this.endPal();
+      return reply;
+    } catch (e) {
+      pending.remove();
+      toast(e.message, "error");
+      return null;
+    }
+  },
+
+  renderPal(m) {
+    const chat = document.getElementById("chat");
+    chat.querySelector(".welcome")?.remove();
+    const meta = m.meta || {};
+    const el = document.createElement("div");
+    el.className = "msg assistant pal";
+    if (m.id) el.dataset.id = m.id;
+    const chip = (s, prefix = "") => s ? `<button type="button" class="source-chip" data-doc="${s.document_id}" data-page="${s.page}">${prefix}${esc(s.label)}</button>` : "";
+    const s = meta.summary;
+    const summary = s ? `
+      <div class="pal-summary">
+        <h4>Your explanation · ${esc(s.topic)}</h4>
+        ${s.key_epiphanies.length ? `<ul>${s.key_epiphanies.map((e) => `<li>${esc(e)}</li>`).join("")}</ul>`
+          : `<p class="muted small">Nothing settled yet. That's fine: the next round builds on this one.</p>`}
+        ${s.remaining_gaps.length ? `<h4>Worth revisiting</h4><ul>${s.remaining_gaps.map((g) => `<li>${esc(g.text)} ${chip(g.source)}</li>`).join("")}</ul>` : ""}
+        ${s.reflection_question ? `<p class="pal-reflect"><strong>To think about:</strong> ${esc(s.reflection_question)}</p>` : ""}
+        <div class="actions"><button type="button" class="btn soft" data-mode-switch="tutor">Back to Tutor</button></div>
+      </div>` : "";
+    el.innerHTML = `<div class="pal-label">Study Pal${meta.topic ? ` · ${esc(meta.topic)}` : ""}</div>
+      <div class="msg-text"></div>
+      ${!s && meta.source_hint ? `<div class="meta">${chip(meta.source_hint, "Open ")}</div>` : ""}${summary}
+      ${m.id ? `<div class="msg-tools"><button type="button" class="mtool" data-copy title="Copy" aria-label="Copy"><svg class="icon" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button></div>` : ""}`;
+    el.querySelector(".msg-text").textContent = m.content;
+    el.dataset.text = m.content;
+    this.avatar(el, s ? "done" : meta.state === "repair" ? "explain" : "listen");
+    chat.appendChild(el);
+    chat.scrollTop = chat.scrollHeight;
+    return el;
   },
 
   render(m, question = "") {
+    if (m.mode === "study_pal" && m.role === "assistant") return this.renderPal(m);
     const chat = document.getElementById("chat");
     chat.querySelector(".welcome")?.remove();
     const el = document.createElement("div");
@@ -137,6 +303,7 @@ const Tutor = {
           ${meta.style !== "deeper" ? `<button class="btn soft" data-again="deeper" title="Detailed explanation from the research agent">✦ Go deeper</button>` : ""}
           ${meta.style !== "simple" ? `<button class="btn secondary" data-again="simple">Simpler</button>` : ""}
           ${meta.style !== "example" ? `<button class="btn secondary" data-again="example">Show an example</button>` : ""}
+          ${meta.topic && this.modeInfo("study_pal") ? `<button class="btn soft" data-handoff="${esc(meta.topic)}" title="Test your understanding: explain it to Study Pal">🎓 Explain it back</button>` : ""}
           ${typeof Voice !== "undefined" && Voice.canSpeak ? `<button class="btn ghost" data-speak title="Read aloud">🔊</button>` : ""}
         </div>` : "";
       const forward = !covered && question
@@ -300,6 +467,10 @@ const Tutor = {
     if (suggest) { this.send(suggest.dataset.suggest, suggest.dataset.style || "standard"); return; }
     const again = ev.target.closest("[data-again]");
     if (again) { this.send(again.closest(".msg").dataset.question, again.dataset.again); return; }
+    const handoff = ev.target.closest("[data-handoff]");
+    if (handoff) { this.palActive = false; this.setMode("study_pal", { topic: handoff.dataset.handoff }); return; }
+    const switchTo = ev.target.closest("[data-mode-switch]");
+    if (switchTo) { this.setMode(switchTo.dataset.modeSwitch); document.getElementById("chat-input").focus(); return; }
     const fwd = ev.target.closest("[data-forward]");
     if (fwd) this.forward(fwd.dataset.forward, fwd);
     const speak = ev.target.closest("[data-speak]");
@@ -307,6 +478,7 @@ const Tutor = {
   },
 
   async send(text, style = "standard") {
+    if (this.mode === "study_pal") return this.sendPal(text);
     const input = document.getElementById("chat-input");
     const typed = text === undefined;
     const question = (text ?? input.value).trim();
@@ -415,7 +587,7 @@ const Tutor = {
   },
 
   fileUrl(f) {
-    return f.url || `/api/courses/${this.courseId}/tutor/files/${f.id}?token=${encodeURIComponent(getToken() || "")}`;
+    return f.url || `${API_BASE}/courses/${this.courseId}/tutor/files/${f.id}?token=${encodeURIComponent(getToken() || "")}`;
   },
 
   fileHtml(f, link = true) {
