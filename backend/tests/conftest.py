@@ -11,7 +11,10 @@ _server, _, _db_name = _base_url.rpartition("/")
 TEST_DB = f"{_db_name}_test"
 os.environ["DATABASE_URL"] = f"{_server}/{TEST_DB}"
 os.environ["SEED_DEMO"] = "false"
-os.environ["ANTHROPIC_API_KEY"] = ""  # tests always use deterministic offline mode
+# Hermetic tests regardless of the local .env: deterministic offline mode, no mail, no LTI secret.
+os.environ["ANTHROPIC_API_KEY"] = ""
+os.environ["LTI_SHARED_SECRET"] = ""
+os.environ["SMTP_HOST"] = ""
 os.environ["STORAGE_DIR"] = "/tmp/lernloop-test-storage"
 
 from httpx import ASGITransport, AsyncClient  # noqa: E402
@@ -76,3 +79,10 @@ async def student2(client):
 @pytest.fixture
 def course_id(database):
     return database.id
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limits():
+    from app.core.ratelimit import reset
+
+    reset()

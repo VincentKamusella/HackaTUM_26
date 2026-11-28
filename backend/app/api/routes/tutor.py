@@ -2,6 +2,7 @@ from fastapi import APIRouter, Query
 from sqlalchemy import delete, select
 
 from app.api.deps import DB, CurrentUser, course_access
+from app.core.ratelimit import rate_limit
 from app.models import TutorMessage
 from app.schemas import SearchHit, TutorAsk, TutorMessageOut
 from app.services.rag_service import answer_question, retrieve
@@ -9,7 +10,7 @@ from app.services.rag_service import answer_question, retrieve
 router = APIRouter(prefix="/courses/{course_id}", tags=["tutor"])
 
 
-@router.post("/tutor/ask", response_model=TutorMessageOut)
+@router.post("/tutor/ask", response_model=TutorMessageOut, dependencies=[rate_limit("tutor", 20)])
 async def ask_tutor(course_id: int, body: TutorAsk, user: CurrentUser, db: DB):
     course = await course_access(db, user, course_id)
     previous = await db.scalars(

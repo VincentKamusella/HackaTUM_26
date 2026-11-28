@@ -3,6 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import DB, CurrentUser, course_access, get_course_role, is_staff_role
+from app.core.ratelimit import rate_limit
 from app.models import Exercise, ExerciseAttempt, TopicLevel, User
 from app.schemas import AnswerIn, ExerciseIn, ExerciseState
 from app.services.exercise_service import (
@@ -65,7 +66,12 @@ async def topics(course_id: int, user: CurrentUser, db: DB):
     return [{**t, "level": round(levels.get(t["name"], 2.0), 2)} for t in await course_topics(db, course_id)]
 
 
-@router.post("/courses/{course_id}/exercises", response_model=ExerciseState, status_code=201)
+@router.post(
+    "/courses/{course_id}/exercises",
+    response_model=ExerciseState,
+    status_code=201,
+    dependencies=[rate_limit("exercise", 15)],
+)
 async def new_exercise(course_id: int, body: ExerciseIn, user: CurrentUser, db: DB):
     course = await course_access(db, user, course_id)
     exercise = await create_exercise(db, course, user.id, body.topic, body.document_id, body.page)
@@ -105,7 +111,7 @@ async def next_hint(exercise_id: int, user: CurrentUser, db: DB):
     return await _state(db, exercise, attempt, user)
 
 
-@router.post("/exercises/{exercise_id}/check", response_model=ExerciseState)
+@router.post("/exercises/{exercise_id}/check", response_model=ExerciseState, dependencies=[rate_limit("check", 20)])
 async def check_answer(exercise_id: int, body: AnswerIn, user: CurrentUser, db: DB):
     exercise = await _exercise(db, user, exercise_id)
     attempt = await get_attempt(db, exercise, user.id)

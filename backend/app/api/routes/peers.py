@@ -6,6 +6,7 @@ from sqlalchemy import delete, select
 
 from app.api.deps import DB, CurrentUser, course_access
 from app.api.routes.exercises import _exercise
+from app.core.ratelimit import rate_limit
 from app.models import StudyGroupOptIn
 from app.services import llm
 from app.services.peer_service import ALLOWED_IMAGE_TYPES, MAX_IMAGE_BYTES, analyze_photo, study_matches
@@ -13,7 +14,7 @@ from app.services.peer_service import ALLOWED_IMAGE_TYPES, MAX_IMAGE_BYTES, anal
 router = APIRouter(tags=["peers"])
 
 
-@router.post("/exercises/{exercise_id}/photo")
+@router.post("/exercises/{exercise_id}/photo", dependencies=[rate_limit("photo", 5)])
 async def photo_feedback(exercise_id: int, user: CurrentUser, db: DB, file: Annotated[UploadFile, File()]):
     """Fehleranalyse per Foto: first wrong step of a handwritten solution, without revealing the solution."""
     exercise = await _exercise(db, user, exercise_id)

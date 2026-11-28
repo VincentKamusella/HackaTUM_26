@@ -9,6 +9,7 @@ from sqlalchemy import select, update
 from app.api.deps import DB, CurrentUser, course_access, get_course_role, is_staff_role
 from app.api.routes.documents import user_from_header_or_query
 from app.core.events import hub
+from app.core.ratelimit import rate_limit
 from app.models import (
     Cluster,
     Course,
@@ -41,7 +42,12 @@ async def _material(db, user, material_id: int, *, staff: bool = False) -> Mater
     return material
 
 
-@router.post("/clusters/{cluster_id}/materials", response_model=MaterialOut, status_code=201)
+@router.post(
+    "/clusters/{cluster_id}/materials",
+    response_model=MaterialOut,
+    status_code=201,
+    dependencies=[rate_limit("generate", 10)],
+)
 async def generate_for_cluster(cluster_id: int, body: GenerateIn, user: CurrentUser, db: DB):
     cluster = await db.get(Cluster, cluster_id)
     if not cluster:
@@ -56,7 +62,12 @@ class ExamIn(BaseModel):
     duration_minutes: int = Field(default=90, ge=30, le=240)
 
 
-@router.post("/courses/{course_id}/materials/exam", response_model=MaterialOut, status_code=201)
+@router.post(
+    "/courses/{course_id}/materials/exam",
+    response_model=MaterialOut,
+    status_code=201,
+    dependencies=[rate_limit("generate", 10)],
+)
 async def generate_mock_exam(course_id: int, user: CurrentUser, db: DB, body: ExamIn | None = None):
     """Probeklausur with coverage matrix (learning objectives × Bloom levels)."""
     course = await course_access(db, user, course_id, staff=True)
@@ -65,7 +76,12 @@ async def generate_mock_exam(course_id: int, user: CurrentUser, db: DB, body: Ex
     return material
 
 
-@router.post("/courses/{course_id}/materials/tutorial", response_model=MaterialOut, status_code=201)
+@router.post(
+    "/courses/{course_id}/materials/tutorial",
+    response_model=MaterialOut,
+    status_code=201,
+    dependencies=[rate_limit("generate", 10)],
+)
 async def generate_tutorial_sheet(course_id: int, user: CurrentUser, db: DB):
     """Tutoriumsblatt + run sheet from this week's top problem clusters."""
     course = await course_access(db, user, course_id, staff=True)
@@ -89,7 +105,12 @@ class VariantsIn(BaseModel):
     count: int = Field(default=3, ge=1, le=8)
 
 
-@router.post("/courses/{course_id}/materials/variants", response_model=MaterialOut, status_code=201)
+@router.post(
+    "/courses/{course_id}/materials/variants",
+    response_model=MaterialOut,
+    status_code=201,
+    dependencies=[rate_limit("generate", 10)],
+)
 async def generate_task_variants(course_id: int, body: VariantsIn, user: CurrentUser, db: DB):
     """Aufgaben-Varianten: several versions of one task with solution and grading scheme."""
     course = await course_access(db, user, course_id, staff=True)

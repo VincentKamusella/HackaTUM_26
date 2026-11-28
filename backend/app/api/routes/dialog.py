@@ -1,13 +1,14 @@
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import DB, CurrentUser, course_access
+from app.core.ratelimit import rate_limit
 from app.schemas import DialogReply, DialogStart, TutorMessageOut
 from app.services import dialog_service
 
 router = APIRouter(prefix="/courses/{course_id}/dialog", tags=["dialog"])
 
 
-@router.post("", status_code=201)
+@router.post("", status_code=201, dependencies=[rate_limit("dialog-start", 10)])
 async def start_dialog(course_id: int, body: DialogStart, user: CurrentUser, db: DB):
     """Feynman mode or oral exam simulator."""
     course = await course_access(db, user, course_id)
@@ -15,7 +16,7 @@ async def start_dialog(course_id: int, body: DialogStart, user: CurrentUser, db:
     return {"session": session, "message": TutorMessageOut.model_validate(message)}
 
 
-@router.post("/{session}", response_model=TutorMessageOut)
+@router.post("/{session}", response_model=TutorMessageOut, dependencies=[rate_limit("dialog", 30)])
 async def reply(course_id: int, session: str, body: DialogReply, user: CurrentUser, db: DB):
     course = await course_access(db, user, course_id)
     try:

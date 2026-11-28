@@ -4,6 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import DB, CurrentUser, course_access, get_course_role, is_staff_role
 from app.core.events import hub
+from app.core.ratelimit import rate_limit
 from app.models import Chunk, Document, Question, User, Vote
 from app.schemas import QuestionIn, QuestionOut, SimilarQuestion
 from app.services.clustering_service import assign_question, question_embedding
@@ -80,7 +81,12 @@ async def _page_heading(db: AsyncSession, document_id: int, page: int) -> str:
     return heading or ""
 
 
-@router.post("/courses/{course_id}/questions", response_model=QuestionOut, status_code=201)
+@router.post(
+    "/courses/{course_id}/questions",
+    response_model=QuestionOut,
+    status_code=201,
+    dependencies=[rate_limit("question", 20)],
+)
 async def create_question(course_id: int, body: QuestionIn, user: CurrentUser, db: DB):
     course = await course_access(db, user, course_id)
     heading = ""
