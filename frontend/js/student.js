@@ -17,6 +17,7 @@ function openSource(docId, page) {
   renderShell(user, course, nav);
 
   Tutor.init(course.id);
+  StudyPal.init(course.id);
   Slides.init();
   Voice.courseId = course.id;
   setupTutorVoice();

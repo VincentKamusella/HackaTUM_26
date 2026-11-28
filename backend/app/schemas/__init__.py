@@ -287,5 +287,17 @@ class DialogStart(BaseModel):
     topic: str = Field(min_length=2, max_length=256)
 
 
+class StudyPalStart(BaseModel):
+    topic: str = Field(min_length=2, max_length=256)
+    depth: str = Field(default="solid", pattern="^(rough|solid|almost_exam_ready)$")
+    language: str = Field(default="en", pattern="^[a-z]{2}$")
+    document_id: int | None = None  # the slide the student has open, optional
+    page: int | None = None
+
+
+class StudyPalReply(BaseModel):
+    text: str = Field(min_length=1, max_length=6000)
+
+
 class DialogReply(BaseModel):
     text: str = Field(min_length=1, max_length=6000)

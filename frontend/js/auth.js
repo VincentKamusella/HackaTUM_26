@@ -24,7 +24,7 @@ const ROLE_NAMES = { student: "Student", tutor: "Tutor", lecturer: "Lecturer" };
 function renderShell(user, course, nav) {
   const sidebar = document.getElementById("sidebar");
   sidebar.innerHTML = `
-    <a href="/index.html" class="brand" style="text-decoration:none">Lern<span>Loop</span></a>
+    <a href="/index.html" class="brand" style="text-decoration:none">Del<span>ta</span></a>
     <a class="course-chip" href="/index.html" title="Switch course"><strong>${esc(course.code)}</strong>
       <small>${esc(course.title)}</small></a>
     <nav class="nav" aria-label="Main">

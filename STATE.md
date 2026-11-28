@@ -2,7 +2,7 @@
 
 Working name: **Delta**. The concept is in [README.md](README.md). This file describes what is built, how to run it and how to demo it.
 
-Last updated after iteration 32.
+Last updated after iteration 33.
 
 ## How to run
 
@@ -136,6 +136,7 @@ Offline, the diagnosis matches the typed steps against the typical mistakes stor
 | 30 | Amazon Bedrock backend with per-agent models; Bedrock API key detection | done |
 | 31 | OpenRouter backend for single agents (`openrouter:` models); research agent on Claude Opus 5.5 via OpenRouter, other agents on Haiku 5.5 under the hackathon account policy | done |
 | 32 | Renamed to Delta; deployment: static frontend on Vercel (`vercel.json`, `BACKEND_URL`), backend + pgvector + volume on Railway (`backend/railway.json`), configurable CORS, `$PORT` | done |
+| 33 | Study Pal MVP: Tutor/Study Pal switch in the AI tutor; silent analysing-agent check per explanation, four-step repair ladder, peer-voice guardrails, truthful summary, private gap signals (`agents/study_pal.py`, `/study-pal` API) | done |
 
 ## Features by role
 
@@ -177,6 +178,20 @@ Offline, the diagnosis matches the typed steps against the typical mistakes stor
 - **Live, Insights**: confusion gauge; misconceptions from clusters, the analysing agent, practice and Feynman mode; weekly digest.
 - **Materials & approval**: drafts, publish, reject, unpublish, PPTX export in the lecturer's template, mock exam with coverage matrix, tutorial sheet, task variants.
 - **Knowledge base**: upload, preview, homework toggle, learned style profile. Old exams become practice tasks.
+
+## Study Pal (iteration 33)
+
+The AI tutor view has a **Tutor | Study Pal** switch in its header. Study Pal follows [chatbot_harness.md](chatbot_harness.md) (A6, B3–B5):
+
+- **Start:** topic (suggestions from the course topics), depth (*Rough*, *Solid*, *Almost exam-ready*), optionally the slide that is open. Topics not in the material get an honest "can't find" and no lecture.
+- **Each student turn** runs two harnessed agents:
+  - `study_pal_analyst` (analysing agent's model) checks the explanation against the course sources and returns verdicts per claim; a guardrail turns every uncited verdict into `uncertain`.
+  - `study_pal` (tutor model) phrases one peer reply; guardrails enforce peer voice (no Markdown, at most four sentences), no generic praise, exactly one question in probe and repair turns, and ideas only on graded work.
+- **Turn policy:** sound explanation → one extension question; gap or stuck → repair levels 1–4 (at most one level per turn) → then the slide; wrap-up only after two substantive turns.
+- **Summary:** only claims the student demonstrated (in their words), gaps with slide links, at most one reflection question. With two or more substantive turns, misconceptions and unexplained gaps go into the student's private problems (no raw text).
+- **Privacy:** sessions are `tutor_messages` with mode `study_pal`, never in the tutor chat list; the API returns only the reply, state and a source hint.
+- **Languages:** offline templates in English and German; with a model, the student's language.
+- **Not yet:** voice replies (input by mic works), the oral exam simulator (orphaned since the Study view was removed), concept-map state updates from Study Pal.
 
 ## Agent layer
 

@@ -56,6 +56,10 @@
               <button type="button" class="tbtn tmain-open" id="tchat-new-head" aria-label="New chat" title="New chat">
                 <svg class="icon" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
               <div class="tmain-title" id="tchat-title" title="Double-click to rename">New chat</div>
+              <div class="segmented mode-switch" id="chat-mode" role="group" aria-label="Chat mode">
+                <button type="button" data-value="tutor" class="active" title="Explanations with sources">Tutor</button>
+                <button type="button" data-value="study_pal" title="You explain, Study Pal asks">Study Pal</button>
+              </div>
               <button type="button" class="tbtn" id="tchat-head-menu" aria-label="Chat options" title="Chat options">
                 <svg class="icon" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg></button>
               <button class="hidden" id="voice-mode" aria-hidden="true" tabindex="-1">Voice</button>
@@ -72,6 +76,32 @@
               <button type="button" class="btn secondary icon-only mic" id="chat-mic" title="Speak your question"><svg class="icon" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v4"/></svg></button>
               <button class="btn" type="submit" id="chat-send">Send <svg class="icon" viewBox="0 0 24 24"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/></svg></button>
             </form>
+            <!-- Study Pal: the student explains, a curious peer asks one question at a time -->
+            <div class="pal hidden" id="pal">
+              <form class="pal-setup card" id="pal-setup">
+                <h3>Explain it to Study Pal</h3>
+                <p class="muted">You explain a topic you have already looked at; Study Pal asks one question at a time, like a curious friend in your study group. It won't lecture, and you'll see where your understanding has gaps.</p>
+                <label class="field"><span>Topic</span>
+                  <input id="pal-topic" list="pal-topics" required minlength="2" placeholder="e.g. Bellman-Ford" autocomplete="off"></label>
+                <datalist id="pal-topics"></datalist>
+                <div class="field"><span>How well do you know it?</span>
+                  <div class="segmented" id="pal-depth" role="group" aria-label="How well do you know it?">
+                    <button type="button" data-value="rough">Rough</button>
+                    <button type="button" data-value="solid" class="active">Solid</button>
+                    <button type="button" data-value="almost_exam_ready">Almost exam-ready</button>
+                  </div></div>
+                <label class="pal-slide hidden" id="pal-slide-row"><input type="checkbox" id="pal-slide"> Start from the slide I have open</label>
+                <div class="row"><button class="btn" type="submit" id="pal-start">Start explaining</button></div>
+              </form>
+              <div id="pal-chat" class="chat hidden" aria-live="polite"></div>
+              <div class="pal-summary hidden" id="pal-summary"></div>
+              <form id="pal-form" class="composer hidden">
+                <textarea id="pal-input" rows="1" placeholder="Explain it in your own words…" aria-label="Your explanation"></textarea>
+                <button type="button" class="btn secondary icon-only mic" id="pal-mic" title="Explain by voice" aria-label="Explain by voice"><svg class="icon" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v4"/></svg></button>
+                <button class="btn" type="submit" id="pal-send">Send</button>
+                <button type="button" class="btn ghost" id="pal-end" title="End the session and see your summary">End</button>
+              </form>
+            </div>
           </section>
         </div>
       </section>
@@ -184,6 +214,7 @@
   <script src="/js/delia.js"></script>
   <script src="/js/tutor-chats.js?v=1"></script>
   <script src="/js/tutor.js?v=chats2"></script>
+  <script src="/js/studypal.js"></script>
   <script src="/js/exam.js"></script>
   <script src="/js/conceptmap.js"></script>
   <script src="/js/exercises.js"></script>

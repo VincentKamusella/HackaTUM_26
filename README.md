@@ -49,7 +49,7 @@ Every agent runs inside the same harness:
   - Every cited source opens the exact slide. Understanding and general questions go directly into the chat; there are no per-slide question buttons.
   - The tutor knows the student's open problems and addresses them directly ("📌 Your focus").
   - Delia, the tutor's mascot (a brush-stroke Δ), shows what the agent is doing: listening, thinking, found the wrong step, gap closed.
-- **Study Pal mode.** The student explains a topic they already know a bit, and Study Pal asks the questions a smart non-expert would ask, one at a time. A shaky explanation gets a four-step help ladder (where I got lost, a narrower question, a minimal hint, the misconception named), and the student always explains again. The session ends with the student's own key insights and the gaps to revisit. It builds on the existing Feynman mode; see [chatbot_harness.md](chatbot_harness.md).
+- **Study Pal mode.** The student explains a topic they already know a bit, and Study Pal asks the questions a smart non-expert would ask, one at a time. A shaky explanation gets a four-step help ladder (where I got lost, a narrower question, a minimal hint, the misconception named), and the student always explains again. The session ends with the student's own key insights and the gaps to revisit, and real gaps flow into the student's private focus. Switch between Tutor and Study Pal at the top of the AI tutor; see [chatbot_harness.md](chatbot_harness.md).
 - **Real exam practice with feedback.**
   - The old exam is parsed into tasks and subtasks with points and official solutions.
   - Students answer each subtask and get graded feedback with half points, without the solution being revealed.
