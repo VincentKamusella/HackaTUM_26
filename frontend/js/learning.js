@@ -27,6 +27,33 @@ const Learning = {
     this.cards = due.cards;
     this.stats = due.stats;
     this.renderCard(false);
+    this.renderGroup(await api(`/courses/${this.courseId}/study-groups`));
+  },
+
+  renderGroup(data) {
+    const el = document.getElementById("study-group");
+    el.innerHTML = data.opted_in ? `
+      <div class="row between"><span class="badge success">Du bist sichtbar für Lerngruppen${data.note ? `: ${esc(data.note)}` : ""}</span>
+        <button class="btn ghost small" data-group="out">Nicht mehr teilnehmen</button></div>
+      <ul class="list">${data.matches.length ? data.matches.map((m) => `
+        <li><strong>${esc(m.name)}</strong> ${m.note ? `<span class="small muted">· ${esc(m.note)}</span>` : ""}
+          <div class="small">${m.they_can_help_with.length ? `Kann dir helfen bei: ${m.they_can_help_with.map(esc).join(", ")}` : ""}
+          ${m.you_can_help_with.length ? `<br>Du kannst helfen bei: ${m.you_can_help_with.map(esc).join(", ")}` : ""}</div></li>`).join("")
+        : `<li class="empty small">Noch keine passenden Teilnehmenden. Schau später wieder vorbei.</li>`}</ul>` : `
+      <form class="row" data-group="in">
+        <input id="group-note" placeholder="Wann/wo? z. B. Mo abends, Bibliothek" style="flex:1" maxlength="200">
+        <button class="btn" type="submit">Mitmachen</button>
+      </form>`;
+    el.querySelector('[data-group="in"]')?.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      this.renderGroup(await api(`/courses/${this.courseId}/study-groups/opt-in`, {
+        method: "POST", body: { note: document.getElementById("group-note").value },
+      }));
+    });
+    el.querySelector('[data-group="out"]')?.addEventListener("click", async () => {
+      await api(`/courses/${this.courseId}/study-groups/opt-in`, { method: "DELETE" });
+      this.renderGroup({ opted_in: false, matches: [] });
+    });
   },
 
   renderPlan(plan) {

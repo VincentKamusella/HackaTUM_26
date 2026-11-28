@@ -320,3 +320,15 @@ class FlashcardReview(Base):
     interval_days: Mapped[float] = mapped_column(Float, default=0.0)
     repetitions: Mapped[int] = mapped_column(Integer, default=0)
     due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class StudyGroupOptIn(TimestampMixin, Base):
+    """Explicit consent to be matched (and shown by name) to other opted-in students."""
+
+    __tablename__ = "study_group_optins"
+    __table_args__ = (UniqueConstraint("user_id", "course_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"))
+    note: Mapped[str] = mapped_column(String(200), default="")  # e.g. "Mo/Mi abends, Bibliothek"

@@ -12,6 +12,9 @@ const Exercises = {
       if (b) withBusy(b, () => this.generate(b.dataset.topic, Number(b.dataset.doc), Number(b.dataset.page)));
     });
     document.getElementById("exercise-card").addEventListener("click", (ev) => this.onClick(ev));
+    document.getElementById("exercise-card").addEventListener("change", (ev) => {
+      if (ev.target.id === "photo-input" && ev.target.files[0]) this.checkPhoto(ev.target.files[0]);
+    });
     this.loadTopics();
   },
 
@@ -72,9 +75,27 @@ const Exercises = {
         <button class="btn ghost" data-act="solution" ${done || (e.hints.length < e.hints_total && e.correct === null) ? "disabled" : ""}
           title="Erst nach allen Tipps oder einem Lösungsversuch">Lösung zeigen</button>
         <button class="btn ghost" data-act="again">Neue Aufgabe</button>
+        <label class="btn ghost" title="Handschriftliche Lösung fotografieren: findet den ersten falschen Schritt">
+          📷 Foto prüfen<input type="file" accept="image/*" capture="environment" id="photo-input" hidden></label>
       </div>
+      <div id="photo-result"></div>
       ${done ? `<div class="solution"><strong>Musterlösung</strong>${md(e.solution)}</div>` : ""}
       <p class="small muted" style="margin-top:8px">Quellen: ${sourceChips(e.sources)}</p>`;
+  },
+
+  async checkPhoto(file) {
+    const box = document.getElementById("photo-result");
+    box.innerHTML = `<p class="small muted"><span class="spinner"></span> Foto wird analysiert…</p>`;
+    const form = new FormData();
+    form.append("file", file);
+    try {
+      const r = await api(`/exercises/${this.current.id}/photo`, { method: "POST", form });
+      box.innerHTML = `<div class="feedback ${r.all_correct ? "ok" : "nok"}">
+        ${r.all_correct ? "✓ Alle Schritte sehen richtig aus." : `<strong>Schritt ${r.first_error_step}:</strong> ${esc(r.error_description)}<br>💡 ${esc(r.hint)}`}
+        <details class="small"><summary>Erkannte Schritte</summary>${md(r.transcription)}</details></div>`;
+    } catch (e) {
+      box.innerHTML = `<div class="feedback nok">${esc(e.message)}</div>`;
+    }
   },
 
   async onClick(ev) {

@@ -42,6 +42,7 @@ Tests: `docker compose exec backend pytest -q`
 | 13 | Feynman mode, oral exam simulator | done |
 | 14 | Flashcards (SM-2), knowledge map, exam countdown plan | done |
 | 15 | Misconception detection, weekly digest | done |
+| 16 | Photo error analysis, study-group matching | done |
 
 ## Current state
 
@@ -83,6 +84,8 @@ Tests: `docker compose exec backend pytest -q`
 - Local `backend/.venv` (gitignored) for IDE import resolution: `uv venv backend/.venv && uv pip install -r backend/requirements.txt`.
 - Learning tools (`services/learning_service.py`, tab "Lernplan"): cloze flashcards built automatically at ingestion from content slides, reviewed with SM-2 (again/hard/good/easy). Knowledge map: content slides as topics in lecture columns, prerequisite edges (consecutive slides + cross-lecture term mentions, or Claude), mastery from exercise level minus the student's own questions/markers; weak prerequisites of weak topics are flagged "Grundlage fehlt". Exam countdown: topics ranked by exam relevance × gap, weak foundations first, spread over the days until `course.exam_date` with reviews after 3 and 7 days and a mock exam on the last day.
 - Insights (`services/insights_service.py`, tab "Denkfehler & Digest"): misconceptions aggregated from Claude's cluster analysis, exercise topics where ≥50 % of attempts end without an own solution, and Feynman-mode findings. Weekly digest (top problems, misconceptions, pending approvals, published material, time saved) as JSON, email-ready HTML preview, and SMTP delivery when `SMTP_HOST` is configured (else 501).
+- Photo error analysis (`POST /api/exercises/{id}/photo`, "📷 Foto prüfen"): Claude vision transcribes the handwritten steps and names the first wrong step plus a hint, never the solution. Needs `ANTHROPIC_API_KEY` (offline: 503 with explanation).
+- Study groups (`/api/courses/{id}/study-groups`): explicit opt-in (privacy), matches opted-in peers by complementary topic mastery ("kann dir helfen bei" / "du kannst helfen bei"); opt-out removes visibility immediately.
 - Tests: separate `lernloop_test` DB, recreated per run (`backend/tests/conftest.py`).
 
 ## Known limitations
