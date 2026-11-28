@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     stt_model: str = "base"  # faster-whisper model for the mic buttons (tiny | base | small)
 
     # RAG thresholds (cosine similarity, hashing embeddings)
+    # The chatbot gets the whole knowledge base as context when it fits this many characters (about 4 per
+    # token); a larger course is given as table of contents plus the pages closest to the question.
+    tutor_context_chars: int = 120_000
     retrieval_top_k: int = 5
     retrieval_min_score: float = 0.12
     cluster_threshold: float = 0.3

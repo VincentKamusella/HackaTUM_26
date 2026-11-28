@@ -110,7 +110,7 @@ Offline, the diagnosis matches the typed steps against the typical mistakes stor
    - a worked example from the old exam
    - pitfalls
 4. **Persona switch.** Switch to *Strict*: the answer ends with the exact notation. Switch to *Study buddy*: a relaxed tone.
-5. **Out of scope.** "How do I bake a cake?" gets an honest "not in the material" and a button to ask the teaching team privately.
+5. **Not in the material.** A question the course does not cover (e.g. the Coriolis force in a course without slides on it) is explained anyway, with one sentence saying it is not in the uploaded material, the badge *Not from your course material* and a button to ask the teaching team privately.
 6. **Exam practice → Task 2 or 3.**
    - "What you need" lists the topics and their status.
    - Answer the subtasks and get points and feedback without the solution.
@@ -157,11 +157,12 @@ Offline, the diagnosis matches the typed steps against the typical mistakes stor
   - tracked problems: severity, evidence, *Review slide*, *Explain it to me*, *I've got it*
   - exam readiness per real task, next steps, approved material from the lecturer
 - **AI tutor**:
-  - answers only from the course material with `[S1]` citations and source chips
+  - a normal chatbot that knows the whole course: it answers every question; what the course covers comes from the material with `[S1]` citations and source chips
+  - with a model every question is sent to it with the whole knowledge base as context (`services/course_context.py`, budget `TUTOR_CONTEXT_CHARS`, default 120 000 characters; a larger course gets the full table of contents plus the closest pages). What the course does not cover is explained from the model's own knowledge: it says so once per conversation, the answer gets the badge *Not from your course material*, and the private hand-off stays available. It never refuses because a topic is missing. The verifier checks only the statements that cite a course source. Offline the slide search decides as before and out-of-material questions get the fixed "not covered"
   - verification badge, research badge, focus badge
   - follow-ups: *Go deeper*, *Simpler*, *Show an example*
   - homework mode (hints only), mic and hands-free voice mode, read-aloud
-  - "not covered" answers offer a private question to the teaching team
+  - answers that are not from the course material offer a private question to the teaching team
   - **Knowledge map note** under an answer: when the exchange shows a gap, the analysing agent files it on the map (deepest fitting node, or a new one) and says so; *Yes, that's it* keeps it, *No, not really* takes it back, *Show on my map* opens the node
 - **Slide popup**: source chips anywhere open the cited page; arrow keys page through the document.
 - **Exam practice**:
@@ -304,7 +305,8 @@ backend/app/
     openrouter.py           OpenRouter Chat Completions: same contract, for roles set to openrouter:<model>
     embedding_service.py    local hashing embeddings, tokenizer (EN/DE), keywords
     document_processor.py   PDF/PPTX/TXT/transcript extraction, chunking, style + accent colour
-    rag_service.py          retrieval (IDF, BM25 rerank, query expansion), coverage gate, lexical verification
+    rag_service.py          retrieval (IDF, BM25 rerank, query expansion), coverage gate (offline only), lexical verification
+    course_context.py       the whole knowledge base as chatbot context: full text or table of contents + closest pages
     clustering_service.py   slide-grounded clustering, priorities (questions + comments), re-clustering
     exam_practice.py        old exam -> tasks/subtasks/solutions/topics, hints
     agent_service.py        material prompts and offline drafts (run through the assistant harness)
@@ -346,6 +348,7 @@ frontend/
   - The Bedrock and Claude API paths are tested only with simulated responses; they have not run against the live services. GPT-6.2 Sol's client-side tool calling on Converse is not confirmed by the AWS model card; if it fails, the tutor falls back to its offline policy (see the backend log).
 - **Research for the map has no web access.** The lecturer's description of extra sources is outlined from the model's own knowledge and labelled as such; it says so when it does not know a source. A real web or book fetch by the research agent is not built.
 - **Map build job** state is kept in memory (lost on a backend restart; the draft nodes already written stay). Offline the draft is only an outline from slide headings.
+- **Whole-course context costs tokens.** Each tutor question sends the complete knowledge base (demo courses: 5 000 to 21 000 characters). Study Pal still picks its topic with the slide search and does not use the whole-course context.
 - **Gap detection offline** is heuristic: confusion words, repeated questions, key terms and numbers of the official solution. It can over- or under-report. Students can mark problems as solved or reopen them.
 - **Exam parsing** expects the "Task N: … (P points)" / "a) …" / "Solution a): …" layout of the seeded exam. Other layouts need Claude or a manual edit.
 - **Research notes** are generated on the first "Go deeper" for a topic and cached. There is no automatic refresh after new uploads yet (delete the rows in `research_notes` to regenerate).

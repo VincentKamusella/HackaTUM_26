@@ -23,7 +23,7 @@ from app.services.document_processor import SUPPORTED_SUFFIXES, storage_root, st
 
 router = APIRouter(tags=["exam practice folders"])
 
-MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+MAX_UPLOAD_BYTES = 200 * 1024 * 1024
 PRIVATE_TYPES = {
     ".pdf": "application/pdf",
     ".png": "image/png",
@@ -313,7 +313,7 @@ async def upload(
     suffix = Path(file.filename or "").suffix.lower()
     data = await file.read()
     if len(data) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "File too large (max. 50 MB)")
+        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "File too large (max. 200 MB)")
     if folder.owner_id is None:
         if suffix not in SUPPORTED_SUFFIXES:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Format {suffix or '?'} not supported (PDF, PPTX, TXT, MD)")

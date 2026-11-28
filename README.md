@@ -34,7 +34,7 @@ Every agent runs inside the same harness:
 
 | Agent | Job | Guardrails |
 |---|---|---|
-| **Chatbot** (one agent, one harness) | Two modes, selectable in the AI tutor tab and switchable within a chat. **Tutor**: answers only from the course material, asks first, explains from intuition to the formal side to an example, and cites every statement with its slide. **Study Pal**: the student explains a topic, and the chatbot acts as a curious peer that asks one question at a time and never lectures. Specified in [chatbot_harness.md](chatbot_harness.md). | Valid citations only. A second model verifies every claim against the sources. Homework only gets hints. Study Pal: one question per turn, no generic praise, a summary with only what the student showed. |
+| **Chatbot** (one agent, one harness) | Two modes, selectable in the AI tutor tab and switchable within a chat. **Tutor**: a normal chatbot that knows the whole course. It answers every question; course topics come from the course material, anything else is explained from general knowledge and marked as not from the course. It asks first, explains from intuition to the formal side to an example, and cites every statement with its slide. **Study Pal**: the student explains a topic, and the chatbot acts as a curious peer that asks one question at a time and never lectures. Specified in [chatbot_harness.md](chatbot_harness.md). | Valid citations only. A second model verifies every claim against the sources. Homework only gets hints. Study Pal: one question per turn, no generic praise, a summary with only what the student showed. |
 | **Research agent** | For each lecture topic, gathers everything the course says: slides, the lecturer's own words in the recordings, old exam tasks with official solutions, typical mistakes. Rewrites it as a clearer study note. It explains the lecture better and adds nothing new. The tutor uses these notes for "Go deeper". | Every item cites lecture sources that back its wording. No formula or symbol the lecture does not use. No vocabulary from outside the course. |
 | **Analysing agent** | Finds out what a student does not know yet. Each tutor question, Study Pal explanation and exam answer is evidence for a gap or misconception. For an uploaded solution it finds the first wrong step, the error type (slip, gap, misconception, follow-on) and the missing skill on the knowledge map, and re-solves the task itself to check. Tracks all of it per student and checks readiness for each real exam task. Never talks to the student directly. | Problem descriptions never contain names. Grading feedback never reveals results of the official solution. Verdict and score stay consistent. |
 | **Teaching-assistant agent** | Supports the teaching staff. It labels problem clusters and drafts explanatory slides, exercises, FAQ entries, mock exams, tutorial sheets and task variants in the lecturer's style. | Drafts must cite lecture sources and never name a student. Nothing is published without the lecturer's approval. |
@@ -94,7 +94,7 @@ Every agent runs inside the same harness:
 
 ## 6. Rules and integrity
 
-- **Lecture only.** The tutor and the research agent use only the uploaded course material, so they do not teach a different notation or method. Questions outside the material get an honest "not covered", with the option to ask the teaching team privately.
+- **Course first.** The tutor has the whole knowledge base as context. What the course covers is explained from the material, in its notation, with the source behind every statement. What it does not cover is explained from general knowledge; the tutor says so once and the answer carries the badge "Not from your course material". The research agent uses only the uploaded material.
 - **Learning, not cheating.** Homework mode gives hints only. Exam feedback never reveals the official solution.
 - **Privacy.**
   - Questions and comments are anonymous to staff.
@@ -137,7 +137,7 @@ Browser ── nginx (static frontend, proxies /api and /ws) ── FastAPI ─�
 - Local feature-hashing embeddings in pgvector.
 - Results are re-ranked with BM25 and IDF.
 - Compound-aware query expansion.
-- A coverage gate decides when the material does not cover a question.
+- With a model, the tutor always asks it, gives it the whole knowledge base of the course as context and always answers. A second model checks the statements that cite a course source. Without a model a slide search decides, and questions outside the material get a fixed "not covered".
 - Every chunk keeps its document, page or slide, and recording timestamp.
 
 **Models.** Each agent runs on its own model, chosen per agent in the configuration, on Amazon Bedrock or OpenRouter (or one model for all on the Claude API). The current setup puts the stronger models where quality matters most and a low-cost model where the work is cached:

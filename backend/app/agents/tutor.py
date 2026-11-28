@@ -1,9 +1,17 @@
-"""Tutor mode of the chatbot (agents/chatbot.py): answers questions strictly from the course material.
+"""Tutor mode of the chatbot (agents/chatbot.py): a normal chatbot that knows the whole course.
 
-Per turn: retrieve lecture sources -> (homework? only hints) -> look at the student's tracked problems
-on the topic -> for "Go deeper" pull the research agent's note -> answer in the chosen persona and
-style -> guardrails (valid citations, grounding check, homework leak check) -> the analysing agent
-records what the question reveals.
+Every question goes to the model and every question gets an answer. The model has the whole knowledge base
+of the course as context (services/course_context.py). Where the course covers the question, the answer is
+built on the material and cites it. Where it does not, the model explains from its own knowledge and says
+once that this is not in the uploaded material. It never refuses because a topic is missing.
+
+Per turn: load the course -> (homework? only hints) -> look at the student's tracked problems on the
+topic -> for "Go deeper" pull the research agent's note -> answer in the chosen persona and style ->
+guardrails (valid citations, grounding check, homework leak check) -> the analysing agent records what the
+question reveals.
+
+Without a model (offline mode, or when the model call fails) the old policy applies: a slide search decides,
+and the answer is assembled from the slides it finds.
 """
 
 import base64
@@ -26,8 +34,9 @@ from app.agents.tools import (
     source_block,
     sources,
 )
+from app.core.config import get_settings
 from app.models import Course, ResearchNote
-from app.services import llm
+from app.services import course_context, llm
 from app.services.agent_service import split_task
 from app.services.embedding_service import tokenize
 from app.services.rag_service import (
@@ -51,8 +60,7 @@ PERSONAS = {
     },
     "friend": {
         "label": "Study buddy",
-        "prompt": "Act as a friendly fellow student: relaxed and encouraging, simple words, but still precise "
-        "and strictly based on the sources.",
+        "prompt": "Act as a friendly fellow student: relaxed and encouraging, simple words, but still precise.",
         "intro": "Okay, let's sort this out together 🙂",
     },
     "strict": {
@@ -65,8 +73,14 @@ PERSONAS = {
 
 
 class TutorAnswer(BaseModel):
-    covered: bool = Field(description="False if the sources do not contain the answer")
-    answer: str = Field(description="Markdown answer; every factual statement cites a source like [S1]")
+    covered: bool = Field(
+        description="True if the answer rests mainly on the course material; False if it rests mainly on your "
+        "own knowledge because the course does not cover the question"
+    )
+    answer: str = Field(
+        description="Markdown answer to what the student asked. Statements taken from the course material cite "
+        "their source like [S1]; statements from your own knowledge carry no citation"
+    )
     used_sources: list[str] = Field(description="Refs of sources actually used, e.g. ['S1', 'S3']")
 
 
@@ -96,10 +110,22 @@ async def _grounded(ctx: RunContext, out: TutorAnswer) -> GuardrailResult:
     hits = sources(ctx)
     result = None
     if ctx.data.get("engine") == "llm":
+        # the run may hold the whole course: the verifier gets the pages the answer cites (else the best matches)
+        cited = sorted({int(r[1:]) for r in re.findall(r"S\d+", out.answer)})
+        pairs = [(f"S{i}", hits[i - 1]) for i in cited if 0 < i <= len(hits)]
+        if not pairs:
+            best = {h.chunk_id for h in ctx.data.get("hits", [])[:5]}
+            pairs = [(f"S{i}", h) for i, h in enumerate(hits, 1) if h.chunk_id in best] or [
+                (f"S{i}", h) for i, h in enumerate(hits[:5], 1)
+            ]
         result = await llm.structured(
-            "You are a strict fact checker. Check whether every statement of the answer is backed by the sources. "
-            "General transitions and questions to the student are allowed.",
-            f"SOURCES:\n{source_block([(f'S{i}', h) for i, h in enumerate(hits, 1)])}\n\nANSWER:\n{out.answer}",
+            "You are a strict fact checker. The answer mixes statements that cite a course source such as [S2] with "
+            "statements from the tutor's own knowledge, which carry no citation. Check only the cited statements: "
+            "is each one backed by the source it cites? Uncited statements, transitions and questions to the "
+            "student are allowed and are not your concern. If a cited statement is not backed, list it and return "
+            "corrected_answer: the same answer with only that statement corrected or its citation removed, "
+            "everything else unchanged.",
+            f"SOURCES:\n{source_block(pairs)}\n\nANSWER:\n{out.answer}",
             Verification,
             effort="low",
         )
@@ -136,9 +162,11 @@ MODE = chatbot.register(
     chatbot.Mode(
         name="tutor",
         label="Tutor",
-        description="Explains course topics from your lecture material, with the slide behind every statement.",
-        role="You explain and answer from the numbered course sources [S#], at the student's level, and guide "
-        "towards understanding instead of solving tasks completely.",
+        description="Answers any question. Course topics come from your lecture material, with the slide behind "
+        "them; anything else is explained too and marked as not from the course.",
+        role="You are a normal, helpful chatbot that knows the whole course: its knowledge base is your context. "
+        "You answer every question at the student's level. What the course covers you explain from the numbered "
+        "course sources [S#]; what it does not cover you explain from your own knowledge and say so once.",
         tools=[SEARCH_LECTURE, READ_SLIDE, SEARCH_EXAM_TASKS, GET_RESEARCH_NOTE, GET_MY_PROBLEMS],
         guardrails=[
             Guardrail("valid_citations", "Citations must point to sources the tutor actually read.", _valid_citations),
@@ -157,19 +185,40 @@ MODE = chatbot.register(
 SPEC = chatbot.spec(MODE)
 
 
-def system_prompt(course: Course, homework: bool, style: str, persona: str) -> str:
+def system_prompt(course: Course, homework: bool, style: str, persona: str, complete: bool = True) -> str:
     profile = course.style_profile or {}
     rules = [
-        f'You are the AI tutor of the course "{course.title}".',
-        "Use only the numbered sources [S1], [S2], … from the course material and the research note. "
-        "No general knowledge. Use the tools if you need more lecture material.",
-        "Back every technical statement with its source in square brackets, e.g. [S2].",
-        "If the sources do not answer the question: set covered=false and say honestly that the course material "
-        "does not cover it. Do not guess.",
-        "Guide towards understanding: explain the principle, do not solve tasks completely.",
+        f'You are the AI tutor of the course "{course.title}". Talk like a normal, helpful chatbot: answer what the '
+        "student actually asks, directly and completely. Greetings, small talk and follow-ups are fine.",
+        (
+            "COURSE MATERIAL in the message is the complete knowledge base of this course: everything the lecturer "
+            "uploaded, page by page."
+            if complete
+            else "COURSE MATERIAL in the message is the complete table of contents of this course (every document, "
+            "every page heading) plus the full text of the pages closest to the question. Read further pages "
+            "with the tools before you rely on them."
+        )
+        + " From it you know what is part of the course and what is not.",
+        "Answer every question. Never refuse, deflect or only point to other material because a topic is missing "
+        "from the course material.",
+        "Where the course material covers the question, build the answer on it: use its method and notation and "
+        "back those statements with their source in square brackets, e.g. [S2]. Judge by meaning, not by wording: "
+        "a topic can appear under another name, inside a derivation or in an old exam task. Cite a source only "
+        "for what it really says.",
+        "Where the course material does not cover it, explain it anyway from your own knowledge, as well as you "
+        "would in any chat. Tell the student once, in one short sentence, that this is not in the uploaded course "
+        "material. If you already said so earlier in this conversation, do not say it again: just answer. "
+        "Statements from your own knowledge carry no [S#] citation. If the course has something closely related, "
+        "you may point to it with its source in one sentence.",
+        "Set covered=true if the answer rests mainly on the course material, covered=false if it rests mainly on "
+        "your own knowledge.",
+        "A short follow-up such as 'sure?', 'why?' or 'just explain it' refers to the conversation so far.",
+        "Guide towards understanding: explain the principle; on exercise tasks help the student get there instead "
+        "of handing over the finished solution.",
         f"Persona: {PERSONAS[persona]['prompt']}",
         f"Explanation style: {EXPLANATION_STYLES.get(style, EXPLANATION_STYLES['standard'])}",
-        f"Use the lecture's notation ({', '.join(profile.get('notation', [])) or 'as in the sources'}).",
+        "For course topics use the lecture's notation "
+        f"({', '.join(profile.get('notation', [])) or 'as in the sources'}).",
         "If the student has an open problem on this topic, address exactly that gap.",
     ]
     if homework:
@@ -242,6 +291,8 @@ def _note_section(note: ResearchNote, remap: dict[str, str]) -> list[str]:
 
 async def _offline(ctx: RunContext, question: str, style: str, persona: str) -> TutorAnswer:
     hits: list[Hit] = ctx.data["hits"]
+    if not hits:  # no model and the slide search found nothing: the honest canned answer
+        return TutorAnswer(covered=False, answer=NOT_COVERED, used_sources=[])
     if ctx.data.get("homework"):
         return TutorAnswer(covered=True, answer=_homework_answer(ctx, hits), used_sources=[])
     query_tokens = set(tokenize(question))
@@ -351,10 +402,16 @@ async def answer(
     attached_text = "\n".join(a["text"] for a in attachments if a.get("text"))[:3000]
     # files help find the right slides: search with the question plus the text of attached PDFs
     query = f"{question}\n{attached_text}" if attached_text else question
+    if len(question.split()) < 4 and history:  # "sure?", "why?": the search needs what was asked before
+        earlier = next((text for role, text in reversed(history) if role == "user"), "")
+        query = f"{earlier}\n{query}"
     idf = await course_idf(db, course.id)
-    hits = relevant_hits(query, await retrieve(db, course.id, query), idf)
-    if not hits:
-        return not_covered("llm" if llm.enabled() else "offline")
+    ranked = await retrieve(db, course.id, query, k=30 if llm.enabled() else None)
+    # The slide search only ranks pages and spots graded assignments. Whether the course covers the question
+    # is the model's decision; the search decides only when there is no model.
+    hits = relevant_hits(query, ranked[: get_settings().retrieval_top_k], idf)
+    if not hits and not llm.enabled():
+        return not_covered("offline")
 
     homework = is_homework_question(question, hits)
     if homework:
@@ -366,6 +423,12 @@ async def answer(
     topic = topic_hit.heading if topic_hit and topic_hit.kind in ("slides", "script") else None
 
     ctx = RunContext(db=db, course=course, user_id=user_id, spec=SPEC)
+    material, complete = "", True
+    if llm.enabled():  # the whole course is the context; every page given in full is a citable source
+        everything = await course_context.load(db, course.id)
+        full = course_context.select_full(everything, [*hits, *ranked], get_settings().tutor_context_chars)
+        refs = {hit.chunk_id: ref for ref, hit in register(ctx, full)}
+        material, complete = course_context.render(everything, refs)
     register(ctx, hits)
     ctx.data.update(hits=hits, homework=homework)
 
@@ -380,8 +443,18 @@ async def answer(
 
     note = ctx.data.get("note")
     convo = "\n".join(f"{role}: {text}" for role, text in (history or [])[-6:])
+    closest = ", ".join(f"[{ref}]" for ref, _ in register(ctx, hits))
     prompt = (
-        f"SOURCES:\n{source_block([(f'S{i}', h) for i, h in enumerate(sources(ctx), 1)])}\n\n"
+        (
+            f"COURSE MATERIAL:\n{material}\n\n"
+            + (
+                f"PAGES A KEYWORD SEARCH RANKS CLOSEST TO THE QUESTION (a hint, not a limit): {closest}\n\n"
+                if hits
+                else ""
+            )
+            if llm.enabled()
+            else f"SOURCES:\n{source_block([(f'S{i}', h) for i, h in enumerate(sources(ctx), 1)])}\n\n"
+        )
         + (
             f"RESEARCH NOTE (lecture-faithful, refs renumbered {ctx.data['note_refs']}):\n{note.content}\n\n"
             if note
@@ -415,7 +488,7 @@ async def answer(
         if a["media_type"] in ATTACHABLE
     ]
     content = [*blocks, {"type": "text", "text": prompt}] if blocks else prompt
-    spec = chatbot.with_system(SPEC, MODE, system_prompt(course, homework, style, persona))
+    spec = chatbot.with_system(SPEC, MODE, system_prompt(course, homework, style, persona, complete))
     result = await harness.run(
         spec,
         ctx,
@@ -426,10 +499,18 @@ async def answer(
         summary=question,
     )
     out = result.output
-    if not out.covered:
-        return not_covered(result.engine) | {"run_id": result.run_id}
     used = {r.strip("[] ") for r in out.used_sources} | set(re.findall(r"S\d+", out.answer))
     cited = [h.source(f"S{i}") for i, h in enumerate(sources(ctx), 1) if f"S{i}" in used]
+    if not out.covered:
+        if result.engine != "llm" or not out.answer.strip():
+            return not_covered(result.engine) | {"run_id": result.run_id}
+        # not in the course: the model explained it from its own knowledge (and pointed to related pages)
+        return not_covered("llm") | {
+            "answer": out.answer,
+            "sources": cited,
+            "run_id": result.run_id,
+            "attachments_read": bool(attachments),
+        }
     if observe and user_id and topic and not homework:
         refs = [{"document_id": topic_hit.document_id, "page": topic_hit.page}]
         await analyst.observe(db, course, user_id, question, topic, refs)

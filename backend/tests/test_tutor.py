@@ -118,11 +118,11 @@ def test_lexical_verifier_flags_unsupported_claim():
 
 async def test_claude_path_uses_verifier_correction(client, student, course_id, monkeypatch, fake_claude):
     """With an API key, the verifier's corrected answer replaces an unsupported one."""
-    answer = TutorAnswer(covered=True, answer="Dijkstra is always optimal [S1] [S9]", used_sources=["S1"])
+    answer = TutorAnswer(covered=True, answer="Dijkstra is always optimal [S1] [S999]", used_sources=["S1"])
     calls = fake_claude(lambda spec, prompt, output: answer if spec.name == "chatbot" else None)
 
     async def verifier(system, prompt, schema, **kwargs):
-        assert schema is Verification and "[S9]" not in prompt  # invalid citation stripped before verifying
+        assert schema is Verification and "[S999]" not in prompt  # invalid citation stripped before verifying
         return Verification(
             supported=False,
             unsupported_claims=["always optimal"],
@@ -131,7 +131,7 @@ async def test_claude_path_uses_verifier_correction(client, student, course_id, 
 
     monkeypatch.setattr(llm, "structured", verifier)
     msg = await ask(client, student, course_id, "Why does Dijkstra not work with negative edges?")
-    assert calls[0]["agent"] == "chatbot" and "Use only the numbered sources" in calls[0]["system"]
+    assert calls[0]["agent"] == "chatbot" and "back those statements with their source" in calls[0]["system"]
     assert "Persona: Act as a patient tutor" in calls[0]["system"]
     assert msg["content"] == "Dijkstra needs nonnegative edges [S1]"
     assert msg["meta"]["engine"] == "llm" and msg["meta"]["verification"]["method"] == "llm"
@@ -139,7 +139,10 @@ async def test_claude_path_uses_verifier_correction(client, student, course_id, 
 
 async def test_sessions_list_separate_chats(client, student2, course_id):
     """Each chat is its own session; the list shows the first question as title, newest chat first."""
-    for session, question in (("chat-a", "Why does Dijkstra not work with negative edges?"), ("chat-b", "How do I apply the master theorem?")):
+    for session, question in (
+        ("chat-a", "Why does Dijkstra not work with negative edges?"),
+        ("chat-b", "How do I apply the master theorem?"),
+    ):
         res = await client.post(
             f"/api/courses/{course_id}/tutor/ask", headers=student2, json={"question": question, "session": session}
         )
@@ -204,3 +207,53 @@ async def test_ask_files_rejects_other_types(client, student2, course_id):
         files=[("files", ("x.exe", b"MZ", "application/octet-stream"))],
     )
     assert res.status_code == 400
+
+
+async def test_with_a_model_every_question_reaches_it_with_the_whole_course(client, student, course_id, fake_claude):
+    """No keyword gate: a question the slide search cannot match still goes to the model, which gets the complete
+    knowledge base, explains the topic from its own knowledge and marks the answer as not from the course."""
+    reply = TutorAnswer(
+        covered=False,
+        answer="This is not in your course material. The Coriolis force is an apparent force in a rotating "
+        "frame, F = -2m (ω × v). Related in the course: shortest paths [S1].",
+        used_sources=["S1"],
+    )
+    calls = fake_claude(lambda spec, prompt, output: reply if spec.name == "chatbot" else None)
+    msg = await ask(client, student, course_id, "How does the Coriolis force work?", session="whole-course")
+    assert len(calls) == 1 and calls[0]["agent"] == "chatbot"  # the model was asked
+    prompt = calls[0]["prompt"]
+    for title in ("Sorting", "Dynamic Programming", "Shortest Paths"):  # every lecture is in the context
+        assert title in prompt
+    assert "COURSE MATERIAL:" in prompt and "old exam" in prompt and "[S40]" in prompt
+    assert "complete knowledge base of this course" in calls[0]["system"]
+    assert "Judge by meaning, not by wording" in calls[0]["system"]
+    assert "Answer every question. Never refuse" in calls[0]["system"]  # a normal chatbot, not a gatekeeper
+    # the model's own words reach the student, marked as not covered, with the page it pointed to
+    assert msg["meta"]["covered"] is False and msg["meta"]["engine"] == "llm"
+    assert "apparent force in a rotating frame" in msg["content"]  # explained, not refused
+    assert len(msg["sources"]) == 1 and msg["sources"][0]["ref"] == "S1"
+
+    # a short follow-up is answered from the conversation, not rejected for lack of keywords
+    calls.clear()
+    await ask(client, student, course_id, "sure?", session="whole-course")
+    assert len(calls) == 1 and "How does the Coriolis force work?" in calls[0]["prompt"]
+
+
+async def test_large_course_gets_contents_plus_closest_pages(client, student, course_id, fake_claude, monkeypatch):
+    """Over the budget the model still sees every page heading; only the closest pages come in full."""
+    from app.core.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "tutor_context_chars", 1500)
+    calls = fake_claude(
+        lambda spec, prompt, output: (
+            TutorAnswer(covered=True, answer="Relax edges [S1]", used_sources=["S1"])
+            if spec.name == "chatbot"
+            else None
+        )
+    )
+    await ask(client, student, course_id, "Why does Dijkstra not work with negative edges?", session="big-course")
+    prompt, system = calls[0]["prompt"], calls[0]["system"]
+    assert "complete table of contents" in system and "heading only" in prompt
+    assert "Why no negative edges with Dijkstra?" in prompt  # the closest page, in full
+    assert "Master theorem" in prompt  # a far-away page still appears as a heading
+    assert "[S40]" not in prompt  # only the pages given in full are citable

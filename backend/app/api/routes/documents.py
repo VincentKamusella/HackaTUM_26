@@ -18,7 +18,7 @@ from app.services.document_processor import (
 )
 
 router = APIRouter(tags=["documents"])
-MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+MAX_UPLOAD_BYTES = 200 * 1024 * 1024
 
 
 async def user_from_header_or_query(db: DB, token: Annotated[str | None, Query()] = None) -> User:
@@ -59,7 +59,7 @@ async def upload_document(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Format {suffix or '?'} not supported (PDF, PPTX, TXT, MD)")
     data = await file.read()
     if len(data) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "File too large (max. 50 MB)")
+        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "File too large (max. 200 MB)")
     return await store_and_ingest(
         db,
         course,

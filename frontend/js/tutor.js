@@ -294,11 +294,13 @@ const Tutor = {
         meta.focus ? `<span class="badge warn" title="${esc(meta.focus)}">📌 Your focus topic</span>` : "",
         v ? (v.supported ? `<span class="badge success" title="A second agent checked the answer against the sources">✓ Verified</span>`
                          : `<span class="badge warn" title="${esc((v.unsupported_claims || []).join("; "))}">Partly unverified</span>`) : "",
+        meta.covered === false && meta.engine === "llm" ? `<span class="badge" title="The uploaded course material does not cover this. Delia explained it from general knowledge: it may not be exam-relevant, and the lecture may use other notation.">Not from your course material</span>` : "",
         meta.engine === "offline" ? `<span class="badge" title="No API key: answer assembled directly from the slides">Offline</span>` : "",
         meta.attachments_read === false ? `<span class="badge warn" title="Photos can only be read with Claude; PDFs through their text">Attachment not read</span>` : "",
       ].join("");
       const covered = meta.covered !== false;
-      const actions = covered && question && !meta.homework_mode ? `
+      const answered = covered || meta.engine === "llm"; // with a model every question gets a real answer
+      const actions = answered && question && !meta.homework_mode ? `
         <div class="actions">
           ${meta.style !== "deeper" ? `<button class="btn soft" data-again="deeper" title="Detailed explanation from the research agent">✦ Go deeper</button>` : ""}
           ${meta.style !== "simple" ? `<button class="btn secondary" data-again="simple">Simpler</button>` : ""}
@@ -313,7 +315,7 @@ const Tutor = {
       el.dataset.text = m.content;
       el.dataset.question = question;
       // Delia's face follows the answer: unsure when the material does not cover it, explaining on follow-ups
-      this.avatar(el, !covered ? "unsure" : ["deeper", "example", "simple"].includes(meta.style) ? "explain" : "idle");
+      this.avatar(el, !answered ? "unsure" : ["deeper", "example", "simple"].includes(meta.style) ? "explain" : "idle");
     }
     chat.appendChild(el);
     chat.scrollTop = chat.scrollHeight;
