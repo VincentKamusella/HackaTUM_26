@@ -2,7 +2,7 @@
 
 Working name: **LernLoop**. The concept is in [README.md](README.md). This file describes what is built, how to run it and how to demo it.
 
-Last updated after iteration 28. Nothing has been pushed yet.
+Last updated after iteration 29.
 
 ## How to run
 
@@ -49,7 +49,7 @@ The login page and the staff top bar show which mode is active.
 
 Guardrails run on both paths. Embeddings are always local: feature hashing into pgvector.
 
-## Demo script: knowledge map and error diagnosis (iteration 28)
+## Demo script: knowledge map and error diagnosis (iteration 29)
 
 1. **Ben → Thermodynamics I → Exam practice → Task 1.** Under the task: *Solved it on paper? Upload your solution*.
 2. **Demo sample B · knowledge gap → Analyse.** Step 2 is marked wrong ("ΔU over the cycle = Q_in"). The cause on the map: *First law for cycles → Integrals → Closed integral of a state function*.
@@ -62,6 +62,8 @@ Guardrails run on both paths. Embeddings are always local: feature hashing into 
 Offline, the diagnosis matches the typed steps against the typical mistakes stored in the map (badge "offline patterns"). Photos need Claude (503 offline). With `ANTHROPIC_API_KEY`, Claude transcribes text, photo or PDF and picks the deepest node; nodes outside the map or confidence < 0.6 are only marked at topic level.
 
 ## Demo script (iterations 1–27)
+
+*My focus* was removed in iteration 29; steps 1 and the "gaps closed" hint in step 6 no longer apply. Tracked problems are still recorded.
 
 1. **Anna → My focus.**
    - Tracked gaps: "Knapsack: running time", "Why no negative edges with Dijkstra?", "Master theorem".
@@ -91,7 +93,6 @@ Offline, the diagnosis matches the typed steps against the typical mistakes stor
    - *Generate explanatory slide* → edit → *Approve & publish*.
    - Askers and commenters get a personal notification.
 10. **Prof → Inbox.** Reply privately; only the asker sees it.
-11. **Prof → Agent harnesses.** The four agents with tools and guardrails, live traces (tool calls, guardrail results), and research notes per topic.
 
 ## Iterations
 
@@ -105,13 +106,14 @@ Offline, the diagnosis matches the typed steps against the typical mistakes stor
 | 25 | Real exam practice: parsed old-exam tasks, per-subtask grading and feedback, gap lifecycle, readiness, personal focus | done |
 | 26 | New English UI: sidebar app shell, focus home, chat with slide side panel, exam practice, problem board, staff overview/inbox/agents | done |
 | 27 | Documentation: README (adjusted concept, English) and this file | done |
-| 28 | Concept map down to atomic skills (DAG), solution upload with error diagnosis and root-cause path, check questions close gaps, second course Thermodynamics I, research-bundle import (Claude) | done |
+| 28 | Agent internals hidden: no staff view and no API for harness specs, traces or research notes | done |
+| 29 | Concept map down to atomic skills (DAG), focus-map UI, solution upload with error diagnosis and root-cause path, check questions close gaps, second course Thermodynamics I, research-bundle import (Claude), analysis agent with proposed map nodes, KaTeX formulas, "My focus" removed (app starts on the AI tutor) | done |
 
 ## Features by role
 
 ### Students (`frontend/pages/student.html`)
 
-- **My focus**:
+- **My focus** (removed in iteration 29; the student app starts on the AI tutor):
   - greeting with exam countdown, open topics, closed gaps
   - tracked problems: severity, evidence, *Review slide*, *Explain it to me*, *I've got it*
   - exam readiness per real task, next steps, approved material from the lecturer
@@ -146,7 +148,6 @@ Offline, the diagnosis matches the typed steps against the typical mistakes stor
 - **Inbox**: private questions with the tutor's answer; reply privately or mark as handled.
 - **Live, Insights**: confusion gauge; misconceptions from clusters, the analysing agent, practice and Feynman mode; weekly digest.
 - **Materials & approval**: drafts, publish, reject, unpublish, PPTX export in the lecturer's template, mock exam with coverage matrix, tutorial sheet, task variants.
-- **Agent harnesses**: agent cards (purpose, tools, guardrails, budget, system prompt), run traces, research notes per topic (run the agent again after new uploads).
 - **Knowledge base**: upload, preview, homework toggle, learned style profile. Old exams become practice tasks.
 
 ## Agent layer
@@ -166,7 +167,9 @@ backend/app/agents/
 
 With Claude, the analysing agent's observation of a tutor turn runs in the background after the answer is sent. Offline it runs inline.
 
-## Concept map (iteration 28)
+The agent layer is internal: there is no UI view and no API endpoint for harness specs, run traces or research notes. Traces are still written to the `agent_runs` table for debugging (`docker compose exec db psql -U lernloop -c 'select agent, task, status from agent_runs'`).
+
+## Concept map (iteration 29)
 
 ```text
 backend/app/services/concept_map.py   MapSpec (validated exchange format: nodes, edges, exam links, slips),
@@ -185,7 +188,7 @@ frontend/js/conceptmap.js             focus map: HTML boxes in rows, SVG arrows,
 frontend/js/exam.js                   upload card and diagnosis panel under each old-exam task
 ```
 
-Tables: `concept_nodes`, `concept_edges` (parent requires child), `concept_links` (task/subtask → nodes, known slips), `concept_states` (per student: unknown | gap | mastered; "affected" is derived), `diagnoses`. A diagnosed gap is also recorded as a tracked problem, so it shows on *My focus*.
+Tables: `concept_nodes`, `concept_edges` (parent requires child), `concept_links` (task/subtask → nodes, known slips), `concept_states` (per student: unknown | gap | mastered; "affected" is derived), `diagnoses`. A diagnosed gap is also recorded as a tracked problem (`student_problems`).
 
 ## Architecture map
 
@@ -196,7 +199,7 @@ backend/app/
   models/__init__.py        schema: questions (private, staff reply), cluster_comments, student_problems,
                             research_notes, agent_runs, exam_tasks, exam_attempts, …
   agents/                   the four harnessed agents (see above)
-  api/routes/               auth, courses, documents, tutor, agents, questions, clusters, dashboard,
+  api/routes/               auth, courses, documents, tutor, problems, questions, clusters, dashboard,
                             exam_practice, materials, exercises, live, dialog, learning, peers, privacy, lti, ws
   services/
     llm.py                  single structured Claude call (verifier, dialogs, photo, prerequisites)
@@ -214,7 +217,7 @@ frontend/
   index.html                login and course selection
   pages/                    student.html, lecturer.html, course.html (shared sidebar shell)
   js/                       ui (router, icons), auth (shell), focus, tutor, slides, exam, exercises, board,
-                            learning, dialog, voice, notifications, lecturer, review, live, insights, agents, course
+                            learning, dialog, voice, notifications, lecturer, review, live, insights, course
   css/                      style (design system), student, lecturer (charts, staff views)
 ```
 
@@ -233,7 +236,7 @@ frontend/
   - topic practice
   - problem board suggestion and comment
   - study tools, knowledge map, mobile layout
-  - staff overview, cluster reply, slide generation and approval, inbox reply, agents and research note, insights, knowledge base
+  - staff overview, cluster reply, slide generation and approval, inbox reply, insights, knowledge base
 - **Frontend**: `node --check` on all scripts.
 
 ## Known limitations and next steps
@@ -244,7 +247,7 @@ frontend/
   - The Claude paths are tested only with simulated responses; they have not run against the live API.
 - **Gap detection offline** is heuristic: confusion words, repeated questions, key terms and numbers of the official solution. It can over- or under-report. Students can mark problems as solved or reopen them.
 - **Exam parsing** expects the "Task N: … (P points)" / "a) …" / "Solution a): …" layout of the seeded exam. Other layouts need Claude or a manual edit.
-- **Research notes** are generated on first request and cached. After uploading new slides, staff can run the agent again per topic; there is no automatic invalidation yet.
+- **Research notes** are generated on the first "Go deeper" for a topic and cached. There is no automatic refresh after new uploads yet (delete the rows in `research_notes` to regenerate).
 - **Anonymity in small courses**: staff see counts per topic, but no k-anonymity threshold is applied yet.
 - **Infrastructure**:
   - token in `localStorage` and `?token=`; production should use httpOnly cookies

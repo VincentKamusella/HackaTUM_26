@@ -6,7 +6,6 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes import (
-    agents,
     analysis,
     auth,
     clusters,
@@ -24,6 +23,7 @@ from app.api.routes import (
     materials,
     peers,
     privacy,
+    problems,
     questions,
     speech,
     tutor,
@@ -63,7 +63,6 @@ for router in (
     courses.router,
     documents.router,
     tutor.router,
-    agents.router,
     questions.router,
     clusters.router,
     dashboard.router,
@@ -77,6 +76,7 @@ for router in (
     learning.router,
     peers.router,
     privacy.router,
+    problems.router,
     lti.router,
     speech.router,
 ):

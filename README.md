@@ -66,7 +66,6 @@ Every agent runs inside the same harness:
 - **Materials and approval.** Edit, approve, reject or export drafts as PPTX in the lecturer's own template. Also: mock exam with a coverage matrix, tutorial sheet of the week, task variants.
 - **Live.** Anonymous "I'm lost" signals during the lecture.
 - **Insights.** Typical misconceptions and a weekly email digest.
-- **Agent harnesses.** What each agent may do (tools, guardrails, budget), recent run traces, and the research notes per topic.
 - **Knowledge base.**
   - Upload PDF, PPTX, TXT or MD. Page and slide references are kept.
   - The system learns the lecturer's style (language, density, notation, accent colour).
@@ -119,7 +118,7 @@ Browser ── nginx (static frontend, proxies /api and /ws) ── FastAPI ─�
 - A coverage gate decides when the material does not cover a question.
 - Every chunk keeps its document, page or slide, and recording timestamp.
 
-**Agent harness** (`backend/app/agents/harness.py`). With an API key, an agent runs a tool-use loop on the Claude Messages API (`claude-opus-5-5`) with structured output. Without a key, or when the API fails, the agent's offline policy produces the same output type deterministically. Guardrails run in both cases, and each run is stored as a trace.
+**Agent harness** (`backend/app/agents/harness.py`). With an API key, an agent runs a tool-use loop on the Claude Messages API (`claude-opus-5-5`) with structured output. Without a key, or when the API fails, the agent's offline policy produces the same output type deterministically. Guardrails run in both cases, and each run is stored as a trace in the database. Agent internals (specs, traces, research notes) are not exposed in the UI or the API; staff only see the agents' results.
 
 **Closed loop.**
 1. Questions and comments are embedded, grounded in the slide they concern, and clustered.
@@ -140,7 +139,6 @@ Browser ── nginx (static frontend, proxies /api and /ws) ── FastAPI ─�
 4. **Anna** answers Task 3 d) in *Exam practice*, gets points and feedback without the solution, and the gap updates.
 5. **Ben** asks the teaching team privately. While he types, the board suggests the existing "Knapsack" problem, and he adds an anonymous comment there.
 6. **Prof** sees in *Overview* how many students struggle with knapsack, opens the cluster with the questions and the discussion, and lets the teaching-assistant agent draft a slide. Prof approves it, and Anna and Ben are notified.
-7. **Prof** opens *Agent harnesses*: the four agents, their tools and guardrails, and the live traces.
 
 ## 10. Risks
 

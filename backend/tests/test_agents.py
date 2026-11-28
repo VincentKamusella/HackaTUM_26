@@ -73,22 +73,17 @@ async def test_research_guardrails_drop_unfaithful_items():
         assert not notation.passed and [i.title for i in notation.output.key_ideas] == ["lecture"]
 
 
-async def test_research_note_endpoint_and_lecture_faithfulness(client, student, prof, course_id):
-    note = (
-        await client.get(f"/api/courses/{course_id}/research", params={"topic": "Bellman-Ford"}, headers=student)
-    ).json()
-    assert note["content"]["key_ideas"] and note["sources"]
-    assert {c["name"] for c in note["guardrails"]["checks"]} == {
-        "lecture_grounded",
-        "lecture_notation",
-        "no_outside_methods",
-    }
-    assert all(s["kind"] in ("slides", "script", "recording", "exam") for s in note["sources"])
-    assert (
-        await client.post(f"/api/courses/{course_id}/research", headers=student, json={"topic": "Bellman-Ford"})
-    ).status_code == 403
-    topics = (await client.get(f"/api/courses/{course_id}/research/topics", headers=prof)).json()
-    assert any(t["name"] == "Bellman-Ford" and t["has_note"] for t in topics)
+async def test_research_note_is_lecture_faithful():
+    async with SessionLocal() as db:
+        note = await research.ensure_note(db, await course(db), "Bellman-Ford")
+        assert note.content["key_ideas"] and note.sources
+        assert {c["name"] for c in note.guardrails["checks"]} == {
+            "lecture_grounded",
+            "lecture_notation",
+            "no_outside_methods",
+        }
+        assert all(s["kind"] in ("slides", "script", "recording", "exam") for s in note.sources)
+        assert (await research.ensure_note(db, await course(db), "Bellman-Ford")).id == note.id  # cached
 
 
 def test_offline_observation_heuristics():
@@ -120,17 +115,17 @@ async def test_problems_are_private_and_overview_is_anonymous(client, student, s
     assert resolved["status"] == "resolved"
 
 
-async def test_agent_specs_and_runs(client, student, prof, course_id):
-    data = (await client.get("/api/agents", headers=student)).json()
-    names = {a["name"]: a for a in data["agents"]}
-    assert set(names) == {"tutor", "research", "analyst", "assistant"}
-    assert {t["name"] for t in names["research"]["tools"]} >= {"search_lecture", "search_recordings"}
-    assert all(a["guardrails"] for a in data["agents"])
-
-    assert (await client.get(f"/api/courses/{course_id}/agents/runs", headers=student)).status_code == 403
-    runs = (await client.get(f"/api/courses/{course_id}/agents/runs", headers=prof)).json()
-    assert runs and {"tutor", "analyst"} <= {r["agent"] for r in runs}
-    assert all(r["summary"] == "" for r in runs if r["agent"] == "tutor")  # student questions stay private
+async def test_agent_internals_are_not_exposed(client, student, prof, course_id):
+    """Harness specs, traces and research notes stay internal – no endpoint for students or staff."""
+    for headers in (student, prof):
+        assert (await client.get("/api/agents", headers=headers)).status_code == 404
+        assert (await client.get(f"/api/courses/{course_id}/agents/runs", headers=headers)).status_code == 404
+        assert (
+            await client.get(f"/api/courses/{course_id}/research", params={"topic": "Quicksort"}, headers=headers)
+        ).status_code == 404
+    async with SessionLocal() as db:  # traces are still written for debugging
+        agents = set((await db.scalars(select(AgentRun.agent))).all())
+        assert {"tutor", "analyst"} <= agents
 
 
 async def test_claude_tool_loop_executes_tools_and_returns_parsed_output(monkeypatch):

@@ -73,7 +73,6 @@ async function showPreview(id) {
     { href: "/pages/lecturer.html#problems", label: "Problem clusters", icon: "problems" },
     { href: "/pages/lecturer.html#inbox", label: "Inbox", icon: "inbox" },
     { href: "/pages/lecturer.html#materials", label: "Materials & approval", icon: "materials" },
-    { href: "/pages/lecturer.html#agents", label: "Agent harnesses", icon: "agents" },
     "Setup",
     { href: "/pages/course.html", label: "Knowledge base", icon: "kb" },
     { href: "/pages/student.html", label: "Student view", icon: "user" },
