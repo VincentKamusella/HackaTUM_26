@@ -87,7 +87,10 @@ def strict_schema(model: type[BaseModel]) -> dict:
             return {"$ref": node["$ref"]}
         if "allOf" in node and len(node["allOf"]) == 1:
             return fix(node["allOf"][0])
-        out = {k: fix(v) for k, v in node.items() if k not in _DROP_KEYS}
+        out = {k: fix(v) for k, v in node.items() if k not in _DROP_KEYS and k not in ("properties", "$defs")}
+        for mapping in ("properties", "$defs"):  # names here are field/model names, not schema keywords
+            if mapping in node:
+                out[mapping] = {name: fix(sub) for name, sub in node[mapping].items()}
         if out.get("type") == "object" and "properties" in out:
             out["required"] = list(out["properties"])
             out["additionalProperties"] = False
