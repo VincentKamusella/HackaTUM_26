@@ -58,7 +58,8 @@ async def samples(course_id: int, user: CurrentUser, db: DB):
 @router.get("/concepts/{node_id}")
 async def get_node(node_id: int, user: CurrentUser, db: DB):
     node, course = await _node(db, user, node_id)
-    return await cm.node_detail(db, course, user.id, node)
+    staff = is_staff_role(await get_course_role(db, user, course.id) or "")
+    return await cm.node_detail(db, course, user.id, node, staff=staff)
 
 
 @router.post("/exam-tasks/{task_id}/diagnose", dependencies=[rate_limit("diagnose", 10)])
@@ -106,6 +107,17 @@ async def check(node_id: int, body: AnswerIn, user: CurrentUser, db: DB):
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
 
 
+class RateIn(BaseModel):
+    rating: str = Field(pattern="^(not_yet|partly|got_it)$")
+
+
+@router.post("/concepts/{node_id}/rate")
+async def rate(node_id: int, body: RateIn, user: CurrentUser, db: DB):
+    """The student's own estimate; it never changes the agent's state (only a check question does)."""
+    node, course = await _node(db, user, node_id)
+    return await cm.rate_node(db, course, user.id, node, body.rating)
+
+
 @router.post("/concepts/{node_id}/reflect")
 async def reflect(node_id: int, body: ReflectIn, user: CurrentUser, db: DB):
     node, course = await _node(db, user, node_id)
@@ -144,3 +156,91 @@ async def approve(course_id: int, user: CurrentUser, db: DB):
     )
     await db.commit()
     return {"approved": True}
+
+
+# --- lecturer: build the map from the knowledge base, edit it, publish it -------------------------------------
+
+
+class BuildIn(BaseModel):
+    instructions: str = Field(default="", max_length=3000)
+
+
+@router.post("/courses/{course_id}/concept-map/build", dependencies=[rate_limit("concept-build", 4)])
+async def build_map(course_id: int, body: BuildIn, user: CurrentUser, db: DB):
+    """Staff: read the knowledge base (plus what the lecturer describes) and add a draft to the map."""
+    from app.services import map_builder
+
+    course = await course_access(db, user, course_id, staff=True)
+    return await map_builder.start(db, course, body.instructions)
+
+
+@router.get("/courses/{course_id}/concept-map/build")
+async def build_status(course_id: int, user: CurrentUser, db: DB):
+    """Staff: state of the last build, and what the knowledge base currently offers."""
+    from app.services import map_builder
+
+    course = await course_access(db, user, course_id, staff=True)
+    job = map_builder.status(course_id)
+    if job.get("status") != "running":
+        _, stats = await map_builder.collect(db, course)
+        job = {**job, "knowledge_base": stats}
+    return {**job, "model": llm.enabled()}
+
+
+@router.post("/courses/{course_id}/concept-map/discard-draft")
+async def discard_draft(course_id: int, user: CurrentUser, db: DB):
+    from app.services import map_builder
+
+    await course_access(db, user, course_id, staff=True)
+    return {"deleted": await map_builder.discard_drafts(db, course_id)}
+
+
+class NodeIn(BaseModel):
+    title: str = Field(min_length=2, max_length=200)
+    description: str = Field(default="", max_length=2000)
+    kind: str = Field(default="concept", pattern="^(topic|concept|atom)$")
+    parent_id: int | None = None
+
+
+class NodePatch(BaseModel):
+    title: str | None = Field(default=None, min_length=2, max_length=200)
+    description: str | None = Field(default=None, max_length=2000)
+
+
+@router.post("/courses/{course_id}/concepts", status_code=201)
+async def add_node(course_id: int, body: NodeIn, user: CurrentUser, db: DB):
+    from app.services import map_builder
+
+    course = await course_access(db, user, course_id, staff=True)
+    try:
+        node = await map_builder.add_node(
+            db, course, title=body.title, description=body.description, kind=body.kind, parent_id=body.parent_id
+        )
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return cm.node_json(node)
+
+
+@router.patch("/concepts/{node_id}")
+async def edit_node(node_id: int, body: NodePatch, user: CurrentUser, db: DB):
+    from app.services import map_builder
+
+    node = await db.get(ConceptNode, node_id)
+    if not node:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Node not found")
+    await course_access(db, user, node.course_id, staff=True)
+    return cm.node_json(await map_builder.update_node(db, node, title=body.title, description=body.description))
+
+
+@router.delete("/concepts/{node_id}")
+async def remove_node(node_id: int, user: CurrentUser, db: DB):
+    from app.services import map_builder
+
+    node = await db.get(ConceptNode, node_id)
+    if not node:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Node not found")
+    course = await course_access(db, user, node.course_id, staff=True)
+    try:
+        return await map_builder.delete_node(db, course, node)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc

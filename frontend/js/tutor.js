@@ -141,7 +141,8 @@ const Tutor = {
         </div>` : "";
       const forward = !covered && question
         ? `<div class="actions"><button class="btn soft" data-forward="${esc(question)}">🔒 Ask the teaching team privately</button></div>` : "";
-      el.innerHTML = `${md(m.content)}<div class="meta">${sourceChips(m.sources)}${badges}</div>${actions}${forward}${m.id ? this.toolsHtml("assistant", meta.feedback) : ""}`;
+      el.innerHTML = `${md(m.content)}<div class="meta">${sourceChips(m.sources)}${badges}</div>${this.mapNoteHtml(meta.map_note, meta.map_note_pending)}${actions}${forward}${m.id ? this.toolsHtml("assistant", meta.feedback) : ""}`;
+      if (m.id && meta.map_note_pending) this.awaitMapNote(m.id);
       el.dataset.text = m.content;
       el.dataset.question = question;
       // Delia's face follows the answer: unsure when the material does not cover it, explaining on follow-ups
@@ -152,6 +153,71 @@ const Tutor = {
     // only the newest answer can be regenerated
     chat.querySelectorAll("[data-regen]").forEach((b, i, all) => { b.hidden = i < all.length - 1; });
     return el;
+  },
+
+  // --- knowledge map note: what the analysing agent filed after this answer, with the student's say ---------
+  mapNoteHtml(note, pending) {
+    if (!note) {
+      return pending ? `<div class="map-note checking" data-map-note><span class="mn-dot"></span><span class="small muted">Checking whether this points to a gap on your knowledge map…</span></div>` : "";
+    }
+    const fmt = (t) => (typeof cmFmt === "function" ? cmFmt(t) : esc(t));
+    const path = note.path.map((p, i) => `<span class="${i === note.path.length - 1 ? "mn-leaf" : ""}">${fmt(p.title)}</span>`).join(`<span class="mn-sep">›</span>`);
+    const show = `<button type="button" class="btn ghost small" data-note="show">Show on my map →</button>`;
+    let body, actions;
+    if (note.status === "rejected") {
+      body = `<div class="mn-text muted">Okay – I took “${fmt(note.title)}” off your knowledge map again.</div>`;
+      actions = "";
+    } else if (note.status === "confirmed") {
+      body = `<div class="mn-text">${fmt(note.statement)}</div><div class="mn-where">On your map: ${path}</div>
+        <div class="small muted">It stays open until you close it with one check question.</div>`;
+      actions = show;
+    } else {
+      body = `<div class="mn-text">${fmt(note.statement)}</div>
+        <div class="mn-where">${note.known ? "This is still open on your knowledge map:" : note.created ? "This was not on the knowledge map yet. I added it for you under" : "I put it on your knowledge map under"} ${path}</div>`;
+      actions = `<span class="small muted">Is that right?</span>
+        <button type="button" class="btn small" data-note="right">Yes, that's it</button>
+        <button type="button" class="btn secondary small" data-note="wrong">No, not really</button>${show}`;
+    }
+    return `<div class="map-note ${note.status}" data-map-note data-node="${note.node_id}">
+      <div class="mn-head"><svg class="icon" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="6" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M7.4 11 16.6 7M7.4 13l9.2 4"/></svg>Knowledge map${note.proposed && note.status !== "rejected" ? `<span class="badge">new node</span>` : ""}</div>
+      ${body}${actions ? `<div class="mn-actions">${actions}</div>` : ""}</div>`;
+  },
+
+  // the analysis runs after the answer; the note arrives over the WebSocket (or by asking once more)
+  onMapNote({ message_id, note }) {
+    const msg = document.querySelector(`#chat .msg[data-id="${message_id}"]`);
+    if (!msg) return;
+    clearTimeout(this.noteTimers?.[message_id]);
+    const html = this.mapNoteHtml(note, false);
+    const old = msg.querySelector("[data-map-note]");
+    if (old) old.outerHTML = html;
+    else if (html) (msg.querySelector(".meta") || msg).insertAdjacentHTML("afterend", html);
+    if (note) document.getElementById("chat").scrollTop += 80;
+  },
+
+  awaitMapNote(id, tries = 0) {
+    this.noteTimers = this.noteTimers || {};
+    clearTimeout(this.noteTimers[id]);
+    this.noteTimers[id] = setTimeout(async () => {
+      try {
+        const m = await api(`/courses/${this.courseId}/tutor/messages/${id}`);
+        if (m.meta.map_note || !m.meta.map_note_pending || tries >= 4) { this.onMapNote({ message_id: id, note: m.meta.map_note || null }); return; }
+      } catch { this.onMapNote({ message_id: id, note: null }); return; }
+      this.awaitMapNote(id, tries + 1);
+    }, 6000);
+  },
+
+  async noteTool(ev) {
+    const b = ev.target.closest("[data-note]");
+    if (!b) return false;
+    const card = b.closest("[data-map-note]"), msg = b.closest(".msg");
+    if (b.dataset.note === "show") { Router.show("map", { focus: Number(card.dataset.node) }); return true; }
+    await withBusy(b, async () => {
+      const note = await api(`/courses/${this.courseId}/tutor/messages/${msg.dataset.id}/map-note`, { method: "POST", body: { verdict: b.dataset.note } });
+      card.outerHTML = this.mapNoteHtml(note, false);
+      toast(note.status === "confirmed" ? "Noted on your knowledge map" : "Removed from your knowledge map");
+    });
+    return true;
   },
 
   toolsHtml(role, feedback) {
@@ -226,6 +292,7 @@ const Tutor = {
   },
 
   onClick(ev) {
+    if (ev.target.closest("[data-note]")) { this.noteTool(ev); return; }
     if (ev.target.closest(".mtool")) { this.messageTool(ev); return; }
     const chip = ev.target.closest(".source-chip");
     if (chip) { Slides.open(Number(chip.dataset.doc), Number(chip.dataset.page)); return; }

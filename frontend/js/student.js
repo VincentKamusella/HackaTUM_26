@@ -20,9 +20,8 @@ function openSource(docId, page) {
   Slides.init();
   Voice.courseId = course.id;
   setupTutorVoice();
-  Exam.init(course.id);
+  Exam.init(course.id, course);
   ConceptMap.init(course.id);
-  Exercises.init(course.id);
   Board.init(course.id);
   Notifications.init(course.id, {
     onMaterial: () => { Router.show("board"); },
@@ -30,12 +29,13 @@ function openSource(docId, page) {
   });
 
   Router.register("chat", { title: "AI tutor", subtitle: "Answers only from your course material – with sources" });
-  Router.register("exam", { title: "Exam practice", subtitle: "Real tasks from the old exam, with feedback", onShow: () => Exam.loadList() });
+  Router.register("exam", { title: "Exam practice", subtitle: "Course folders from your lecturer and your own private folders", onShow: () => Exam.loadList() });
   Router.register("map", { title: "Knowledge map", subtitle: "From exam topics down to the skill that is missing", onShow: (p) => ConceptMap.show(p) });
   Router.register("board", { title: "Problem board", subtitle: "Private questions and anonymous discussion", onShow: () => Board.load() });
   Router.start("chat");
 
   connectSocket(course.id, (msg) => {
+    if (msg.event === "tutor.map_note") Tutor.onMapNote(msg.data);
     if (msg.event === "material.published") {
       toast(`New material published: ${msg.data.title}`);
       Notifications.refresh();

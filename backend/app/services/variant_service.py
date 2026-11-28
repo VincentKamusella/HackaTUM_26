@@ -30,7 +30,12 @@ async def exam_tasks(db: AsyncSession, course_id: int) -> list[Hit]:
         await db.execute(
             select(Chunk, Document)
             .join(Document, Document.id == Chunk.document_id)
-            .where(Chunk.course_id == course_id, Document.kind.in_(["exam", "exercise"]), Document.status == "ready")
+            .where(
+                Chunk.course_id == course_id,
+                Document.kind.in_(["exam", "exercise"]),
+                Document.status == "ready",
+                Document.in_knowledge_base.is_(True),
+            )
             .order_by(Document.id, Chunk.page, Chunk.chunk_index)
         )
     ).all()

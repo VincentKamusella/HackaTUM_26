@@ -84,6 +84,7 @@ def run_check(check: CheckSpec, calc: Calculator, sample: dict[str, float], sim:
             out["detail"] = "holds" if out["passed"] else "violated"
     except (CalcError, IndexError, KeyError) as exc:
         out["detail"] = str(exc)
+        out["invalid"] = True  # the check itself is malformed, not a result
         return out
     if check.expect == "fails":
         out["passed"] = not out["passed"]

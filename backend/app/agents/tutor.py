@@ -310,6 +310,22 @@ async def _attach_note(ctx: RunContext, note: ResearchNote) -> None:
     ctx.data["note"], ctx.data["note_refs"] = note, remap
 
 
+async def _map_gaps(db: AsyncSession, course_id: int, user_id: int) -> list[str]:
+    """Titles of the nodes the student currently has as a gap on the knowledge map (newest first)."""
+    from sqlalchemy import select
+
+    from app.models import ConceptNode, ConceptState
+
+    rows = await db.scalars(
+        select(ConceptNode.title)
+        .join(ConceptState, ConceptState.node_id == ConceptNode.id)
+        .where(ConceptState.user_id == user_id, ConceptState.course_id == course_id, ConceptState.state == "gap")
+        .order_by(ConceptState.updated_at.desc())
+        .limit(6)
+    )
+    return list(rows.all())
+
+
 async def answer(
     db: AsyncSession,
     course: Course,
@@ -350,6 +366,7 @@ async def answer(
         mine = await ctx.call("get_my_problems")
         focus = next((p["description"] for p in mine if p["topic"] == topic), None)
         ctx.data["focus"] = focus
+    map_gaps = await _map_gaps(db, course.id, user_id) if user_id and not homework else []
     if style == "deeper" and topic and not homework:
         await _attach_note(ctx, await research.ensure_note(db, course, topic))
 
@@ -363,6 +380,13 @@ async def answer(
             else ""
         )
         + (f"THE STUDENT'S OPEN PROBLEM ON THIS TOPIC: {focus}\n\n" if focus else "")
+        + (
+            "OPEN GAPS ON THE STUDENT'S KNOWLEDGE MAP (bring one up only if it is the reason behind this question): "
+            + "; ".join(map_gaps)
+            + "\n\n"
+            if map_gaps
+            else ""
+        )
         + (f"CONVERSATION SO FAR:\n{convo}\n\n" if convo else "")
         + (
             "FILES THE STUDENT ATTACHED (read them; they show the student's own work or the task they ask about): "

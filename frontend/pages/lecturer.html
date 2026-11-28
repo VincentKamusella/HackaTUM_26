@@ -6,7 +6,8 @@
   <title>LernLoop</title>
   <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/css/style.css">
-  <link rel="stylesheet" href="/css/student.css">
+  <link rel="stylesheet" href="/css/student.css?v=map3">
+  <link rel="stylesheet" href="/vendor/katex/katex.min.css">
   <link rel="stylesheet" href="/css/lecturer.css">
 </head>
 <body class="app">
@@ -114,39 +115,84 @@
         </div>
       </section>
 
+      <!-- Knowledge map: the class on the map, new nodes from students, draft from the knowledge base -->
+      <section class="view" id="view-map">
+        <div class="om-wrap" id="cmap-wrap">
+          <div class="om-bar om-bar-top">
+            <nav class="crumbs" id="cmap-crumbs" aria-label="Selected path"></nav>
+            <div class="om-staff hidden" id="cmap-staff" role="group" aria-label="Map tools"></div>
+            <div class="om-tasks hidden" id="cmap-tasks" role="group" aria-label="Show what an exam subtask needs"></div>
+          </div>
+          <div class="om-bar om-bar-right">
+            <div id="cmap-legend" class="row"></div>
+            <button class="btn small hidden" id="cmap-jump">Jump</button>
+          </div>
+          <div class="om-zoom" id="cmap-zoom">
+            <button class="btn ghost small" data-zoom="in" aria-label="Zoom in">+</button>
+            <button class="btn ghost small" data-zoom="out" aria-label="Zoom out">−</button>
+            <button class="btn ghost small" data-zoom="fit" aria-label="Show the whole map" title="Show the whole map">⤢</button>
+            <span class="om-sep"></span>
+            <span class="om-fold" id="cmap-fold">
+              <button class="btn ghost small" data-fold="open">Open all</button>
+              <button class="btn ghost small" data-fold="close">Close all</button>
+            </span>
+          </div>
+          <div class="om-hover" id="cmap-hover" aria-hidden="true"></div>
+          <p class="om-empty" id="cmap-empty"></p>
+          <p class="om-hint small muted">Click a topic to open it · scroll to move · pinch to zoom</p>
+          <svg class="om-svg" id="cmap" role="img" aria-label="Knowledge map of the course with the share of students stuck on each node"></svg>
+          <aside class="om-drawer" id="cmap-detail" aria-label="Details"></aside>
+        </div>
+      </section>
+
       <!-- Materials & approvals -->
-      <section class="view" id="view-materials">
-        <div class="cluster-layout">
-          <aside class="card">
-            <div class="segmented" id="material-filter">
-              <button data-value="draft" class="active">Drafts</button>
-              <button data-value="published">Published</button>
-              <button data-value="rejected">Rejected</button>
+      <section class="view" id="view-knowledge">
+        <div class="cluster-layout kb-layout">
+          <aside class="card ftree-card">
+            <div class="ftree-section" style="padding:0 0 6px"><span>Folders</span>
+              <button class="btn ghost small" id="folder-new" title="New folder">+ New</button></div>
+            <div class="ftree" id="folder-tree"></div>
+            <div class="segmented" id="kb-filter" style="margin:12px 0 8px">
+              <button data-value="all" class="active">All</button>
+              <button data-value="documents">Documents</button>
+              <button data-value="materials">Materials</button>
             </div>
-            <div class="row" style="margin:12px 0">
-              <button class="btn secondary small" id="gen-exam">📝 Mock exam</button>
-              <button class="btn secondary small" id="gen-tutorial">👥 Tutorial sheet of the week</button>
-            </div>
-            <form class="row nowrap" id="variant-form" style="margin-bottom:10px">
-              <select id="variant-task" aria-label="Old exam task for variants"></select>
-              <button class="btn secondary small" type="submit">🔁 Variants</button>
-            </form>
-            <ul class="list" id="material-list"></ul>
+            <ul class="list" id="kb-list"></ul>
           </aside>
-          <section class="card" id="material-editor"><p class="empty">Choose material, or generate some from a problem cluster.</p></section>
+          <section class="card" id="kb-main"><p class="empty">Loading…</p></section>
         </div>
       </section>
 
     </main>
   </div>
+  <div class="slide-modal hidden" id="slide-modal" role="dialog" aria-modal="true" aria-label="Lecture slide">
+    <div class="card slide-modal-card">
+      <div class="panel-head">
+        <strong id="slide-title" class="slide-title"></strong>
+        <button class="btn ghost icon-only" id="slide-close" aria-label="Close"><svg class="icon" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+      </div>
+      <div class="panel-body"><div id="viewer-page" class="viewer-page"></div></div>
+      <div class="panel-foot">
+        <button class="btn secondary small" id="prev-page" aria-label="Previous page">←</button>
+        <span id="page-indicator" class="small muted"></span>
+        <button class="btn secondary small" id="next-page" aria-label="Next page">→</button>
+      </div>
+    </div>
+  </div>
   <div id="viz-tooltip" class="viz-tooltip hidden" role="tooltip"></div>
   <script src="/js/api.js"></script>
   <script src="/js/ui.js"></script>
+  <script src="/vendor/katex/katex.min.js"></script>
+  <script src="/js/mathfmt.js"></script>
+  <script src="/js/slides.js"></script>
+  <script src="/js/conceptmap.js?v=staff1"></script>
   <script src="/js/auth.js"></script>
+  <script src="/js/folders.js?v=1"></script>
   <script src="/js/materials.js"></script>
-  <script src="/js/review.js"></script>
+  <script src="/js/knowledge.js?v=1"></script>
+  <script src="/js/review.js?v=kb1"></script>
   <script src="/js/live.js"></script>
   <script src="/js/insights.js"></script>
-  <script src="/js/lecturer.js"></script>
+  <script src="/js/lecturer.js?v=map1"></script>
 </body>
 </html>

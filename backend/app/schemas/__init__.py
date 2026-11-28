@@ -78,6 +78,8 @@ class DocumentOut(ORM):
     status: str
     error: str | None
     is_homework: bool
+    in_knowledge_base: bool = True
+    visible_to_students: bool = True
     created_at: datetime
 
 
@@ -97,6 +99,8 @@ class DocumentUpdate(BaseModel):
     kind: str | None = Field(default=None, pattern="^(slides|script|exercise|exam|recording|other)$")
     lecture_number: int | None = None
     is_homework: bool | None = None
+    in_knowledge_base: bool | None = None
+    visible_to_students: bool | None = None
 
 
 # --- tutor ------------------------------------------------------------------

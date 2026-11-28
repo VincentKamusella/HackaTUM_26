@@ -59,6 +59,8 @@ class CalcIn(BaseModel):
     )
     unit: str = Field(description="e.g. m, m/s, rad/s, K, kPa, kJ/kg, kJ/(kg K), 1 for dimensionless")
     source: Literal["task", "table", "student", "official", "path 1", "path 2", "path 3", "reference"]
+    meaning: str = Field("", description="For key results: what it is, with sign convention, e.g. "
+                         "'net work done BY the system over one cycle (positive outward)'")
 
 
 class CalcBatchIn(BaseModel):
@@ -86,6 +88,8 @@ async def _calculate(ctx: RunContext, args: CalcBatchIn) -> list[dict]:
     for e in args.entries:
         try:
             out.append({"ok": True, **calc.define(e.name, e.expression, e.unit, e.source).display()})
+            if e.meaning.strip():
+                ctx.data.setdefault("meanings", {})[e.name] = e.meaning.strip()[:200]
         except CalcError as exc:
             out.append({"ok": False, "name": e.name, "error": str(exc)})
     return out
@@ -136,6 +140,10 @@ async def _run_checks(ctx: RunContext, args: ChecksIn) -> list[dict]:
     results = []
     for c in args.checks:
         r = run_check(c, _calc(ctx), sample, sim)
+        if r.get("invalid"):  # malformed check: report it so the agent can fix it, but do not keep it
+            r["detail"] += " (check not recorded; fix it and run it again)"
+            results.append(r)
+            continue
         if not any(s.model_dump() == c.model_dump() for s in stored):
             stored.append(c)
         results.append(r)
@@ -271,10 +279,12 @@ SYSTEM = (
     "Correct only that step, do not write out the rest of the solution.\n"
     "3. NEVER write a number you did not put on the sheet with `calculate`. Enter all givens (source task/table), "
     "the student's values (source student), the official values if given (source official) and your results "
-    "(path 1). Compute every key result a second time along an independent route (path 2) that does not reuse "
+    "(path 1). Give every key result a `meaning` with its sign convention, and use ONE sign convention "
+    "throughout. Compute every key result a second time along an independent route (path 2) that does not reuse "
     "path-1 results.\n"
     "4. Build the animation scene of exactly this example and call test_scene until it passes. Then call "
-    "run_checks: paths_agree for each key value, official where available, simulation for mechanisms, sanity "
+    "run_checks: paths_agree for each key value, official only if an official solution was given, "
+    "simulation for mechanisms, sanity "
     "rules, and an expect='fails' check that shows the student's value is really wrong. If the checks show the "
     "student is right, say status 'correct'. If you cannot verify, say status 'unclear'.\n"
     "5. Place the root cause on the concept map (map_nodes): the deepest node that explains it. If no node "
@@ -359,11 +369,17 @@ class BlindOut(BaseModel):
     entries: list[CalcIn] = Field(description="Your own sheet: givens and results, ending with the asked names")
 
 
-async def blind_check(task_text: str, calc: Calculator, key_values: list[str], subject: str) -> list[dict]:
-    """A solver that never saw the student's work or the analysis recomputes the key values."""
+async def blind_check(task_text: str, calc: Calculator, key_values: list[str], subject: str,
+                      meanings: dict[str, str] | None = None) -> list[dict]:
+    """A solver that never saw the student's work or the analysis recomputes the key values.
+
+    It gets each value's name, unit and meaning (incl. sign convention), never how it was computed."""
     if not key_values or not llm.enabled():
         return []
-    wanted = "\n".join(f"- {k} in {calc.quantities[k].unit}" for k in key_values)
+    meanings = meanings or {}
+    wanted = "\n".join(
+        f"- {k} in {calc.quantities[k].unit}" + (f": {meanings[k]}" if meanings.get(k) else "") for k in key_values
+    )
     out = await llm.structured(
         "Solve the task yourself, carefully, as an expert. Return a calculation sheet: every given (source task or "
         "table, empty expression for symbolic givens), then results as expressions over earlier names (source "
@@ -570,8 +586,12 @@ async def analyse(
     compiled = ctx.data.get("scene_compiled") or {}
     sim = next((p.get("t0") for p in compiled.get("panels", []) if p.get("kind") == "mechanism"), None)
     report = verify(ctx.data.get("checks", []), calc, compiled.get("sample", {}), sim, out.key_values)
-    blind = await blind_check(transcript.task, calc, out.key_values, subject)
+    blind = await blind_check(transcript.task, calc, out.key_values, subject, ctx.data.get("meanings"))
     report["checks"] += blind
+    # the blind solver is an independent route too: values it reproduces count as confirmed
+    blind_ok = {b["a"] for b in blind if b["passed"]}
+    report["unverified_values"] = [v for v in report["unverified_values"] if v not in blind_ok]
+    report["verified"] = not report["failed"] and not report["unverified_values"] and bool(out.key_values)
     if any(not b["passed"] for b in blind):
         report["failed"] += [f"blind_solver {b['a']}: {b['detail']}" for b in blind if not b["passed"]]
         report["verified"] = False

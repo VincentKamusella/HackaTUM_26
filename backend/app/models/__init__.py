@@ -16,6 +16,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    true,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -116,6 +117,10 @@ class Document(TimestampMixin, Base):
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Homework mode: tutor only gives hints for currently graded assignments.
     is_homework: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Knowledge base: the agents (tutor, research, analysing, teaching assistant) read and cite it.
+    in_knowledge_base: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    # Students may open it (and find it in shared exam practice folders).
+    visible_to_students: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     uploaded_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
 
     chunks: Mapped[list["Chunk"]] = relationship(back_populates="document", cascade="all, delete-orphan")
@@ -456,6 +461,7 @@ class ConceptNode(Base):
     check: Mapped[dict] = mapped_column(default=dict)  # {question, answer, accept: [str]}
     source: Mapped[str] = mapped_column(String(16), default="seed")  # seed | research | lecturer | analysis
     approved: Mapped[bool] = mapped_column(Boolean, default=True)
+    explanation: Mapped[dict] = mapped_column(default=dict)  # cache: {text, sources, engine, at}
     # map growth (services/concept_growth.py): nodes proposed by the error-analysis agent wait for staff.
     # approved == (status == "confirmed") for these; "merged" nodes point to the node that replaced them.
     status: Mapped[str] = mapped_column(String(12), default="confirmed")  # confirmed | proposed | rejected | merged
@@ -503,6 +509,8 @@ class ConceptState(Base):
     state: Mapped[str] = mapped_column(String(16), default="unknown")
     evidence: Mapped[list] = mapped_column(default=list)  # [{source, text, at}] newest last
     reflection: Mapped[str] = mapped_column(Text, default="")
+    self_rating: Mapped[str | None] = mapped_column(String(16), nullable=True)  # not_yet | partly | got_it
+    self_rated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
 
 
@@ -523,3 +531,4 @@ class Diagnosis(TimestampMixin, Base):
 
 from app.models.analysis import ErrorAnalysis  # noqa: E402, F401  (error-analysis agent)
 from app.models.tutor_chat import TutorChat, TutorFolder  # noqa: E402, F401  (AI tutor chat list)
+from app.models.practice_folder import PracticeFolder, PracticeItem, StudentFile  # noqa: E402, F401  (exam practice folders)

@@ -13,7 +13,7 @@ from app.agents.harness import RunContext
 from app.agents.scene import Scene, SceneError, compile_scene
 from app.agents.verify import CheckSpec, verify
 from app.database.connection import SessionLocal
-from app.models import ConceptNode, Course
+from app.models import ConceptNode, Course, ExamTask, User
 from tests.conftest import login
 
 
@@ -152,6 +152,18 @@ def test_student_value_must_really_be_wrong():
     assert not verify([check], calc, compiled["sample"], sim, [])["checks"][0]["passed"]
 
 
+async def test_malformed_check_is_reported_but_not_kept():
+    from app.agents.error_analysis import ChecksIn, _run_checks
+
+    ctx = RunContext(db=None, course=None)
+    ctx.data.update(calc=_sheet("kinematics"))
+    bad = CheckSpec(kind="official", a="v_B", b="v_D")  # v_D is not an official value
+    good = CheckSpec(kind="paths_agree", a="v_D", b="v_D_ratio")
+    results = await _run_checks(ctx, ChecksIn(checks=[bad, good]))
+    assert results[0]["invalid"] and "not recorded" in results[0]["detail"]
+    assert ctx.data["checks"] == [good]
+
+
 async def test_numbers_guardrail_flags_invented_numbers():
     calc = _sheet("thermodynamics")
     ctx = RunContext(db=None, course=None)
@@ -229,3 +241,20 @@ async def test_free_upload_needs_claude_offline(client, student, course_id):
     res = await client.post(f"/api/courses/{course_id}/analyses", headers=student,
                             data={"task_text": "Find v.", "text": "v = 3"})
     assert res.status_code == 503
+
+
+async def test_latest_analysis_per_task(client):
+    """Links from the map: the student's newest analysis of a task, 404 for others or without one."""
+    from app.models.analysis import ErrorAnalysis
+
+    cid = await _thermo_id()
+    async with SessionLocal() as db:
+        task_id = await db.scalar(select(ExamTask.id).where(ExamTask.course_id == cid).order_by(ExamTask.id).limit(1))
+        chris = await db.scalar(select(User.id).where(User.username == "chris"))
+        db.add(ErrorAnalysis(user_id=chris, course_id=cid, task_id=task_id, status="error", verified=True))
+        await db.commit()
+    chris_h, anna_h = await login(client, "chris"), await login(client, "anna")
+    url = f"/api/courses/{cid}/analyses/latest?task_id={task_id}"
+    res = await client.get(url, headers=chris_h)
+    assert res.status_code == 200 and res.json()["status"] == "error"
+    assert (await client.get(url, headers=anna_h)).status_code == 404

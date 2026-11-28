@@ -323,7 +323,12 @@ async def refresh_style_profile(db: AsyncSession, course: Course) -> dict:
     rows = await db.execute(
         select(Chunk.document_id, Chunk.page, Chunk.heading, Chunk.text, Document.filename)
         .join(Document, Document.id == Chunk.document_id)
-        .where(Chunk.course_id == course.id, Document.kind.in_(["slides", "script"]), Document.status == "ready")
+        .where(
+            Chunk.course_id == course.id,
+            Document.kind.in_(["slides", "script"]),
+            Document.status == "ready",
+            Document.in_knowledge_base.is_(True),
+        )
         .order_by(Chunk.document_id, Chunk.page, Chunk.chunk_index)
     )
     pages: dict[tuple[int, int], Page] = {}
@@ -331,7 +336,9 @@ async def refresh_style_profile(db: AsyncSession, course: Course) -> dict:
     slide_docs = (
         await db.scalars(
             select(Document)
-            .where(Document.course_id == course.id, Document.kind == "slides", Document.status == "ready")
+            .where(
+                Document.course_id == course.id, Document.kind == "slides", Document.status == "ready", Document.in_knowledge_base.is_(True)
+            )
             .order_by(Document.id)
         )
     ).all()
@@ -370,8 +377,11 @@ async def store_and_ingest(
     lecture_number: int | None = None,
     is_homework: bool = False,
     uploaded_by: int | None = None,
+    in_knowledge_base: bool = True,
+    visible_to_students: bool = True,
 ) -> Document:
-    """Persist an uploaded file, ingest it into the knowledge base and refresh the style profile."""
+    """Persist an uploaded file and ingest it. Pages are always extracted (preview, practice tasks); the
+    agents only read it and the style profile only learns from it while it is in the knowledge base."""
     target_dir = storage_root() / str(course.id)
     target_dir.mkdir(parents=True, exist_ok=True)
     safe_name = Path(filename).name.replace(" ", "_")
@@ -386,11 +396,13 @@ async def store_and_ingest(
         lecture_number=lecture_number,
         is_homework=is_homework,
         uploaded_by=uploaded_by,
+        in_knowledge_base=in_knowledge_base,
+        visible_to_students=visible_to_students,
     )
     db.add(document)
     await db.commit()
     await ingest_document(db, document)
-    if kind in ("slides", "script") and document.status == "ready":
+    if kind in ("slides", "script") and document.status == "ready" and in_knowledge_base:
         await refresh_style_profile(db, course)
         from app.services.learning_service import build_flashcards
 

@@ -23,7 +23,7 @@ function renderStats(stats) {
   document.getElementById("stats").innerHTML = STAT_TILES.map(([key, label, fmt]) => `
     <div class="card stat"><div class="value">${fmt ? fmt(stats[key]) : stats[key]}</div><div class="label">${label}</div></div>`).join("");
   setNavCount("inbox", stats.questions_unanswered);
-  setNavCount("materials", stats.materials_pending);
+  setNavCount("knowledge", stats.materials_pending);
 }
 
 function renderProblemOverview(topics) {
@@ -178,7 +178,7 @@ async function showCluster(id) {
         ${c.status === "addressed" ? "Reopen" : "Mark as addressed"}</button>
     </div>
     ${c.materials.length ? `<p class="small" style="margin-top:10px">Material: ${c.materials.map((m) =>
-      `<a href="#materials" data-material="${m.id}">${esc(m.title)}</a> <span class="badge">${m.status}</span>`).join(", ")}</p>` : ""}
+      `<a href="#knowledge" data-material="${m.id}">${esc(m.title)}</a> <span class="badge">${m.status}</span>`).join(", ")}</p>` : ""}
     <div class="grid grid-2" style="margin-top:16px;align-items:start">
       <div>
         <h3>Private questions (${c.questions.length})</h3>
@@ -205,7 +205,6 @@ async function showCluster(id) {
     b.onclick = (ev) => withBusy(ev.currentTarget, async () => {
       const m = await api(`/clusters/${id}/materials`, { method: "POST", body: { kind: b.dataset.generate } });
       toast(`${KIND_NAMES[m.kind]} drafted by the teaching assistant agent – please review and approve`);
-      Router.show("materials");
       Review.open(m.id);
     });
   });
@@ -214,7 +213,7 @@ async function showCluster(id) {
     await Promise.all([showCluster(id), loadClusters()]);
   };
   el.querySelectorAll("[data-material]").forEach((a) => {
-    a.onclick = (ev) => { ev.preventDefault(); Router.show("materials"); Review.open(Number(a.dataset.material)); };
+    a.onclick = (ev) => { ev.preventDefault(); Review.open(Number(a.dataset.material)); };
   });
   el.querySelector("#staff-comment").addEventListener("submit", async (ev) => {
     ev.preventDefault();
@@ -242,6 +241,9 @@ async function loadInbox() {
     </div>`).join("") : `<p class="empty">${icon("inbox")}Nothing here – all questions are answered.</p>`;
 }
 
+// Source chips on the knowledge map open the cited slide.
+function openSource(docId, page) { Slides.open(docId, page); }
+
 (async function init() {
   const { user, course } = await requireCourse();
   Object.assign(L, { user, course });
@@ -253,15 +255,18 @@ async function loadInbox() {
     { view: "inbox", label: "Inbox", icon: "inbox" },
     { view: "live", label: "Live", icon: "live" },
     { view: "insights", label: "Insights", icon: "insights" },
-    { view: "materials", label: "Materials & approval", icon: "materials" },
+    { view: "map", label: "Knowledge map", icon: "map" },
     "Setup",
-    { href: "/pages/course.html", label: "Knowledge base", icon: "kb" },
+    { view: "knowledge", label: "Knowledge base", icon: "kb" },
     { href: "/pages/student.html", label: "Student view", icon: "user" },
   ]);
   api("/health").then((h) => {
     document.getElementById("engine-badge").textContent = h.llm_mode === "offline" ? "Offline mode" : aiModeLabel(h);
   });
 
+  Knowledge.init(course);
+  Slides.init();
+  ConceptMap.init(course.id);
   Review.init(course);
   Live.init(course);
   Insights.init(course);
@@ -270,7 +275,9 @@ async function loadInbox() {
   Router.register("inbox", { title: "Inbox", subtitle: "Private questions to the teaching team", onShow: () => loadInbox() });
   Router.register("live", { title: "Live", subtitle: "During the lecture", onShow: () => Live.refresh() });
   Router.register("insights", { title: "Insights", subtitle: "Misconceptions and weekly digest", onShow: () => Insights.load() });
-  Router.register("materials", { title: "Materials & approval", subtitle: "Drafts from the teaching assistant agent", onShow: () => Review.loadList() });
+  Router.register("map", { title: "Knowledge map", subtitle: "Where the course is stuck, what students added, and the base map every student starts from", onShow: (p) => ConceptMap.show(p) });
+  Router.register("knowledge", { title: "Knowledge base", subtitle: "Documents and materials: what the agents read, what students see", onShow: () => Knowledge.loadList() });
+  if (location.hash === "#materials") history.replaceState(null, "", "#knowledge"); // old links
   Router.start("overview");
   api(`/courses/${course.id}/dashboard`).then((d) => renderStats(d.stats));
 
@@ -311,7 +318,7 @@ async function loadInbox() {
         if (Router.current === "overview") loadOverview();
         if (Router.current === "problems") { loadClusters(); if (L.clusterId) showCluster(L.clusterId); }
         if (Router.current === "inbox") loadInbox();
-        if (Router.current === "materials") Review.loadList();
+        if (Router.current === "knowledge") Knowledge.loadList();
         api(`/courses/${course.id}/dashboard`).then((d) => renderStats(d.stats));
       }, 400);
     }

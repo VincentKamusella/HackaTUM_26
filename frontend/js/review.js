@@ -1,65 +1,23 @@
-// Review of agent-drafted material: edit, preview, approve, export (human in the loop).
+// Review of agent-drafted material inside the knowledge base: edit, preview, approve, export (human in the loop).
 const Review = {
   course: null,
-  status: "draft",
   current: null,
 
   init(course) {
     this.course = course;
-    segmented(document.getElementById("material-filter"), (status) => { this.status = status; this.loadList(); });
-    const generate = (path, label) => (ev) => withBusy(ev.currentTarget, async () => {
-      const m = await api(`/courses/${this.course.id}/materials/${path}`, { method: "POST", body: path === "exam" ? {} : undefined });
-      toast(`${label} drafted – please review`);
-      this.open(m.id);
-    });
-    document.getElementById("gen-exam").onclick = generate("exam", "Mock exam");
-    document.getElementById("gen-tutorial").onclick = generate("tutorial", "Tutorial sheet");
-    api(`/courses/${this.course.id}/exam-tasks`).then((tasks) => {
-      document.getElementById("variant-task").innerHTML = tasks.map((t) =>
-        `<option value="${t.chunk_id}">${esc(t.label)} – ${esc(t.heading)}${t.is_homework ? " (homework)" : ""}</option>`).join("");
-    });
-    document.getElementById("variant-form").addEventListener("submit", (ev) => {
-      ev.preventDefault();
-      withBusy(ev.submitter, async () => {
-        const m = await api(`/courses/${this.course.id}/materials/variants`, {
-          method: "POST", body: { chunk_id: Number(document.getElementById("variant-task").value), count: 3 },
-        });
-        toast("Variants drafted – please review");
-        this.open(m.id);
-      });
-    });
-    document.getElementById("material-list").addEventListener("click", (ev) => {
-      const li = ev.target.closest("[data-material]");
-      if (li) this.open(Number(li.dataset.material));
-    });
-    this.loadList();
   },
 
-  async loadList() {
-    const [list, drafts] = await Promise.all([
-      api(`/courses/${this.course.id}/materials?status=${this.status}`),
-      api(`/courses/${this.course.id}/materials?status=draft`),
-    ]);
-    setNavCount("materials", drafts.length);
-    document.getElementById("material-list").innerHTML = list.length ? list.map((m) => `
-      <li class="cluster-item ${this.current && this.current.id === m.id ? "active" : ""}" data-material="${m.id}">
-        <div class="cluster-title">${esc(m.title)}</div>
-        <div class="small muted row"><span class="badge primary">${KIND_NAMES[m.kind] || m.kind}</span>
-          <span>${fmtDate(m.created_at)}</span>${m.content.engine === "offline" ? `<span class="badge">offline draft</span>` : ""}</div>
-      </li>`).join("") : `<li class="empty">Nothing here.</li>`;
-  },
+  // Kept for callers (live updates, router): the knowledge base owns the list now.
+  loadList() { return Knowledge.loadList(); },
 
   accent() { return (this.course.style_profile || {}).accent_color; },
 
   async open(id) {
-    if (Router.current !== "materials") Router.show("materials");
+    if (Router.current !== "knowledge") Router.show("knowledge");
     const m = await api(`/materials/${id}`);
     this.current = m;
-    if (m.status !== this.status) {
-      this.status = m.status;
-      document.querySelectorAll("#material-filter button").forEach((x) => x.classList.toggle("active", x.dataset.value === m.status));
-    }
-    this.loadList();
+    Knowledge.view = { type: "material", id };
+    await Knowledge.loadList();
     this.render();
   },
 
@@ -85,19 +43,19 @@ const Review = {
 
   collect() {
     const content = {};
-    document.querySelectorAll("#material-editor [data-field]").forEach((el) => {
+    document.querySelectorAll("#kb-main [data-field]").forEach((el) => {
       const key = el.dataset.field;
       content[key] = key === "bullets" ? el.value.split("\n").map((s) => s.trim()).filter(Boolean)
         : key === "difficulty" ? Number(el.value) : el.value;
     });
-    const hints = [...document.querySelectorAll("#material-editor [data-hint]")].map((el) => el.value);
+    const hints = [...document.querySelectorAll("#kb-main [data-hint]")].map((el) => el.value);
     if (hints.length) content.hints = hints;
     return content;
   },
 
   render() {
     const m = this.current;
-    const el = document.getElementById("material-editor");
+    const el = document.getElementById("kb-main");
     const editable = m.status === "draft";
     el.innerHTML = `
       <div class="row between">
@@ -107,6 +65,7 @@ const Review = {
       </div>
       <p class="small muted">${KIND_NAMES[m.kind]} · ${m.content.engine === "llm" ? "drafted by the teaching assistant agent in the lecture's style" : "offline draft assembled from the slides"}
         · saves about ${m.minutes_saved} min</p>
+      ${Knowledge.folderChips("material", m.id, m.status === "published")}
       <div class="${["exam", "tutorial"].includes(m.kind) ? "" : "grid grid-2"}" style="align-items:start">
         <div class="material-card">${renderMaterialBody(m, this.accent())}
           <p class="small muted" style="margin-top:8px">Sources: ${sourceChips(m.sources)}</p>
@@ -159,9 +118,10 @@ const Review = {
       if (b.dataset.act === "delete" && confirm("Delete this material?")) {
         await api(`/materials/${m.id}`, { method: "DELETE" });
         this.current = null;
-        document.getElementById("material-editor").innerHTML = `<p class="empty">Deleted.</p>`;
+        Knowledge.view = null;
+        toast("Deleted");
       }
-      await this.loadList();
+      await Knowledge.loadList();
     });
   },
 };

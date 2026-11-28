@@ -109,7 +109,7 @@ async def build_context(db: AsyncSession, course: Course, cluster: Cluster | Non
                 await db.execute(
                     select(Chunk, Document)
                     .join(Document, Document.id == Chunk.document_id)
-                    .where(Chunk.document_id == cluster.document_id, Chunk.page == cluster.page)
+                    .where(Chunk.document_id == cluster.document_id, Chunk.page == cluster.page, Document.in_knowledge_base.is_(True))
                     .limit(1)
                 )
             ).first()

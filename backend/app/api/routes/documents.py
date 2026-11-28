@@ -5,12 +5,13 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Upload
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 
-from app.api.deps import DB, CurrentUser, course_access
+from app.api.deps import DB, CurrentUser, course_access, get_course_role, is_staff_role
 from app.core.security import decode_token
-from app.models import Chunk, Document, DocumentKind, User
+from app.models import Chunk, Course, Document, DocumentKind, User
 from app.schemas import DocumentDetail, DocumentOut, DocumentPage, DocumentUpdate
 from app.services.document_processor import (
     SUPPORTED_SUFFIXES,
+    refresh_style_profile,
     render_page_png,
     storage_root,
     store_and_ingest,
@@ -34,6 +35,8 @@ async def _document(db, user, document_id: int, *, staff: bool = False) -> Docum
     if not document:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Document not found")
     await course_access(db, user, document.course_id, staff=staff)
+    if not document.visible_to_students and not is_staff_role(await get_course_role(db, user, document.course_id) or ""):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Document not found")  # hidden from students
     return document
 
 
@@ -47,6 +50,8 @@ async def upload_document(
     kind: Annotated[DocumentKind, Form()] = DocumentKind.slides,
     lecture_number: Annotated[int | None, Form()] = None,
     is_homework: Annotated[bool, Form()] = False,
+    in_knowledge_base: Annotated[bool, Form()] = True,
+    visible_to_students: Annotated[bool, Form()] = True,
 ):
     course = await course_access(db, user, course_id, staff=True)
     suffix = Path(file.filename or "").suffix.lower()
@@ -65,17 +70,18 @@ async def upload_document(
         lecture_number=lecture_number,
         is_homework=is_homework,
         uploaded_by=user.id,
+        in_knowledge_base=in_knowledge_base,
+        visible_to_students=visible_to_students,
     )
 
 
 @router.get("/courses/{course_id}/documents", response_model=list[DocumentOut])
 async def list_documents(course_id: int, user: CurrentUser, db: DB):
     await course_access(db, user, course_id)
-    rows = await db.scalars(
-        select(Document)
-        .where(Document.course_id == course_id)
-        .order_by(Document.lecture_number.nulls_last(), Document.id)
-    )
+    stmt = select(Document).where(Document.course_id == course_id)
+    if not is_staff_role(await get_course_role(db, user, course_id) or ""):
+        stmt = stmt.where(Document.visible_to_students.is_(True))
+    rows = await db.scalars(stmt.order_by(Document.lecture_number.nulls_last(), Document.id))
     return rows.all()
 
 
@@ -98,9 +104,13 @@ async def get_document(document_id: int, user: CurrentUser, db: DB):
 @router.patch("/documents/{document_id}", response_model=DocumentOut)
 async def update_document(document_id: int, body: DocumentUpdate, user: CurrentUser, db: DB):
     document = await _document(db, user, document_id, staff=True)
-    for key, value in body.model_dump(exclude_unset=True).items():
+    changes = body.model_dump(exclude_unset=True)
+    kb_changed = "in_knowledge_base" in changes and changes["in_knowledge_base"] != document.in_knowledge_base
+    for key, value in changes.items():
         setattr(document, key, value)
     await db.commit()
+    if kb_changed and document.kind in ("slides", "script"):
+        await refresh_style_profile(db, await db.get(Course, document.course_id))  # learn only from the knowledge base
     return document
 
 

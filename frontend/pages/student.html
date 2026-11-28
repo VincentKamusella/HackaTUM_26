@@ -6,7 +6,7 @@
   <title>LernLoop</title>
   <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/css/style.css">
-  <link rel="stylesheet" href="/css/student.css">
+  <link rel="stylesheet" href="/css/student.css?v=map3">
   <link rel="stylesheet" href="/css/lecturer.css">
   <link rel="stylesheet" href="/vendor/katex/katex.min.css">
   <link rel="stylesheet" href="/css/delia.css">
@@ -79,16 +79,9 @@
       <!-- Exam practice -->
       <section class="view" id="view-exam">
         <div class="split">
-          <aside class="card">
-            <div class="segmented" id="exam-mode" style="margin-bottom:12px">
-              <button data-value="real" class="active">Real exam tasks</button>
-              <button data-value="topic">Practise a topic</button>
-            </div>
-            <div id="exam-list"></div>
-            <div id="topic-list" class="hidden"></div>
-          </aside>
+          <aside class="card ftree-card" id="exam-tree" aria-label="Exam practice folders"></aside>
           <section id="exam-main">
-            <div class="card empty">Choose a task on the left. You answer subtask by subtask and get feedback like in a real correction.</div>
+            <div class="card empty">Choose a task from a folder on the left.</div>
           </section>
         </div>
       </section>
@@ -98,6 +91,7 @@
         <div class="om-wrap" id="cmap-wrap">
           <div class="om-bar om-bar-top">
             <nav class="crumbs" id="cmap-crumbs" aria-label="Selected path"></nav>
+            <div class="om-tasks hidden" id="cmap-tasks" role="group" aria-label="Show what an exam subtask needs"></div>
           </div>
           <div class="om-bar om-bar-right">
             <div id="cmap-legend" class="row"></div>
@@ -107,9 +101,15 @@
             <button class="btn ghost small" data-zoom="in" aria-label="Zoom in">+</button>
             <button class="btn ghost small" data-zoom="out" aria-label="Zoom out">−</button>
             <button class="btn ghost small" data-zoom="fit" aria-label="Show the whole map" title="Show the whole map">⤢</button>
+            <span class="om-sep"></span>
+            <span class="om-fold" id="cmap-fold">
+              <button class="btn ghost small" data-fold="open">Open all</button>
+              <button class="btn ghost small" data-fold="close">Close all</button>
+            </span>
           </div>
+          <div class="om-hover" id="cmap-hover" aria-hidden="true"></div>
           <p class="om-empty" id="cmap-empty"></p>
-          <p class="om-hint small muted">Scroll to move · pinch or Ctrl + scroll to zoom · click a node for details</p>
+          <p class="om-hint small muted">Click a topic to open it · scroll to move · pinch to zoom</p>
           <svg class="om-svg" id="cmap" role="img" aria-label="Knowledge map: exam topics, concepts and skills, connected"></svg>
           <aside class="om-drawer" id="cmap-detail" aria-label="Details"></aside>
         </div>
@@ -182,12 +182,12 @@
   <script src="/js/slides.js"></script>
   <script src="/js/delia.js"></script>
   <script src="/js/tutor-chats.js?v=1"></script>
-  <script src="/js/tutor.js?v=chats2"></script>
-  <script src="/js/exam.js"></script>
-  <script src="/js/conceptmap.js"></script>
-  <script src="/js/exercises.js"></script>
+  <script src="/js/tutor.js?v=chats3"></script>
+  <script src="/js/folders.js?v=1"></script>
+  <script src="/js/exam.js?v=folders1"></script>
+  <script src="/js/conceptmap.js?v=staff1"></script>
   <script src="/js/board.js"></script>
   <script src="/js/notifications.js"></script>
-  <script src="/js/student.js"></script>
+  <script src="/js/student.js?v=map1"></script>
 </body>
 </html>

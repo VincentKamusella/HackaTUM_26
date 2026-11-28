@@ -27,6 +27,7 @@ async def course_topics(db: AsyncSession, course_id: int) -> list[dict]:
                 Chunk.chunk_index == 0,
                 Document.kind.in_(["slides", "script"]),
                 Document.status == "ready",
+                Document.in_knowledge_base.is_(True),
             )
             .order_by(Document.lecture_number.nulls_last(), Document.id, Chunk.page)
         )
@@ -39,7 +40,7 @@ async def course_topics(db: AsyncSession, course_id: int) -> list[dict]:
         best = await db.scalar(
             select(1 - distance)
             .join(Document, Document.id == Chunk.document_id)
-            .where(Chunk.course_id == course_id, Document.kind == "exam")
+            .where(Chunk.course_id == course_id, Document.kind == "exam", Document.in_knowledge_base.is_(True))
             .order_by(distance)
             .limit(1)
         )

@@ -15,6 +15,7 @@ from app.api.routes.documents import user_from_header_or_query
 from app.core.ratelimit import rate_limit
 from app.models import TutorMessage, User
 from app.schemas import SearchHit, TutorAsk, TutorMessageOut
+from app.services import map_notes
 from app.services.document_processor import storage_root
 from app.services.rag_service import retrieve
 
@@ -87,6 +88,7 @@ async def _ask(db, user, course_id: int, body: TutorAsk, attachments: list[dict]
         db, user, course, body.session, body.question, body.style, body.persona, attachments, history
     )
     reply.meta = {**reply.meta, "question_id": question.id}  # lets the chat offer "edit" on the question at once
+    await map_notes.after_reply(db, course, user.id, reply, body.question, history)  # tutor chat -> knowledge map
     await db.commit()
     return reply
 

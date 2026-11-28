@@ -2,7 +2,7 @@
 
 Working name: **LernLoop**. The concept is in [README.md](README.md). This file describes what is built, how to run it and how to demo it.
 
-Last updated after iteration 31.
+Last updated after iteration 32.
 
 ## How to run
 
@@ -84,6 +84,14 @@ Guardrails run on both paths. Embeddings are always local: feature hashing into 
 
 Offline, the diagnosis matches the typed steps against the typical mistakes stored in the map (badge "offline patterns"). Photos need Claude (503 offline). With `ANTHROPIC_API_KEY`, Claude transcribes text, photo or PDF and picks the deepest node; nodes outside the map or confidence < 0.6 are only marked at topic level.
 
+## Demo script: one loop from knowledge base to class view (iteration 32)
+
+1. **Prof → Knowledge map → Build from knowledge base.** The panel lists what the knowledge base holds. Type what else belongs to the course ("also the second law from Baehr & Kabelac, and the school maths students lack") → *Build draft*. The research agent outlines the extra sources, the map gets the missing nodes as a **draft** (dashed, staff only). Edit, add or delete nodes, then *Publish to students*: this is the base map every student starts from.
+2. **Chris → AI tutor.** "For the thermal efficiency I have to multiply 3/4 by 2/5. I added the denominators and got 6/9 …". A few seconds after the answer the card **Knowledge map** appears: what the agent thinks the real problem is, and where it filed it. The map had no such node, so it says "This was not on the knowledge map yet. I added it for you under First law for cycles › Thermal efficiency › Multiplying fractions".
+3. **Yes, that's it / No, not really.** "No" takes the entry back. "Yes" keeps it; *Show on my map* opens the node: explanation, the chat message it came from, check question.
+4. **Ben / Anna → Knowledge map.** They do not see the new node. If the agent finds the same mistake with them, it is filed on the same node and appears for them too.
+5. **Prof → Knowledge map.** Every node shows the share of students stuck on it ("1 of 3 students · 33 %") and on anything below it. *Review new nodes* jumps to "Multiplying fractions": why it was added, anonymous example, *Add to the map for everyone* / *Merge* / *Reject*.
+
 ## Demo script (iterations 1–27)
 
 *My focus* was removed in iteration 29; steps 1 and the "gaps closed" hint in step 6 no longer apply. Tracked problems are still recorded.
@@ -133,6 +141,7 @@ Offline, the diagnosis matches the typed steps against the typical mistakes stor
 | 29 | Concept map down to atomic skills (DAG), focus-map UI, solution upload with error diagnosis and root-cause path, check questions close gaps, second course Thermodynamics I, research-bundle import (Claude), analysis agent with proposed map nodes, KaTeX formulas, "My focus" removed (app starts on the AI tutor) | done |
 | 30 | Amazon Bedrock backend with per-agent models; Bedrock API key detection | done |
 | 31 | OpenRouter backend for single agents (`openrouter:` models); research agent on Claude Opus 5.5 via OpenRouter, other agents on Haiku 5.5 under the hackathon account policy | done |
+| 32 | One loop: lecturer builds the base map from the knowledge base (plus a free-text wish list for the research agent) as a draft, edits and publishes it; the tutor chat files gaps on the map (existing node or a new proposed one) and the student confirms or rejects them in the chat; staff map with class shares per node and review of new nodes | done |
 
 ## Features by role
 
@@ -148,11 +157,14 @@ Offline, the diagnosis matches the typed steps against the typical mistakes stor
   - follow-ups: *Go deeper*, *Simpler*, *Show an example*
   - homework mode (hints only), mic and hands-free voice mode, read-aloud
   - "not covered" answers offer a private question to the teaching team
+  - **Knowledge map note** under an answer: when the exchange shows a gap, the analysing agent files it on the map (deepest fitting node, or a new one) and says so; *Yes, that's it* keeps it, *No, not really* takes it back, *Show on my map* opens the node
 - **Slide popup**: source chips anywhere open the cited page; arrow keys page through the document.
 - **Exam practice**:
-  - real old-exam tasks: required topics with status, given data, per-subtask answers with points and feedback
+  - folder tree, any depth: *Course* shows the folders the lecturer shared, *My folders* the student's private ones
+  - private folders: create, rename, delete, upload PDFs, images and text; only the owner sees them, staff never do, not part of the course knowledge base
+  - an old exam in a folder lists its tasks: required topics with status, given data, per-subtask answers with points and feedback
   - three graduated hints, gated official solution, dictation
-  - *Practise a topic* keeps the generated exercises with adaptive difficulty and photo check
+  - *Practise a topic* (generated exercises) is no longer reachable from this tab; `exercises.js` and its API are still there
 - **Problem board**:
   - private questions (with the AI tutor's instant answer and the staff reply)
   - related-problem suggestions while typing
@@ -160,7 +172,7 @@ Offline, the diagnosis matches the typed steps against the typical mistakes stor
   - *Show on map*: each cluster links to its concept node (title words and slide, `concept_map.match_concept`)
 - **Account**: high contrast, data export, account deletion.
 
-### Lecturers and tutors (`frontend/pages/lecturer.html`, `frontend/pages/course.html`)
+### Lecturers and tutors (`frontend/pages/lecturer.html`)
 
 - **Overview**:
   - stats: private questions, waiting replies, students with open gaps, open clusters, pending drafts, time saved
@@ -172,8 +184,20 @@ Offline, the diagnosis matches the typed steps against the typical mistakes stor
   - generate a slide, exercise or FAQ entry; mark as addressed; re-cluster (comment threads move with their questions)
 - **Inbox**: private questions with the tutor's answer; reply privately or mark as handled.
 - **Live, Insights**: confusion gauge; misconceptions from clusters, the analysing agent, practice and Feynman mode; weekly digest.
-- **Materials & approval**: drafts, publish, reject, unpublish, PPTX export in the lecturer's template, mock exam with coverage matrix, tutorial sheet, task variants.
-- **Knowledge base**: upload, preview, homework toggle, learned style profile. Old exams become practice tasks.
+- **Knowledge map** (`#map`, same component as the student map):
+  - per node the share of students with a gap on it, and on it or anything below ("stuck here or below"); colour strength follows the share; topics with the most students in trouble come first
+  - side panel: explanation, class numbers (gap, mastered, students' own estimate), where it breaks below, anonymous examples of what students got wrong
+  - *Review new nodes*: nodes the analysing agent added from students' mistakes (visible only to the students concerned): confirm for everyone, merge into a similar node, or reject
+  - *Build from knowledge base*: reads slides, scripts and old exams of the knowledge base, takes a free-text description of further sources for the research agent, and adds what is missing as a draft; *Publish to students* / *Discard*
+  - edit title and description, add an exam topic or a building block, delete a node
+- **Knowledge base** (`#knowledge`; replaces *Materials & approval* and the old `course.html`, which now redirects):
+  - nested folders on the left, plus *Everything*, *Waiting for approval* and *Not in a folder*; filter All / Documents / Materials
+  - per document two switches: **in the knowledge base** (the agents retrieve, read, cite and learn style from it) and **visible to students** (list, open, cited pages, its practice tasks)
+  - not in the knowledge base: excluded from retrieval, `read_slide`, drafts, mock exam, variants, practice topics, style profile; pages are still extracted, so preview and practice tasks keep working
+  - per folder: share with students (Exam practice). A student sees a document only when it is visible and, in Exam practice, inside a shared folder whose parents are shared too
+  - upload with type, lecture no., homework, both switches and target folder; an old exam becomes practice tasks
+  - generated materials (mock exam, tutorial sheet, variants, cluster drafts) live in the same folders; approval as before: edit, publish, reject, unpublish, PPTX export. Students only see published ones
+  - learned style profile; on first start every course gets a shared *Old exams* folder
 
 ## Agent layer
 
@@ -204,15 +228,28 @@ backend/app/api/routes/concepts.py    GET  /courses/{id}/concept-map            
                                       GET  /courses/{id}/concept-map/samples    demo solutions per task
                                       GET  /concepts/{id}                       detail, path, check question
                                       POST /exam-tasks/{id}/diagnose            text | photo | PDF
-                                      POST /concepts/{id}/check, /reflect
+                                      POST /concepts/{id}/check, /reflect, /rate (self-rating: not_yet | partly | got_it)
                                       POST /courses/{id}/concept-map/import     staff, MapSpec JSON
                                       POST /courses/{id}/concept-map/research   staff, ResearchBundle -> draft map (Claude)
                                       POST /courses/{id}/concept-map/approve    draft becomes visible to students
+                                      POST/GET /courses/{id}/concept-map/build  staff: draft from the knowledge base (+ instructions); job state
+                                      POST /courses/{id}/concept-map/discard-draft
+                                      POST /courses/{id}/concepts, PATCH/DELETE /concepts/{id}   staff edits
+backend/app/services/map_builder.py   collect (knowledge base -> bundle), research (extra sources), additions | outline (offline),
+                                      merge (new nodes as draft, existing ones untouched), lecturer edits
+backend/app/services/map_notes.py     tutor chat -> map: detect (model | strict offline heuristic), place (existing node or
+                                      concept_growth.propose), decide (student's yes/no); note lives in the reply's meta.map_note
+backend/app/api/routes/tutor_chats.py POST /courses/{id}/tutor/messages/{id}/map-note {verdict: right | wrong}, GET …/messages/{id}
 backend/app/seed/ads_map.py, thermo.py   hand-written maps and sample solutions (paths A/B/C)
-frontend/js/conceptmap.js             full-page open map: columns topics → concepts → skills, curved links, hover/click lights up
-                                      everything a node builds on and needs; pan/zoom; detail drawer with check and reflection
-frontend/js/exam.js                   upload card and diagnosis panel under each old-exam task
+frontend/js/conceptmap.js             full-page open map: exam topics fold open/closed (only open topics draw lines,
+                                      nodes glide, edges draw in), state kept per course+user in localStorage, hover
+                                      preview, filter by exam subtask, drawer: explanation from the course slides (cached
+                                      per node), why the agent thinks it is missing (upload step + confidence), self-rating
+frontend/js/exam.js                   folder tree, upload card and diagnosis panel under each old-exam task
+frontend/js/folders.js                exam practice folder tree and API, shared by student and lecturer page
 ```
+
+Draft and growth rules: a node with `approved = false` and status `confirmed` is a draft (staff only; nothing is filed on it). A node with status `proposed` came from a student's mistake: only the students who have it and staff see it, the analysing agent can file other students on it, staff confirm, merge or reject it. With a model the map note is produced after the answer and pushed over the WebSocket (`tutor.map_note`); offline it needs an explicit "I don't understand …" plus a node named in the question.
 
 Tables: `concept_nodes`, `concept_edges` (parent requires child), `concept_links` (task/subtask → nodes, known slips), `concept_states` (per student: unknown | gap | mastered; "affected" is derived), `diagnoses`. A diagnosed gap is also recorded as a tracked problem (`student_problems`).
 
@@ -222,11 +259,13 @@ Tables: `concept_nodes`, `concept_edges` (parent requires child), `concept_links
 backend/app/
   main.py                   app, lifespan (create_all + seed), routers
   core/                     config, security (JWT), events (WebSocket hub), ratelimit
+  models/practice_folder.py exam practice folders, folder items, private student files
+  database/connection.py    create_all plus MIGRATIONS (ALTER TABLE … IF NOT EXISTS) for columns added later
   models/__init__.py        schema: questions (private, staff reply), cluster_comments, student_problems,
                             research_notes, agent_runs, exam_tasks, exam_attempts, …
   agents/                   the four harnessed agents (see above)
   api/routes/               auth, courses, documents, tutor, problems, questions, clusters, dashboard,
-                            exam_practice, materials, exercises, live, dialog, learning, peers, privacy, lti, ws
+                            exam_practice, practice_folders, materials, exercises, live, dialog, learning, peers, privacy, lti, ws
   services/
     llm.py                  provider choice, per-agent models, single structured call (verifier, dialogs, photo, …)
     bedrock.py              Amazon Bedrock Converse API: tool loop, strict JSON schema, schema-in-prompt fallback
@@ -243,16 +282,16 @@ backend/app/
 backend/tests/              pytest suite (separate lernloop_test DB)
 frontend/
   index.html                login and course selection
-  pages/                    student.html, lecturer.html, course.html (shared sidebar shell)
+  pages/                    student.html, lecturer.html (shared sidebar shell); course.html redirects to the knowledge base
   js/                       ui (router, icons), auth (shell), focus, tutor, slides, exam, exercises, board,
-                            learning, dialog, voice, notifications, lecturer, review, live, insights, course
+                            learning, dialog, voice, notifications, lecturer, knowledge, review, live, insights, folders
   css/                      style (design system), student, lecturer (charts, staff views)
 ```
 
 ## Quality
 
 - **Backend tests**: `docker compose exec backend pytest -q`.
-  - 118 tests, all passing (13 for the concept map: spec validation, three learner paths, closing a gap, staff counts, offline 503s).
+  - 180 tests, all passing (concept map: spec validation, three learner paths, closing a gap, staff counts, offline 503s; `test_map_integration.py`: tutor chat files and takes back a gap, a new root cause grows the map for one student only, class numbers without names, draft build from the knowledge base with edit and publish).
   - Unit and API tests against a real Postgres/pgvector.
   - The model paths are covered with a simulated harness loop (`fake_claude` fixture). Two tests drive the real tool-use loops (Claude API and Bedrock Converse) against scripted fake clients; `test_bedrock.py` also covers per-agent routing, strict schemas, the output-format fallback and the OpenRouter tool loop (mocked HTTP).
   - The tests ignore the local `.env` and always run offline (`LLM_PROVIDER=offline`).
@@ -273,6 +312,8 @@ frontend/
   - Live-checked: the Bedrock key, Haiku 5.5 structured output and the tutor tool loop work (`scripts.bedrock_smoke`).
   - The OpenRouter path is tested with mocked HTTP only until `OPENROUTER_API_KEY` is set.
   - The Bedrock and Claude API paths are tested only with simulated responses; they have not run against the live services. GPT-6.2 Sol's client-side tool calling on Converse is not confirmed by the AWS model card; if it fails, the tutor falls back to its offline policy (see the backend log).
+- **Research for the map has no web access.** The lecturer's description of extra sources is outlined from the model's own knowledge and labelled as such; it says so when it does not know a source. A real web or book fetch by the research agent is not built.
+- **Map build job** state is kept in memory (lost on a backend restart; the draft nodes already written stay). Offline the draft is only an outline from slide headings.
 - **Gap detection offline** is heuristic: confusion words, repeated questions, key terms and numbers of the official solution. It can over- or under-report. Students can mark problems as solved or reopen them.
 - **Exam parsing** expects the "Task N: … (P points)" / "a) …" / "Solution a): …" layout of the seeded exam. Other layouts need Claude or a manual edit.
 - **Research notes** are generated on the first "Go deeper" for a topic and cached. There is no automatic refresh after new uploads yet (delete the rows in `research_notes` to regenerate).

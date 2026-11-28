@@ -22,6 +22,7 @@ from app.api.routes import (
     lti,
     materials,
     peers,
+    practice_folders,
     privacy,
     problems,
     questions,
@@ -33,6 +34,7 @@ from app.api.routes import (
 from app.core.config import get_settings
 from app.database.connection import SessionLocal, init_db
 from app.seed.demo import seed_demo
+from app.services.practice_folders import ensure_default_folders
 from app.services.speech import warm_up as warm_up_speech
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -45,6 +47,8 @@ async def lifespan(_: FastAPI):
     if settings.seed_demo:
         async with SessionLocal() as db:
             await seed_demo(db)
+    async with SessionLocal() as db:
+        await ensure_default_folders(db)
     asyncio.get_running_loop().run_in_executor(None, warm_up_speech)  # load whisper before the first mic click
     yield
 
@@ -71,6 +75,7 @@ for router in (
     materials.router,
     exercises.router,
     exam_practice.router,
+    practice_folders.router,
     concepts.router,
     analysis.router,
     live.router,

@@ -130,3 +130,33 @@ async def test_map_carries_progress_shared_parents_and_slide_sources(client, cou
     assert {p["title"] for p in nodes["logarithms"]["also_in"]} == {"Master theorem", "Input size and complexity"}
     detail = (await client.get(f"/api/concepts/{nodes['eval_log_b_a']['id']}", headers=student)).json()
     assert detail["sources"] and detail["sources"][0]["page"] == 5
+
+
+async def test_map_lists_exam_subtasks_for_the_filter(client, course_id, student):
+    data = (await client.get(f"/api/courses/{course_id}/concept-map", headers=student)).json()
+    labels = {t["label"]: t for t in data["tasks"]}
+    assert {"1a", "4a"} <= set(labels) and labels["1a"]["task_id"] and labels["1a"]["nodes"]
+    assert all("self_rating" in n for n in data["nodes"])
+
+
+async def test_self_rating_is_stored_but_does_not_close_a_gap(client, course_id):
+    headers = await login(client, "chris")
+    nodes = {n["key"]: n for n in (await client.get(f"/api/courses/{course_id}/concept-map", headers=headers)).json()["nodes"]}
+    node_id = nodes["min_extraction"]["id"]
+    assert (await client.post(f"/api/concepts/{node_id}/rate", headers=headers, json={"rating": "maybe"})).status_code == 422
+    res = await client.post(f"/api/concepts/{node_id}/rate", headers=headers, json={"rating": "got_it"})
+    assert res.status_code == 200
+    detail = (await client.get(f"/api/concepts/{node_id}", headers=headers)).json()
+    assert detail["self_rating"] == "got_it" and detail["state"] != "mastered"
+
+
+async def test_detail_explains_from_slides_and_shows_where_the_gap_came_from(client, course_id):
+    headers = await login(client, "anna")
+    task_id = await _task_id(client, headers, course_id, 4)
+    sample = next(s for s in ads_map.SAMPLES[4] if s["path"] == "gap")
+    node_id = (await _diagnose(client, headers, task_id, sample))["next_node"]
+    detail = (await client.get(f"/api/concepts/{node_id}", headers=headers)).json()
+    assert detail["explanation"]["text"] and detail["explanation"]["engine"] == "offline"
+    assert detail["explanation"]["sources"]  # Dijkstra slides exist in the seed
+    upload = next(e for e in detail["evidence"] if e["source"] == "upload")
+    assert upload["task"] == 4 and upload["step_text"] and upload["explanation"]

@@ -56,7 +56,12 @@ async def page_hit(ctx: RunContext, document_id: int, page: int) -> Hit | None:
         await ctx.db.execute(
             select(Chunk, Document)
             .join(Document, Document.id == Chunk.document_id)
-            .where(Chunk.document_id == document_id, Chunk.page == page, Chunk.course_id == ctx.course.id)
+            .where(
+                Chunk.document_id == document_id,
+                Chunk.page == page,
+                Chunk.course_id == ctx.course.id,
+                Document.in_knowledge_base.is_(True),
+            )
             .order_by(Chunk.chunk_index)
             .limit(1)
         )

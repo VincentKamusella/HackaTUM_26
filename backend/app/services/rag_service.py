@@ -108,7 +108,7 @@ async def course_terms(db: AsyncSession, course_id: int) -> set[str]:
     headings = await db.scalars(
         select(Chunk.heading)
         .join(Document, Document.id == Chunk.document_id)
-        .where(Chunk.course_id == course_id, Document.kind.in_(["slides", "script"]))
+        .where(Chunk.course_id == course_id, Document.kind.in_(["slides", "script"]), Document.in_knowledge_base.is_(True))
     )
     terms = {t for h in headings.all() for t in tokenize(h) if len(t) >= 4}
     _terms_cache[course_id] = (n_chunks, terms)
@@ -197,7 +197,7 @@ async def retrieve(
     stmt = (
         select(Chunk, Document, distance.label("distance"))
         .join(Document, Document.id == Chunk.document_id)
-        .where(Chunk.course_id == course_id, Document.status == "ready")
+        .where(Chunk.course_id == course_id, Document.status == "ready", Document.in_knowledge_base.is_(True))
         .order_by(distance)
         .limit(k * 3)  # candidates for reranking
     )

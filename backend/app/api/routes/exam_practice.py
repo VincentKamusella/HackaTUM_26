@@ -8,9 +8,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agents import analyst
 from app.agents.harness import RunContext
 from app.agents.tools import page_hit
-from app.api.deps import DB, CurrentUser, course_access
+from app.api.deps import DB, CurrentUser, course_access, get_course_role, is_staff_role
 from app.core.ratelimit import rate_limit
-from app.models import Course, ExamAttempt, ExamTask, User
+from app.models import Course, Document, ExamAttempt, ExamTask, User
 from app.services.exam_practice import hints_for, part_by_label
 
 router = APIRouter(tags=["exam practice"])
@@ -30,7 +30,12 @@ async def _task(db: AsyncSession, user: User, task_id: int) -> tuple[ExamTask, C
     task = await db.get(ExamTask, task_id)
     if not task:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Exam task not found")
-    return task, await course_access(db, user, task.course_id)
+    course = await course_access(db, user, task.course_id)
+    if not is_staff_role(await get_course_role(db, user, task.course_id) or ""):
+        document = await db.get(Document, task.document_id)
+        if document and not document.visible_to_students:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Exam task not found")  # the lecturer hid the exam
+    return task, course
 
 
 async def _attempt(db: AsyncSession, task: ExamTask, user_id: int) -> ExamAttempt:
@@ -77,7 +82,10 @@ def _state(task: ExamTask, attempt: ExamAttempt | None, readiness: dict | None =
 @router.get("/courses/{course_id}/exam-practice")
 async def list_tasks(course_id: int, user: CurrentUser, db: DB):
     await course_access(db, user, course_id)
-    tasks = (await db.scalars(select(ExamTask).where(ExamTask.course_id == course_id).order_by(ExamTask.number))).all()
+    stmt = select(ExamTask).where(ExamTask.course_id == course_id)
+    if not is_staff_role(await get_course_role(db, user, course_id) or ""):
+        stmt = stmt.join(Document, Document.id == ExamTask.document_id).where(Document.visible_to_students.is_(True))
+    tasks = (await db.scalars(stmt.order_by(ExamTask.number))).all()
     attempts = {
         a.task_id: a
         for a in (
@@ -94,6 +102,7 @@ async def list_tasks(course_id: int, user: CurrentUser, db: DB):
         out.append(
             {
                 "id": task.id,
+                "document_id": task.document_id,
                 "number": task.number,
                 "title": task.title,
                 "points": task.points,

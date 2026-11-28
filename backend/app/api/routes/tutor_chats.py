@@ -14,6 +14,7 @@ from app.core.ratelimit import rate_limit
 from app.models import TutorMessage
 from app.models.tutor_chat import TutorChat, TutorFolder
 from app.schemas import TutorMessageOut
+from app.services import map_notes
 
 router = APIRouter(prefix="/courses/{course_id}/tutor", tags=["tutor chats"])
 TITLE_CHARS = 60
@@ -302,8 +303,31 @@ async def regenerate(course_id: int, message_id: int, user: CurrentUser, db: DB)
         db, user, course, question.session, question.content, style, persona, attachments, history
     )
     reply.meta = {**reply.meta, "regenerated": True}
+    await map_notes.after_reply(db, course, user.id, reply, question.content, history)
     await db.commit()
     return reply
+
+
+class MapNoteIn(BaseModel):
+    verdict: Literal["right", "wrong"]
+
+
+@router.post("/messages/{message_id}/map-note")
+async def map_note(course_id: int, message_id: int, body: MapNoteIn, user: CurrentUser, db: DB):
+    """The student confirms or rejects what the analysing agent filed on the knowledge map after this answer."""
+    course = await course_access(db, user, course_id)
+    m = await _own_message(db, course_id, user.id, message_id)
+    try:
+        return await map_notes.decide(db, course, user.id, m, body.verdict)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+@router.get("/messages/{message_id}", response_model=TutorMessageOut)
+async def get_message(course_id: int, message_id: int, user: CurrentUser, db: DB):
+    """One message of the signed-in student (the chat re-reads it when the map note arrives late)."""
+    await course_access(db, user, course_id)
+    return await _own_message(db, course_id, user.id, message_id)
 
 
 @router.post("/messages/{message_id}/truncate", status_code=204)

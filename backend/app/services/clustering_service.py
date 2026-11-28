@@ -76,7 +76,7 @@ async def _exam_relevance(db: AsyncSession, course_id: int, centroid: list[float
     best = await db.scalar(
         select(1 - distance)
         .join(Document, Document.id == Chunk.document_id)
-        .where(Chunk.course_id == course_id, Document.kind == "exam")
+        .where(Chunk.course_id == course_id, Document.kind == "exam", Document.in_knowledge_base.is_(True))
         .order_by(distance)
         .limit(1)
     )

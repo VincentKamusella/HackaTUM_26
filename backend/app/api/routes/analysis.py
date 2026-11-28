@@ -88,6 +88,23 @@ async def analyse_demo(course_id: int, case: Literal["kinematics", "thermodynami
     return await _run(error_analysis.analyse_demo(db, course, user.id, case))
 
 
+@router.get("/courses/{course_id}/analyses/latest")
+async def latest_analysis(course_id: int, task_id: int, user: CurrentUser, db: DB):
+    """The signed-in student's newest analysis of an old-exam task (for "See your analysis" links), or 404."""
+    from sqlalchemy import select
+
+    await course_access(db, user, course_id)
+    row = await db.scalar(
+        select(ErrorAnalysis)
+        .where(ErrorAnalysis.course_id == course_id, ErrorAnalysis.user_id == user.id, ErrorAnalysis.task_id == task_id)
+        .order_by(ErrorAnalysis.id.desc())
+        .limit(1)
+    )
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No analysis for this task yet")
+    return {"id": row.id, "status": row.status, "verified": row.verified, "created_at": row.created_at}
+
+
 @router.get("/analyses/{analysis_id}")
 async def get_analysis(analysis_id: int, user: CurrentUser, db: DB):
     row = await db.get(ErrorAnalysis, analysis_id)

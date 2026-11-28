@@ -54,7 +54,9 @@ async def learning_objectives(db: AsyncSession, course_id: int) -> list[dict]:
     lectures = (
         await db.scalars(
             select(Document)
-            .where(Document.course_id == course_id, Document.kind == "slides", Document.status == "ready")
+            .where(
+                Document.course_id == course_id, Document.kind == "slides", Document.status == "ready", Document.in_knowledge_base.is_(True)
+            )
             .order_by(Document.lecture_number.nulls_last(), Document.id)
         )
     ).all()
@@ -137,6 +139,7 @@ async def _exam_sources(db: AsyncSession, course_id: int) -> list[Hit]:
                 Document.status == "ready",
                 Document.kind.in_(["exam", "exercise"]),
                 Document.is_homework.is_(False),
+                Document.in_knowledge_base.is_(True),
             )
             .order_by(Document.kind, Document.id, Chunk.page, Chunk.chunk_index)
         )

@@ -63,10 +63,11 @@ Every agent runs inside the same harness:
   - Plus problem clusters ranked by size, urgency and exam relevance, questions per day, and a comprehension heatmap per slide.
 - **Problem clusters.** The private questions (anonymous) and the board discussion per topic. The teaching staff can post in the thread and generate an explanatory slide, exercise or FAQ entry.
 - **Inbox.** Private questions with the AI tutor's instant answer. Staff reply privately or mark them as handled.
-- **Materials and approval.** Edit, approve, reject or export drafts as PPTX in the lecturer's own template. Also: mock exam with a coverage matrix, tutorial sheet of the week, task variants.
 - **Live.** Anonymous "I'm lost" signals during the lecture.
 - **Insights.** Typical misconceptions and a weekly email digest.
-- **Knowledge base.**
+- **Knowledge base.** Documents and generated materials in one place, in nested folders.
+  - Per document: in the knowledge base (the agents read and cite it) and visible to students. Per folder: shared in the students' Exam practice tab.
+  - Approval: edit, approve, reject or export drafts as PPTX in the lecturer's own template. Also: mock exam with a coverage matrix, tutorial sheet of the week, task variants.
   - Upload PDF, PPTX, TXT or MD. Page and slide references are kept.
   - The system learns the lecturer's style (language, density, notation, accent colour).
   - Old exams become practice tasks automatically.

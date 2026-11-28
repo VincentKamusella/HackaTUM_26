@@ -1,55 +1,314 @@
 // Real exam practice: tasks from the old exam, per-subtask answers, feedback, hints and readiness.
 const VERDICT_LABELS = { correct: "Correct", partial: "Partly correct", wrong: "Not yet" };
+const TOPIC_STATUS_LABELS = { ready: "Ready", shaky: "Shaky", missing: "Missing", unknown: "Not practised" };
 
 const Exam = {
   courseId: null,
+  course: null,
   tasks: [],
   current: null,
+  folders: { course: [], mine: [] },
+  expanded: null, // expanded folder ids
+  view: null, // { type: "task" | "folder" | "file" | "material", id }
 
   samples: {},
   diagnosis: null,
 
-  init(courseId) {
+  init(courseId, course) {
     this.courseId = courseId;
+    this.course = course || null;
+    this.expanded = Folders.openSet(`exam.folders.open.${courseId}`);
     api(`/courses/${courseId}/concept-map/samples`).then((s) => { this.samples = s; }).catch(() => {});
-    segmented(document.getElementById("exam-mode"), (mode) => {
-      document.getElementById("exam-list").classList.toggle("hidden", mode !== "real");
-      document.getElementById("topic-list").classList.toggle("hidden", mode !== "topic");
-      if (mode === "topic") Exercises.show();
-      else if (this.current) this.render();
-      else this.placeholder();
+    document.getElementById("exam-tree").addEventListener("click", (ev) => this.onTreeClick(ev));
+    document.getElementById("exam-tree").addEventListener("keydown", (ev) => {
+      if ((ev.key === "Enter" || ev.key === " ") && ev.target.matches("[data-folder]")) { ev.preventDefault(); ev.target.click(); }
     });
-    document.getElementById("exam-list").addEventListener("click", (ev) => {
-      const b = ev.target.closest("[data-task]");
-      if (b) this.open(Number(b.dataset.task));
+    document.getElementById("exam-main").addEventListener("click", (ev) => {
+      if (this.view && this.view.type === "task") this.onClick(ev);
+      else this.onPanelClick(ev);
     });
-    document.getElementById("exam-main").addEventListener("click", (ev) => { if (!Exercises.active()) this.onClick(ev); });
+    document.getElementById("exam-main").addEventListener("change", (ev) => {
+      if (ev.target.id === "folder-file" && ev.target.files.length) this.uploadFiles([...ev.target.files]);
+    });
   },
 
   placeholder() {
+    this.view = null;
     document.getElementById("exam-main").innerHTML =
-      `<div class="card empty">${icon("exam")}Choose a task on the left. You answer subtask by subtask and get feedback like in a real correction.</div>`;
+      `<div class="card empty">${icon("exam")}Choose a task from a folder on the left. You answer subtask by subtask and get feedback like in a real correction.
+        <div class="small muted" style="margin-top:6px">Under <strong>My folders</strong> you keep your own files – only you see them.</div></div>`;
   },
 
+  allFolders() { return [...this.folders.course, ...this.folders.mine]; },
+  folder(id) { return this.allFolders().find((f) => f.id === id); },
+
+  // Kept under its old name: the router and the focus page call it.
   async loadList() {
-    this.tasks = await api(`/courses/${this.courseId}/exam-practice`);
-    document.getElementById("exam-list").innerHTML = this.tasks.length ? this.tasks.map((t) => {
-      const ready = t.readiness.score;
-      const tone = ready === null ? "" : ready >= 0.75 ? "success" : ready >= 0.4 ? "warn" : "danger";
-      return `
-        <button class="task-item ${this.current && this.current.id === t.id ? "active" : ""}" data-task="${t.id}">
-          <div class="row between nowrap"><span class="title">Task ${t.number} · ${esc(t.title)}</span>
-            <span class="badge">${t.points} pts</span></div>
-          <div class="small muted">${plural(t.parts, "subtask")}${t.score !== null ? ` · your score ${t.score}/${t.points}` : ""}</div>
-          <div class="meter ${tone}" title="Readiness"><span style="width:${ready === null ? 0 : Math.max(4, ready * 100)}%"></span></div>
-        </button>`;
-    }).join("") : `<p class="empty">No old exam has been uploaded for this course yet.</p>`;
+    const [folders, tasks] = await Promise.all([Folders.load(this.courseId), api(`/courses/${this.courseId}/exam-practice`)]);
+    this.folders = folders;
+    this.tasks = tasks;
+    this.renderTree();
+    if (!this.view) this.placeholder();
+    else if (this.view.type === "folder" && this.folder(this.view.id)) this.renderFolder();
+    else if (this.view.type === "folder") this.placeholder();
+  },
+
+  renderTree() {
+    const selected = this.view && this.view.type === "folder" ? this.view.id : null;
+    const course = this.folders.course;
+    const mine = this.folders.mine;
+    document.getElementById("exam-tree").innerHTML = `
+      <div class="ftree-section"><span>Course</span></div>
+      <div class="ftree">${course.length
+        ? Folders.tree(course, { open: this.expanded, selected, meta: (f) => this.countBadge(course, f), inner: (f) => this.courseItems(f) })
+        : `<p class="ftree-empty">Your lecturer has not shared any folders yet.</p>`}</div>
+      <div class="ftree-section"><span>My folders</span>
+        <button class="btn ghost small" data-act="new-root" title="New private folder">${icon("plus")} New</button></div>
+      <div class="ftree">${mine.length
+        ? Folders.tree(mine, { open: this.expanded, selected, meta: (f) => this.countBadge(mine, f), inner: (f) => this.mineItems(f) })
+        : `<p class="ftree-empty">Private folders for your own notes and solutions. Only you see them.</p>`}</div>`;
+  },
+
+  countBadge(folders, f) {
+    const n = Folders.descendants(folders, f.id).reduce((s, id) => s + (folders.find((x) => x.id === id)?.items.length || 0), 0);
+    return n ? `<span class="ftree-count">${n}</span>` : "";
+  },
+
+  taskItem(t) {
+    const ready = t.readiness.score;
+    const tone = ready === null ? "" : ready >= 0.75 ? "success" : ready >= 0.4 ? "warn" : "danger";
+    const active = this.view && this.view.type === "task" && this.current && this.current.id === t.id;
+    return `
+      <button class="task-item ${active ? "active" : ""}" data-task="${t.id}">
+        <div class="row between nowrap"><span class="title">Task ${t.number} · ${esc(t.title)}</span>
+          <span class="badge">${t.points} pts</span></div>
+        <div class="small muted">${plural(t.parts, "subtask")}${t.score !== null ? ` · your score ${t.score}/${t.points}` : ""}</div>
+        <div class="meter ${tone}" title="Readiness"><span style="width:${ready === null ? 0 : Math.max(4, ready * 100)}%"></span></div>
+      </button>`;
+  },
+
+  courseItems(f) {
+    return f.items.map((it) => {
+      if (it.kind === "document") {
+        const tasks = this.tasks.filter((t) => t.document_id === it.ref_id);
+        if (tasks.length) {
+          return `<div class="ftree-doc">
+            <button class="ftree-leaf" data-doc="${it.ref_id}" ${it.renderable ? "" : "disabled"} title="Open the original">${icon("file")}<span>${esc(it.title)}</span></button>
+            ${tasks.map((t) => this.taskItem(t)).join("")}</div>`;
+        }
+        return `<button class="ftree-leaf" data-doc="${it.ref_id}" ${it.renderable ? "" : "disabled"}>${icon("file")}<span>${esc(it.title)}</span>
+          ${it.status !== "ready" ? `<span class="badge">${esc(it.status)}</span>` : ""}</button>`;
+      }
+      if (it.kind === "material") {
+        const active = this.view && this.view.type === "material" && this.view.id === it.ref_id;
+        return `<button class="ftree-leaf ${active ? "active" : ""}" data-material="${it.ref_id}">${icon("materials")}<span>${esc(it.title)}</span>
+          <span class="badge primary">${esc(KIND_NAMES[it.material_kind] || it.material_kind)}</span></button>`;
+      }
+      return "";
+    }).join("");
+  },
+
+  mineItems(f) {
+    return f.items.filter((it) => it.kind === "file").map((it) => {
+      const active = this.view && this.view.type === "file" && this.view.id === it.ref_id;
+      return `<button class="ftree-leaf ${active ? "active" : ""}" data-file="${it.ref_id}" data-folder-of="${f.id}">${icon("file")}<span>${esc(it.title)}</span></button>`;
+    }).join("");
+  },
+
+  toggle(id, force) {
+    const open = force ?? !this.expanded.has(id);
+    if (open) this.expanded.add(id); else this.expanded.delete(id);
+    this.expanded.save();
+  },
+
+  onTreeClick(ev) {
+    const b = ev.target.closest("[data-act], [data-ftoggle], [data-task], [data-doc], [data-material], [data-file], [data-folder]");
+    if (!b || b.disabled) return;
+    if (b.dataset.act === "new-root") { this.newFolder(null); return; }
+    if (b.dataset.ftoggle) { ev.stopPropagation(); this.toggle(Number(b.dataset.ftoggle)); this.renderTree(); return; }
+    if (b.dataset.task) { this.open(Number(b.dataset.task)); return; }
+    if (b.dataset.doc) { openSource(Number(b.dataset.doc), 1); return; }
+    if (b.dataset.material) { this.openMaterial(Number(b.dataset.material)); return; }
+    if (b.dataset.file) { this.openFile(Number(b.dataset.file), Number(b.dataset.folderOf)); return; }
+    if (b.dataset.folder) {
+      const id = Number(b.dataset.folder);
+      const already = this.view && this.view.type === "folder" && this.view.id === id;
+      this.toggle(id, already ? !this.expanded.has(id) : true);
+      this.view = { type: "folder", id };
+      this.renderTree();
+      this.renderFolder();
+    }
+  },
+
+  // --- folder panel (right side) ---------------------------------------------------------------------------
+
+  renderFolder() {
+    const f = this.folder(this.view.id);
+    const own = this.folders.mine.includes(f);
+    const list = own ? this.folders.mine : this.folders.course;
+    const crumbs = Folders.path(list, f.id).map((p) => esc(p.name)).join(' <span class="sep">/</span> ');
+    const subs = Folders.children(list, f.id);
+    const files = f.items.filter((it) => it.kind === "file");
+    document.getElementById("exam-main").innerHTML = `
+      <div class="card folder-panel">
+        <div class="card-head">
+          <div><div class="small muted">${own ? `${icon("lock")} My folders – only you see this` : "Course folder from your lecturer"}</div>
+            <h2 style="margin:2px 0 0">${crumbs}</h2></div>
+          ${own ? `<div class="row">
+            <label class="btn small">${icon("upload")} Upload<input type="file" id="folder-file" multiple hidden
+              accept="application/pdf,image/png,image/jpeg,image/webp,text/plain,.md"></label>
+            <button class="btn secondary small" data-act="new-sub">${icon("folder")} Subfolder</button>
+            <button class="btn ghost small" data-act="rename">${icon("edit")} Rename</button>
+            <button class="btn ghost small" data-act="delete">${icon("trash")} Delete</button></div>` : ""}
+        </div>
+        ${subs.length ? `<div class="folder-grid">${subs.map((s) => `
+          <button class="folder-tile" data-goto="${s.id}">${icon("folder")}<span>${esc(s.name)}</span></button>`).join("")}</div>` : ""}
+        ${own ? (files.length ? `<ul class="folder-files">${files.map((it) => `
+          <li><button class="ftree-leaf" data-file="${it.ref_id}">${icon("file")}<span>${esc(it.title)}</span>
+            <span class="small muted">${esc(it.filename)}</span></button>
+            <button class="btn ghost small icon-only" data-remove="${it.id}" title="Delete file" aria-label="Delete ${esc(it.title)}">${icon("trash")}</button></li>`).join("")}</ul>`
+          : `<div class="dropzone" data-act="pick">${icon("upload")}<div>Drop your notes, solutions or photos here, or click to upload.</div>
+              <div class="small muted">PDF, images, text · only you can open them</div></div>`)
+        : (f.items.length || subs.length ? `<p class="small muted">Open a task or file on the left.</p>` : `<p class="empty">This folder is empty.</p>`)}
+      </div>`;
+    if (own) this.bindDrop();
+  },
+
+  bindDrop() {
+    const card = document.querySelector("#exam-main .folder-panel");
+    card.addEventListener("dragover", (ev) => { ev.preventDefault(); card.classList.add("dragging"); });
+    card.addEventListener("dragleave", () => card.classList.remove("dragging"));
+    card.addEventListener("drop", (ev) => {
+      ev.preventDefault();
+      card.classList.remove("dragging");
+      if (ev.dataTransfer.files.length) this.uploadFiles([...ev.dataTransfer.files]);
+    });
+  },
+
+  async uploadFiles(files) {
+    const id = this.view.id;
+    try {
+      for (const file of files) await Folders.upload(id, file);
+      toast(files.length === 1 ? "File saved" : `${files.length} files saved`);
+    } catch (e) { toast(e.message, "error"); }
+    this.toggle(id, true);
+    await this.loadList();
+  },
+
+  async newFolder(parentId) {
+    const name = (prompt(parentId ? "Name of the subfolder" : "Name of the new folder") || "").trim();
+    if (!name) return;
+    try {
+      const f = await Folders.create(this.courseId, { name, parent_id: parentId, scope: "mine" });
+      if (parentId) this.toggle(parentId, true);
+      this.view = { type: "folder", id: f.id };
+      await this.loadList();
+    } catch (e) { toast(e.message, "error"); }
+  },
+
+  async onPanelClick(ev) {
+    const chip = ev.target.closest(".source-chip");
+    if (chip) { openSource(Number(chip.dataset.doc), Number(chip.dataset.page)); return; }
+    const b = ev.target.closest("[data-act], [data-goto], [data-file], [data-remove]");
+    if (!b || b.disabled) return;
+    const view = this.view || {};
+    if (b.dataset.goto) {
+      this.toggle(view.id, true);
+      this.view = { type: "folder", id: Number(b.dataset.goto) };
+      this.renderTree(); this.renderFolder();
+      return;
+    }
+    if (b.dataset.file) { this.openFile(Number(b.dataset.file), view.id); return; }
+    if (b.dataset.remove) {
+      if (!confirm("Delete this file?")) return;
+      await Folders.removeItem(view.id, Number(b.dataset.remove)).catch((e) => toast(e.message, "error"));
+      await this.loadList();
+      return;
+    }
+    const act = b.dataset.act;
+    if (act === "pick") { document.getElementById("folder-file").click(); return; }
+    if (act === "new-sub") { this.newFolder(view.id); return; }
+    if (act === "back") { this.view = { type: "folder", id: Number(b.dataset.folder) }; this.renderTree(); this.renderFolder(); return; }
+    if (act === "rename") {
+      const f = this.folder(view.id);
+      const name = (prompt("New name", f.name) || "").trim();
+      if (!name || name === f.name) return;
+      await Folders.update(f.id, { name }).catch((e) => toast(e.message, "error"));
+      await this.loadList();
+      return;
+    }
+    if (act === "delete") {
+      const f = this.folder(view.id);
+      if (!confirm(`Delete "${f.name}" with all subfolders and files?`)) return;
+      await Folders.remove(f.id).catch((e) => toast(e.message, "error"));
+      this.view = f.parent_id ? { type: "folder", id: f.parent_id } : null;
+      await this.loadList();
+      return;
+    }
+    if (act === "remove-file") {
+      if (!confirm("Delete this file?")) return;
+      await Folders.removeItem(Number(b.dataset.folder), Number(b.dataset.item)).catch((e) => toast(e.message, "error"));
+      this.view = { type: "folder", id: Number(b.dataset.folder) };
+      await this.loadList();
+    }
+  },
+
+  // --- files and materials ---------------------------------------------------------------------------------
+
+  async openFile(fileId, folderId) {
+    const f = this.folder(folderId);
+    const it = f && f.items.find((x) => x.kind === "file" && x.ref_id === fileId);
+    if (!it) return;
+    this.view = { type: "file", id: fileId };
+    this.renderTree();
+    const url = Folders.fileUrl(fileId);
+    const body = it.mime === "application/pdf" ? `<iframe class="file-frame" src="${url}" title="${esc(it.title)}"></iframe>`
+      : it.mime.startsWith("image/") ? `<img class="file-image" src="${url}" alt="${esc(it.title)}">`
+      : `<pre class="file-text">Loading…</pre>`;
+    document.getElementById("exam-main").innerHTML = `
+      <div class="card">
+        <div class="card-head">
+          <div><div class="small muted">${icon("lock")} ${esc(f.name)}</div><h2 style="margin:2px 0 0">${esc(it.title)}</h2></div>
+          <div class="row">
+            <button class="btn ghost small" data-act="back" data-folder="${f.id}">← Folder</button>
+            <a class="btn secondary small" href="${url}" target="_blank" rel="noopener">Open in new tab</a>
+            <button class="btn ghost small" data-act="remove-file" data-folder="${f.id}" data-item="${it.id}">${icon("trash")} Delete</button>
+          </div>
+        </div>
+        ${body}
+      </div>`;
+    if (!it.mime.startsWith("image/") && it.mime !== "application/pdf") {
+      try {
+        const res = await fetch(url);
+        document.querySelector("#exam-main .file-text").textContent = await res.text();
+      } catch { /* leave the placeholder */ }
+    }
+  },
+
+  async openMaterial(id) {
+    try {
+      const m = await api(`/materials/${id}`);
+      this.view = { type: "material", id };
+      this.renderTree();
+      const accent = ((this.course || {}).style_profile || {}).accent_color;
+      document.getElementById("exam-main").innerHTML = `
+        <div class="card">
+          <div class="card-head"><h2 style="margin:0">${esc(m.title)}</h2>
+            <span class="badge primary">${esc(KIND_NAMES[m.kind] || m.kind)}</span></div>
+          <div class="material-card">${renderMaterialBody(m, accent, { showSolution: m.kind !== "slide" })}
+            ${(m.sources || []).length ? `<p class="small muted" style="margin-top:8px">Sources: ${sourceChips(m.sources)}</p>` : ""}</div>
+        </div>`;
+    } catch (e) { toast(e.message, "error"); }
   },
 
   async open(id) {
-    document.querySelector('#exam-mode [data-value="real"]').click();
     this.current = await api(`/exam-tasks/${id}`);
+    this.view = { type: "task", id };
     this.diagnosis = null;
+    // reveal the task in the tree
+    const t = this.tasks.find((x) => x.id === id);
+    const holder = t && this.folders.course.find((f) => f.items.some((it) => it.kind === "document" && it.ref_id === t.document_id));
+    if (holder) Folders.path(this.folders.course, holder.id).forEach((p) => this.toggle(p.id, true));
     this.render();
     this.loadList();
   },
@@ -72,7 +331,7 @@ const Exam = {
             <span class="small muted">checked by the analysing agent against your progress</span></div>
           ${r.topics.map((topic) => `
             <div class="need-topic">
-              <span><span class="pill status-${topic.status}">${STATUS_LABELS[topic.status]}</span> ${esc(topic.name)}
+              <span><span class="pill status-${topic.status}">${TOPIC_STATUS_LABELS[topic.status] || topic.status}</span> ${esc(topic.name)}
                 ${topic.problems.length ? `<span class="small muted"> – ${esc(topic.problems[0])}</span>` : ""}</span>
               <span class="row">
                 <button class="source-chip" data-doc="${topic.document_id}" data-page="${topic.page}">${icon("slides")}${esc(topic.label)}</button>

@@ -23,7 +23,7 @@ from typing import Literal
 
 import pymupdf
 from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents import analyst
@@ -36,6 +36,7 @@ from app.models import (
     Course,
     Diagnosis,
     Document,
+    Enrollment,
     ExamTask,
 )
 from app.services import llm
@@ -132,7 +133,7 @@ class MapSpec(BaseModel):
 
 
 class ResearchSource(BaseModel):
-    type: Literal["slide", "exam", "web", "script"]
+    type: Literal["slide", "exam", "web", "script", "book"]
     ref: str
 
 
@@ -315,27 +316,71 @@ def progress(g: Graph, states: dict[int, str], node_id: int) -> dict:
     }
 
 
+async def cohort(db: AsyncSession, course_id: int) -> dict:
+    """Anonymous class numbers per node: who has a gap, who mastered it, how students rate themselves."""
+    students = set(
+        (
+            await db.scalars(
+                select(Enrollment.user_id).where(Enrollment.course_id == course_id, Enrollment.role == "student")
+            )
+        ).all()
+    )
+    rows = (
+        await db.execute(
+            select(ConceptState.node_id, ConceptState.user_id, ConceptState.state, ConceptState.self_rating).where(
+                ConceptState.course_id == course_id
+            )
+        )
+    ).all()
+    gap: dict[int, set[int]] = {}
+    mastered: dict[int, set[int]] = {}
+    ratings: dict[int, dict[str, int]] = {}
+    for node_id, uid, state, rating in rows:
+        if uid not in students:
+            continue
+        if state == "gap":
+            gap.setdefault(node_id, set()).add(uid)
+        elif state == "mastered":
+            mastered.setdefault(node_id, set()).add(uid)
+        if rating:
+            r = ratings.setdefault(node_id, {})
+            r[rating] = r.get(rating, 0) + 1
+    return {"students": students, "gap": gap, "mastered": mastered, "ratings": ratings}
+
+
+def cohort_node(g: Graph, c: dict, node_id: int) -> dict:
+    """The class on one node: students stuck on it, and students stuck on it or anything it builds on."""
+    total = len(c["students"]) or 1
+    own = c["gap"].get(node_id, set())
+    below = set(own)
+    for d in g.descendants(node_id):
+        below |= c["gap"].get(d, set())
+    return {
+        "students_with_gap": len(own),
+        "gap_share": round(len(own) / total, 3),
+        "students_below": len(below),
+        "below_share": round(len(below) / total, 3),
+        "students_mastered": len(c["mastered"].get(node_id, set())),
+        "ratings": c["ratings"].get(node_id, {}),
+    }
+
+
 async def concept_map(db: AsyncSession, course: Course, user_id: int, *, staff: bool = False) -> dict:
     from app.services.concept_growth import hide_from  # map growth: proposed nodes are not public yet
 
     full = await graph(db, course.id)
     hidden = await hide_from(db, full, user_id, staff=staff)
+    # a draft from the research agent (not approved yet) is staff-only; the published map stays as it is
+    drafts = {i for i, n in full.nodes.items() if n.status == "confirmed" and not n.approved}
+    if not staff:
+        hidden |= drafts
     g = full
     if hidden:
         keep = [n for i, n in full.nodes.items() if i not in hidden]
         edges = (await db.scalars(select(ConceptEdge).where(ConceptEdge.course_id == course.id))).all()
         g = Graph(keep, [e for e in edges if e.parent_id not in hidden and e.child_id not in hidden])
     own = {k: v.state for k, v in (await _states(db, course.id, user_id)).items()}
-    gaps: dict[int, int] = {}
-    if staff:  # anonymous counts: how many students have a gap on each node
-        rows = (
-            await db.execute(
-                select(ConceptState.node_id, func.count())
-                .where(ConceptState.course_id == course.id, ConceptState.state == "gap")
-                .group_by(ConceptState.node_id)
-            )
-        ).all()
-        gaps = dict(rows)
+    klass = await cohort(db, course.id) if staff else None  # anonymous class numbers, never names
     links = (await db.scalars(select(ConceptLink).where(ConceptLink.course_id == course.id))).all()
     exam_refs: dict[int, list[str]] = {}
     for link in links:
@@ -350,16 +395,32 @@ async def concept_map(db: AsyncSession, course: Course, user_id: int, *, staff: 
         item["reflection"] = ""
         item["status"] = n.status
         if staff:
-            item["students_with_gap"] = gaps.get(n.id, 0)
+            item.update(cohort_node(g, klass, n.id))
+            item["evidence_count"] = n.evidence_count
+            item["draft"] = n.id in drafts
         nodes.append(item)
     states = await _states(db, course.id, user_id)
     for item in nodes:
+        item["self_rating"] = None
         if item["id"] in states:
             item["reflection"] = states[item["id"]].reflection
             item["evidence"] = states[item["id"]].evidence[-3:]
+            item["self_rating"] = states[item["id"]].self_rating
+    # exam subtasks for the "what do I need for task 1a?" filter
+    task_ids = dict(
+        (await db.execute(select(ExamTask.number, ExamTask.id).where(ExamTask.course_id == course.id))).all()
+    )
+    by_label: dict[str, dict] = {}
+    for link in sorted(links, key=lambda x: (x.task_number, x.part_label)):
+        if link.node_id not in g.nodes:
+            continue
+        label = f"{link.task_number}{link.part_label}"
+        entry = by_label.setdefault(label, {"label": label, "task_id": task_ids.get(link.task_number), "nodes": []})
+        entry["nodes"].append(link.node_id)
     roots = [n.id for n in g.nodes.values() if not g.parents[n.id]]
     if staff:  # the topics with the most students in trouble first
-        roots.sort(key=lambda r: -sum(gaps.get(i, 0) for i in {r} | g.descendants(r)))
+        below = {item["id"]: item["students_below"] for item in nodes}
+        roots.sort(key=lambda r: -below.get(r, 0))
     return {
         "course": {
             "title": course.title,
@@ -367,13 +428,21 @@ async def concept_map(db: AsyncSession, course: Course, user_id: int, *, staff: 
             "total": len(g.nodes),
             "mastered": sum(s == "mastered" for s in own.values()),
             "gaps": sum(s == "gap" for s in own.values()),
-            "students_with_gap": sum(gaps.values()) if staff else None,
+            "students_with_gap": sum(len(u) for u in klass["gap"].values()) if staff else None,
+            "students": len(klass["students"]) if staff else None,
+            "students_stuck": len(set().union(*klass["gap"].values()))
+            if staff and klass["gap"]
+            else (0 if staff else None),
+            "proposals": sum(n.status == "proposed" for n in g.nodes.values()) if staff else None,
+            "drafts": len(drafts) if staff else None,
         },
         "nodes": nodes,
         "edges": [[p, c] for p, cs in g.children.items() for c in cs],
         "roots": roots,
+        "tasks": list(by_label.values()),
         # proposed nodes from map growth do not count as "lecturer still reviewing the whole map"
-        "approved": all(n.approved for n in g.nodes.values() if n.status != "proposed"),
+        # staff: are there unpublished draft nodes? students: is there a published map at all?
+        "approved": not drafts if staff else (bool(g.nodes) or not drafts),
     }
 
 
@@ -705,7 +774,9 @@ async def reflect(db: AsyncSession, course: Course, user_id: int, node: ConceptN
     await db.commit()
 
 
-async def node_detail(db: AsyncSession, course: Course, user_id: int, node: ConceptNode) -> dict:
+async def node_detail(
+    db: AsyncSession, course: Course, user_id: int, node: ConceptNode, *, staff: bool = False
+) -> dict:
     g = await graph(db, course.id)
     own = {k: v.state for k, v in (await _states(db, course.id, user_id)).items()}
     item = node_json(node)
@@ -718,7 +789,184 @@ async def node_detail(db: AsyncSession, course: Course, user_id: int, node: Conc
     item["misconceptions"] = [m["label"] for m in node.misconceptions]
     item["sources"] = await ref_sources(db, course.id, node.refs)
     item["progress"] = progress(g, own, node.id)
+    item["explanation"] = await explain_node(db, course, node)
+    item["evidence"] = await node_evidence(db, course, user_id, node)
+    row = (await _states(db, course.id, user_id)).get(node.id)
+    item["self_rating"] = row.self_rating if row else None
+    item["status"] = node.status
+    if staff:
+        item["cohort"] = await cohort_detail(db, course.id, g, node)
     return item
+
+
+async def cohort_detail(db: AsyncSession, course_id: int, g: Graph, node: ConceptNode) -> dict:
+    """Staff view of one node: class numbers, where the gaps came from, anonymous examples, the proposal."""
+    klass = await cohort(db, course_id)
+    out = cohort_node(g, klass, node.id)
+    out["students"] = len(klass["students"])
+    rows = (
+        await db.scalars(select(ConceptState).where(ConceptState.node_id == node.id, ConceptState.state == "gap"))
+    ).all()
+    examples, sources = [], {}
+    for r in rows:
+        if r.user_id not in klass["students"] or not r.evidence:
+            continue
+        e = r.evidence[-1]  # one example per student, never a name
+        src = e.get("source", "")
+        sources[src] = sources.get(src, 0) + 1
+        if e.get("text"):
+            examples.append({"source": src, "text": e["text"], "at": e.get("at")})
+    out["sources"] = sources
+    out["examples"] = sorted(examples, key=lambda e: e.get("at") or "", reverse=True)[:6]
+    # the weakest building blocks below: where to start in the lecture
+    below = [(cohort_node(g, klass, d)["students_with_gap"], g.nodes[d]) for d in g.descendants(node.id)]
+    out["hotspots"] = [
+        {"id": n.id, "title": n.title, "students_with_gap": k} for k, n in sorted(below, key=lambda x: -x[0])[:4] if k
+    ]
+    edge = None
+    if node.status == "proposed" or not node.approved:
+        edge = await db.scalar(select(ConceptEdge).where(ConceptEdge.child_id == node.id))
+    out["proposal"] = (
+        {
+            "reason": edge.reason if edge else "",
+            "evidence_count": node.evidence_count,
+            "typical_mistake": (node.misconceptions or [{}])[0].get("label", ""),
+            "source": node.source,
+        }
+        if node.status == "proposed"
+        else None
+    )
+    out["draft"] = node.status == "confirmed" and not node.approved
+    return out
+
+
+# --- side panel: explanation, evidence, self-assessment ----------------------------------------
+
+RATINGS = ("not_yet", "partly", "got_it")
+
+
+class NodeExplanation(BaseModel):
+    text: str = Field(description="3-5 short sentences, at most 90 words, in English, using the course's own notation")
+    used: list[int] = Field(default_factory=list, description="Numbers of the passages you relied on, e.g. [1, 3]")
+
+
+async def explain_node(db: AsyncSession, course: Course, node: ConceptNode) -> dict:
+    """A short explanation from the course material, generated once per node and cached on it."""
+    if node.explanation.get("text"):
+        return node.explanation
+    from app.services.rag_service import retrieve
+
+    hits = [
+        h
+        for h in await retrieve(db, course.id, f"{node.title} {node.description}", k=5, kinds=["slides", "script"])
+        if not h.is_overview
+    ][:3]
+    sources = await ref_sources(db, course.id, node.refs)
+    out = None
+    if llm.enabled():
+        passages = "\n\n".join(f"[{i}] {h.label}: {h.text[:900]}" for i, h in enumerate(hits, start=1))
+        mistakes = "; ".join(m["label"] for m in node.misconceptions)
+        out = await llm.structured(
+            "You explain one skill of a university course to a student. Use ONLY the given course passages and the "
+            "node description; keep the lecture's notation. Explain what it is, why it holds and how it is used in "
+            "the exam, in 3-5 short sentences (max 90 words). Mention the typical mistake if one is given. No "
+            "headings, no lists. If the passages do not cover it, explain from the description only and do not "
+            "invent sources. "
+            "Never mention the passages, the description or these instructions in the text.",
+            f"SKILL: {node.title}\nDESCRIPTION: {node.description}\nTYPICAL MISTAKES: {mistakes or '-'}\n\n"
+            f"COURSE PASSAGES:\n{passages or '(none)'}",
+            NodeExplanation,
+            effort="low",
+            max_tokens=1500,
+        )
+    if out is not None:
+        used = [hits[i - 1] for i in out.used if 1 <= i <= len(hits)]
+        text, engine = out.text, "llm"
+    else:
+        used = hits[:1]
+        first = next((ln.strip(" -•") for h in used for ln in h.text.splitlines()[1:] if len(ln.strip()) > 20), "")
+        text = " ".join(x for x in (node.description, first) if x) or node.title
+        engine = "offline"
+    for h in used:
+        if all((s["document_id"], s["page"]) != (h.document_id, h.page) for s in sources):
+            sources.append({"document_id": h.document_id, "page": h.page, "label": h.label})
+    node.explanation = {"text": text, "sources": sources[:4], "engine": engine, "at": datetime.now(UTC).isoformat()}
+    await db.commit()
+    return node.explanation
+
+
+async def node_evidence(db: AsyncSession, course: Course, user_id: int, node: ConceptNode) -> list[dict]:
+    """Why the agent believes this is missing: the uploaded step it came from, plus tutor-chat observations."""
+    from app.models import StudentProblem
+
+    out: list[dict] = []
+    rows = (
+        await db.scalars(
+            select(Diagnosis)
+            .where(Diagnosis.user_id == user_id, Diagnosis.course_id == course.id)
+            .order_by(Diagnosis.id.desc())
+            .limit(40)
+        )
+    ).all()
+    for d in rows:
+        f = next((x for x in d.findings if x.get("node_id") == node.id and x.get("verdict") == "wrong"), None)
+        if f is None:
+            continue
+        task = await db.get(ExamTask, d.task_id)
+        step = f.get("step") or 0
+        out.append(
+            {
+                "source": "upload",
+                "task_id": d.task_id,
+                "task": task.number if task else None,
+                "step": step,
+                "step_text": d.steps[step - 1] if 0 < step <= len(d.steps) else "",
+                "explanation": f.get("explanation", ""),
+                "error_type": f.get("error_type"),
+                "confidence": f.get("confidence"),
+                "at": d.created_at.isoformat() if d.created_at else None,
+            }
+        )
+        break  # the latest upload is the one that counts
+    # what the analysing agent filed from the tutor chat or a step-by-step analysis (newest first)
+    state = await db.scalar(
+        select(ConceptState).where(ConceptState.user_id == user_id, ConceptState.node_id == node.id)
+    )
+    seen = set()
+    for e in reversed(state.evidence if state and state.state == "gap" else []):
+        if e.get("source") in ("tutor chat", "error analysis") and e.get("text") and e["text"] not in seen:
+            seen.add(e["text"])
+            out.append(
+                {"source": e["source"], "text": e["text"], "at": e.get("at"), "confirmed": e.get("confirmed", False)}
+            )
+    problems = (
+        await db.scalars(
+            select(StudentProblem).where(
+                StudentProblem.user_id == user_id,
+                StudentProblem.course_id == course.id,
+                StudentProblem.topic == node.title,
+                StudentProblem.status == "open",
+            )
+        )
+    ).all()
+    for p in problems:
+        for e in p.evidence[-2:]:
+            if e.get("source") != "exam upload" and e.get("text") not in seen:
+                out.append({"source": e.get("source", "tutor"), "text": e.get("text", ""), "at": e.get("at")})
+    return out
+
+
+async def rate_node(db: AsyncSession, course: Course, user_id: int, node: ConceptNode, rating: str) -> dict:
+    if rating not in RATINGS:
+        raise ValueError(f"rating must be one of {', '.join(RATINGS)}")
+    row = await db.scalar(select(ConceptState).where(ConceptState.user_id == user_id, ConceptState.node_id == node.id))
+    if row is None:
+        row = ConceptState(user_id=user_id, course_id=course.id, node_id=node.id, evidence=[])
+        db.add(row)
+    row.self_rating = rating
+    row.self_rated_at = datetime.now(UTC)
+    await db.commit()
+    return {"self_rating": rating}
 
 
 # --- building a map from the research agent's bundle -------------------------------------------
@@ -788,7 +1036,11 @@ def match_concept(nodes: list[ConceptNode], cluster: Cluster, doc: Document | No
     best, best_score = None, 0.0
     for n in nodes:
         node_words = _stems(n.title)
-        score = 3 * _overlap(node_words, title) + _overlap(node_words, goal) + _ref_score(n.refs or [], lecture, cluster.page)
+        score = (
+            3 * _overlap(node_words, title)
+            + _overlap(node_words, goal)
+            + _ref_score(n.refs or [], lecture, cluster.page)
+        )
         score += 0.1 if n.kind != "topic" else 0  # on a tie prefer the more specific node
         if score > best_score:
             best, best_score = n.id, score
