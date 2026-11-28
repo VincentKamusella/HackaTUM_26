@@ -120,28 +120,27 @@
   .tutor-app, .tchats { transition: none; }
 }
 
-/* Study Pal (studypal.js): same chat surface, a setup card, and a summary card */
+/* Chatbot modes (tutor.js): the mode switch, the Study Pal setup strip and Study Pal turns in the chat */
 .mode-switch { flex-shrink: 0; }
 .mode-switch button { padding: 5px 12px; font-size: 13px; }
-.pal { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-.pal-setup { max-width: 560px; width: calc(100% - 32px); margin: 32px auto; display: flex; flex-direction: column; gap: 14px; }
-.pal-setup h3 { margin: 0; }
-.pal-setup p { margin: 0; }
-.pal-setup label, .pal-setup .field { display: flex; flex-direction: column; gap: 6px; font-weight: 500; }
-.pal-setup .field > span, .pal-setup label > span { font-size: 13px; color: var(--muted); font-weight: 500; }
-.pal-setup .segmented { align-self: flex-start; }
-.pal-slide { flex-direction: row !important; align-items: center; gap: 8px !important; font-weight: 400 !important; }
-.pal .msg.pending .msg-text { color: var(--muted); animation: pal-fade 1.2s ease-in-out infinite; }
-@keyframes pal-fade { 50% { opacity: .35; } }
-.pal-summary { max-width: 760px; width: calc(100% - 32px); margin: 0 auto 16px; padding: 18px 20px; border-radius: var(--radius);
-  background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-sm); }
-.pal-summary h3 { margin: 0 0 8px; }
-.pal-summary h4 { margin: 14px 0 6px; font-size: 14px; }
+.mode-setup { margin: 0 16px; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--surface); box-shadow: var(--shadow-sm); display: flex; flex-direction: column; gap: 8px; }
+.mode-setup p { margin: 0; }
+.mode-setup-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+.mode-setup-topic { flex: 1 1 220px; display: flex; flex-direction: column; gap: 6px; }
+.mode-setup-depth { display: flex; flex-direction: column; gap: 6px; }
+.mode-setup-topic > span, .mode-setup-depth > span { font-size: 13px; color: var(--muted); font-weight: 500; }
+.mode-setup-slide { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.msg.pal .pal-label { font-size: 11.5px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase;
+  color: var(--primary-text, var(--primary)); margin-bottom: 4px; }
+.msg.pal .msg-text { white-space: pre-wrap; }
+.pal-summary { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border); }
+.pal-summary h4 { margin: 10px 0 6px; font-size: 14px; }
+.pal-summary h4:first-child { margin-top: 0; }
 .pal-summary ul { margin: 4px 0 8px; padding-left: 20px; }
 .pal-summary li { margin-bottom: 4px; }
-.pal-reflect { margin: 12px 0; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); }
-.pal-sources { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 14px; }
+.pal-reflect { margin: 10px 0; padding: 10px 12px; border-radius: 10px; background: var(--surface); border: 1px solid var(--border); }
 @media (max-width: 640px) {
   .mode-switch button { padding: 4px 8px; font-size: 12px; }
-  .pal-setup { margin: 16px auto; }
+  .mode-setup { margin: 0 10px; }
 }

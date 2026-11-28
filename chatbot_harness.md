@@ -230,14 +230,17 @@ Use the map to decide what to suggest: what to practise next, which gaps matter 
 
 | Component | Role in the chatbot | Code |
 |---|---|---|
-| **Tutor agent** | Tutor mode: retrieval, answer, citations, personas, explanation styles (standard, simple, example, deeper) | `backend/app/agents/tutor.py` |
-| **Study Pal policy** | Study Pal mode: session state machine, turn policy, voice validation | evolves from the `feynman` mode in `backend/app/services/dialog_service.py` |
+| **The chatbot** | One agent (`chatbot`) with one harness: the shared principles (A2/A3), the mode registry and the spec every mode runs under. Runs on `TUTOR_MODEL`. | `backend/app/agents/chatbot.py` |
+| Tutor mode | Retrieval, answer, citations, personas, explanation styles (standard, simple, example, deeper) | `backend/app/agents/tutor.py` |
+| Study Pal mode | Session state machine, turn policy, peer-voice guardrails, summary | `backend/app/agents/study_pal.py` |
 | **Analysing agent** | Silent background check of questions, explanations and solutions; records gaps and misconceptions; grades exam answers. Never talks to the student directly. | `backend/app/agents/analyst.py`, `backend/app/agents/error_analysis.py` |
 | **Research agent** | Lecture-faithful study notes per topic, used for "Go deeper" | `backend/app/agents/research.py` |
 | **Teaching-assistant agent** | Drafts variants, mock exams and material for lecturer approval. Not student-facing. | `backend/app/agents/assistant.py` |
 | **Knowledge map** | Topics and skills with per-student state | `backend/app/services/concept_map.py` |
 | **Student picture** | Open problems (`StudentProblem`), knowledge-map states, earlier chats of this course | analyst, concept map, `backend/app/api/routes/tutor_chats.py` |
 | **Calculation tool** | Checks derivations and numbers (sympy calculation sheets) | `backend/app/agents/calc.py`, `backend/app/agents/verify.py` |
+
+**One chatbot, modes as configuration.** `chatbot.py` defines the harness once. A mode registers only what differs: its role prompt, tools, guardrails, output type, step budget, the setup it needs before the first turn (Study Pal: topic and depth) and its UI options. `chatbot.spec(mode)` propagates the shared part into every mode: the agent name and model, the principles at the top of every system prompt, and the trace. The frontend builds its mode selector from `GET /tutor/modes`.
 
 Every agent runs in the shared harness (`backend/app/agents/harness.py`). Each has a fixed role, read-only tools scoped to one course and one student, a step budget, guardrails, a deterministic offline policy and a stored trace. Model per agent: see `STATE.md` → AI modes.
 
@@ -251,9 +254,9 @@ Every agent runs in the shared harness (`backend/app/agents/harness.py`). Each h
 
 ## B3. Session state
 
-**Tutor sessions** are the normal chat sessions (`tutor_chats`). They have a persona, an explanation style, history, attachments, and whether homework mode is active.
+**Chats** (`tutor_chats`) belong to the one chatbot. A chat can switch modes at any time; every message carries the mode it was written in (`tutor` or `study_pal`), and all of them share the chat's history and its place in the chat list. Tutor turns have a persona, an explanation style, attachments and homework mode.
 
-**Study Pal sessions** are isolated and private. They don't reuse Tutor history and are never shown to staff.
+**A Study Pal round** is a segment inside a chat. It starts with the setup message (topic, depth, course context) and ends with the summary message. Its private state lives in the server-side message meta below and never leaves the API (`schemas.TutorMessageOut` strips it). Chats are never shown to staff.
 
 ```json
 {
@@ -322,7 +325,17 @@ The agent says `uncertain` or `not_covered` instead of guessing. It judges claim
 
 ## B5. Turn contracts
 
-**Tutor turn** (`POST /api/courses/{id}/tutor/ask`):
+All modes use the same endpoints:
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/courses/{id}/tutor/modes` | The modes for the selector: label, description, setup fields, options |
+| `POST /api/courses/{id}/tutor/ask` | One turn: `{question, session, mode, style, persona}` |
+| `POST /api/courses/{id}/tutor/study-pal/start` | Switch a chat to Study Pal: `{session, topic, depth, language, document_id?, page?}` |
+| `POST /api/courses/{id}/tutor/study-pal/end` | End the round; the summary arrives as a chat message (`meta.summary`) |
+| `GET /api/courses/{id}/tutor/history?session=` | The chat, every mode, each message with its `mode` |
+
+**Tutor turn** (`mode: "tutor"`):
 
 ```json
 {
@@ -340,20 +353,25 @@ The agent says `uncertain` or `not_covered` instead of guessing. It judges claim
 }
 ```
 
-**Study Pal turn.** Only the peer reply and an optional source affordance reach the client; the analysis stays on the server.
+**Study Pal turn** (`mode: "study_pal"`). A chat message like any other; its meta carries only public fields. The analysis stays on the server.
 
 ```json
 {
-  "session_id": "study-pal-…",
-  "state": "listen | probe | repair | wrap_up | ended",
-  "spoken_reply": "Hm, I lose the connection at that step. Why does the negative edge change which algorithm works?",
-  "question_count": 1,
-  "source_hint": {"label": "Lecture 6, slide 8", "document_id": 17, "page": 8},
-  "private_progress": {"covered_count": 2, "open_gap_count": 1}
+  "id": 812, "role": "assistant", "mode": "study_pal",
+  "content": "Hm, I lose the connection at that step. Why does the negative edge change which algorithm works?",
+  "sources": [],
+  "meta": {
+    "state": "listen | probe | repair | wrap_up | ended",
+    "question_count": 1,
+    "source_hint": {"label": "Lecture 6, slide 8", "document_id": 17, "page": 8},
+    "private_progress": {"covered_count": 2, "open_gap_count": 1},
+    "engine": "llm | offline",
+    "question_id": 811
+  }
 }
 ```
 
-`spoken_reply` is validated as plain conversational text. `question_count` is exactly 1 for probe and repair turns, and 0 only for a short acknowledgement, an ending or a source referral. No claim verdicts, source excerpts, agent names or learning records reach the client.
+The reply (`content`) is validated as plain conversational text. `question_count` is exactly 1 for probe and repair turns, and 0 only for a short acknowledgement, an ending or a source referral. No claim verdicts, source excerpts, agent names or learning records reach the client.
 
 **Study Pal summary:**
 
@@ -370,7 +388,7 @@ The agent says `uncertain` or `not_covered` instead of guessing. It judges claim
 
 ## B6. Privacy, safety and integrity
 
-- Tutor chats and Study Pal sessions belong only to the student. Study Pal transcripts are not in the tutor history, the staff inbox, the problem board, clusters or dashboards.
+- Chats, in every mode, belong only to the student. They are not in the staff inbox, the problem board, clusters or dashboards, and Study Pal's analysis never leaves the server.
 - The analysing agent writes only a minimal topic-level signal (`gap`, `misconception`, source refs, confidence) to the student's own record. No raw text and no identity go to staff.
 - Staff see only anonymised, aggregated topic patterns, above the platform's privacy threshold.
 - No inference of mental health, disability, intelligence, cheating intent or personal characteristics.
@@ -491,7 +509,7 @@ The chatbot is ready when all of these are demonstrably true:
 | Who creates practice problems | The chatbot | Not specified | Old exams plus lecturer-approved variants and mock exams. The chatbot points to them and asks short check questions only. |
 | Analysing agent | Also a general chatbot | Silent, structured, grounded | Silent and structured, never student-facing; adds v4's focus on implicit errors |
 | Knowledge map ownership | The chatbot builds it | Private focus record | The concept-map service and the analysing agent maintain it; the chatbot reads it and supplies evidence |
-| Memory across sessions | Remember everything | Isolated Study Pal sessions | Student picture from problems, map states and chat topics; Study Pal transcripts stay isolated, only topic-level signals flow back |
+| Memory across sessions | Remember everything | Isolated Study Pal sessions | One chatbot: Study Pal rounds live in the student's chats next to Tutor turns. Student picture from problems, map states and chat topics; only topic-level signals flow into the private focus |
 | Calculation checks | "If you have a tool" | Not covered | The calculation tool (`calc.py`) goes into the tutor's whitelist |
 | Languages | The student's language | German, English, Turkish | The student's language, no fixed list |
 | Exam stress, conventions, exam relevance, diagnose-first | Specified | Missing | Adopted into A2 and A5 |

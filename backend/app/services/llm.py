@@ -27,10 +27,10 @@ _client: anthropic.AsyncAnthropic | None = None
 
 ROLES = ("tutor", "analyst", "assistant", "research", "default")
 ROLE_ALIASES = {
+    "chatbot": "tutor",  # the one chatbot, in every mode, runs on TUTOR_MODEL
     "error_analyst": "analyst",
     "grader": "analyst",
     "study_pal_analyst": "analyst",
-    "study_pal": "tutor",
 }  # agents that share a role's model
 
 

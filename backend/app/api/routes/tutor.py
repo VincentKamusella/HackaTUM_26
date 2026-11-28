@@ -9,18 +9,50 @@ from fastapi.responses import FileResponse
 from pydantic import ValidationError
 from sqlalchemy import delete, select
 
-from app.agents import tutor
+from app.agents import chatbot, study_pal, tutor
 from app.api.deps import DB, CurrentUser, course_access
 from app.api.routes.documents import user_from_header_or_query
 from app.core.ratelimit import rate_limit
 from app.models import TutorMessage, User
-from app.schemas import SearchHit, TutorAsk, TutorMessageOut
+from app.schemas import SearchHit, StudyPalEnd, StudyPalStart, TutorAsk, TutorMessageOut
 from app.services.document_processor import storage_root
 from app.services.rag_service import retrieve
 
-router = APIRouter(prefix="/courses/{course_id}", tags=["tutor"])
+router = APIRouter(prefix="/courses/{course_id}", tags=["chatbot"])
 MAX_FILES = 4
 MAX_FILE_BYTES = 8 * 1024 * 1024
+CHAT_MODES = ("tutor", "study_pal")  # every mode of the one chatbot shares the chats and their history
+
+
+@router.get("/tutor/modes")
+async def modes(course_id: int, user: CurrentUser, db: DB):
+    """The chatbot's modes for the selector: label, description, setup fields and options."""
+    await course_access(db, user, course_id)
+    return chatbot.describe()
+
+
+@router.post(
+    "/tutor/study-pal/start",
+    response_model=TutorMessageOut,
+    status_code=201,
+    dependencies=[rate_limit("study-pal-start", 10)],
+)
+async def start_study_pal(course_id: int, body: StudyPalStart, user: CurrentUser, db: DB):
+    """Switch a chat to Study Pal mode with a topic: Study Pal's opener, or an honest "not in the material"."""
+    course = await course_access(db, user, course_id)
+    return await study_pal.start(
+        db, course, user.id, body.session, body.topic, body.depth, body.language, body.document_id, body.page
+    )
+
+
+@router.post("/tutor/study-pal/end", response_model=TutorMessageOut)
+async def end_study_pal(course_id: int, body: StudyPalEnd, user: CurrentUser, db: DB):
+    """End the chat's Study Pal segment: the summary arrives as a chat message (meta.summary)."""
+    course = await course_access(db, user, course_id)
+    try:
+        return await study_pal.end(db, course, user.id, body.session)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Start Study Pal in this chat first") from exc
 
 
 @router.post("/tutor/ask", response_model=TutorMessageOut, dependencies=[rate_limit("tutor", 20)])
@@ -37,6 +69,7 @@ async def ask_tutor_with_files(
     session: Annotated[str, Form()] = "default",
     style: Annotated[str, Form()] = "standard",
     persona: Annotated[str, Form()] = "tutor",
+    mode: Annotated[str, Form()] = "tutor",
     files: Annotated[list[UploadFile] | None, File()] = None,
 ):
     """Ask with photos or PDFs attached (task sheet, own solution, a slide). Files are kept for the chat history."""
@@ -63,7 +96,7 @@ async def ask_tutor_with_files(
         attachments.append({"name": f.filename[:120], "media_type": media_type, "data": data, "text": text})
     q = question.strip() or "Please look at the attached file and explain it using the lecture."
     try:
-        body = TutorAsk(question=q, session=session, style=style, persona=persona)
+        body = TutorAsk(question=q, session=session, mode=mode, style=style, persona=persona)
     except ValidationError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, exc.errors()[0]["msg"]) from exc
     return await _ask(db, user, course_id, body, attachments)
@@ -71,6 +104,15 @@ async def ask_tutor_with_files(
 
 async def _ask(db, user, course_id: int, body: TutorAsk, attachments: list[dict]):
     course = await course_access(db, user, course_id)
+    if body.mode == "study_pal":
+        if attachments:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Study Pal works with your explanation, not files")
+        try:
+            return await study_pal.reply(db, course, user.id, body.session, body.question)
+        except LookupError as exc:
+            raise HTTPException(status.HTTP_409_CONFLICT, "Start Study Pal in this chat first") from exc
+        except PermissionError as exc:
+            raise HTTPException(status.HTTP_409_CONFLICT, "This Study Pal session has ended; start a new one") from exc
     history = await chat_history(db, course_id, user.id, body.session)
     stored = [_store(user.id, a) for a in attachments]
     question = TutorMessage(
@@ -97,7 +139,7 @@ async def chat_history(db, course_id: int, user_id: int, session: str, before_id
         TutorMessage.course_id == course_id,
         TutorMessage.user_id == user_id,
         TutorMessage.session == session,
-        TutorMessage.mode == "tutor",
+        TutorMessage.mode.in_(CHAT_MODES),
     )
     if before_id is not None:
         q = q.where(TutorMessage.id < before_id)
@@ -187,7 +229,7 @@ async def tutor_history(course_id: int, user: CurrentUser, db: DB, session: str 
             TutorMessage.course_id == course_id,
             TutorMessage.user_id == user.id,
             TutorMessage.session == session,
-            TutorMessage.mode == "tutor",
+            TutorMessage.mode.in_(CHAT_MODES),
         )
         .order_by(TutorMessage.id)
     )
@@ -202,7 +244,7 @@ async def clear_history(course_id: int, user: CurrentUser, db: DB, session: str 
             TutorMessage.course_id == course_id,
             TutorMessage.user_id == user.id,
             TutorMessage.session == session,
-            TutorMessage.mode == "tutor",
+            TutorMessage.mode.in_(CHAT_MODES),
         )
     )
     await db.commit()

@@ -125,7 +125,7 @@ async def test_agent_internals_are_not_exposed(client, student, prof, course_id)
         ).status_code == 404
     async with SessionLocal() as db:  # traces are still written for debugging
         agents = set((await db.scalars(select(AgentRun.agent))).all())
-        assert {"tutor", "analyst"} <= agents
+        assert {"chatbot", "analyst"} <= agents
 
 
 async def test_claude_tool_loop_executes_tools_and_returns_parsed_output(monkeypatch):

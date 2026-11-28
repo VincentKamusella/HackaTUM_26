@@ -25,7 +25,11 @@ def _title(text: str) -> str:
 
 
 def _mine(course_id: int, user_id: int):
-    return (TutorMessage.course_id == course_id, TutorMessage.user_id == user_id, TutorMessage.mode == "tutor")
+    return (
+        TutorMessage.course_id == course_id,
+        TutorMessage.user_id == user_id,
+        TutorMessage.mode.in_(tutor_routes.CHAT_MODES),  # one chatbot: every mode lives in the same chats
+    )
 
 
 async def _settings(db, course_id: int, user_id: int) -> dict[str, TutorChat]:
@@ -49,7 +53,7 @@ async def _setting(db, course_id: int, user_id: int, session: str) -> TutorChat:
 
 async def _own_message(db, course_id: int, user_id: int, message_id: int) -> TutorMessage:
     m = await db.get(TutorMessage, message_id)
-    if not m or m.course_id != course_id or m.user_id != user_id or m.mode != "tutor":
+    if not m or m.course_id != course_id or m.user_id != user_id or m.mode not in tutor_routes.CHAT_MODES:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Message not found")
     return m
 
@@ -275,6 +279,8 @@ async def regenerate(course_id: int, message_id: int, user: CurrentUser, db: DB)
     m = await _own_message(db, course_id, user.id, message_id)
     if m.role != "assistant":
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Only answers can be regenerated")
+    if m.mode != "tutor":
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Only Tutor answers can be regenerated")
     later = await db.scalar(
         select(func.count()).where(*_mine(course_id, user.id), TutorMessage.session == m.session, TutorMessage.id > m.id)
     )

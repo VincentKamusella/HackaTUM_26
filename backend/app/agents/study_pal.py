@@ -1,4 +1,4 @@
-"""Study Pal: the student explains a topic, a curious peer asks one question at a time.
+"""Study Pal mode of the chatbot (agents/chatbot.py): the student explains, the chatbot asks one question at a time.
 
 Specified in chatbot_harness.md (A6, B3-B5). Per student turn:
 1. the analysing agent silently checks the explanation against the course sources (`ANALYST`),
@@ -6,19 +6,20 @@ Specified in chatbot_harness.md (A6, B3-B5). Per student turn:
 3. the peer agent (`PAL`) phrases it as a short peer reply; guardrails enforce one question, peer voice,
    no generic praise and no homework results.
 
-Sessions live in `tutor_messages` with mode "study_pal". The analysis, the claim ledger and the repair state
-stay in the server-side message meta; the client only ever sees the spoken reply and a source hint.
+Study Pal runs inside the normal chats: a chat can switch to Study Pal, which starts a segment (its first
+message carries the setup), and can switch back to Tutor at any time. Study Pal messages have mode "study_pal".
+The analysis, the claim ledger and the repair state stay in the server-side message meta; the API schema strips
+them (schemas.TutorMessageOut), so the client only sees the reply, the state and a source hint.
 """
 
 import re
-import uuid
 from typing import Literal
 
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agents import analyst, harness
+from app.agents import analyst, chatbot, harness
 from app.agents.harness import AgentSpec, Guardrail, GuardrailResult, RunContext
 from app.agents.tools import SEARCH_LECTURE, page_hit, register, source_block, sources
 from app.models import Course, TutorMessage
@@ -26,7 +27,7 @@ from app.services.dialog_service import key_points, point_covered
 from app.services.embedding_service import tokenize
 from app.services.rag_service import Hit, best_topic_hit, course_idf, is_homework_question, relevant_hits, retrieve
 
-MODE = "study_pal"
+MODE_NAME = "study_pal"
 DEPTHS = ("rough", "solid", "almost_exam_ready")
 REPAIR_MAX = 4
 MAX_TURNS = 14  # student turns before Study Pal offers to wrap up
@@ -256,31 +257,41 @@ ANALYST = AgentSpec(
     effort="medium",
 )
 
-PAL = AgentSpec(
-    name="study_pal",
-    title="Study Pal",
-    purpose="A curious fellow student who listens and asks one question at a time.",
-    system=(
-        "You are Study Pal, a curious fellow student in a study group. The student explains a university topic to "
-        "you. You are not a teacher: never explain the topic yourself, never present it in your own words, never "
-        "solve a derivation, and never hide the answer inside a question. You think clearly but have no special "
-        "knowledge. Speak like a friend: relaxed, natural, curious, never condescending, theatrical or overly "
-        "enthusiastic. Use one to three short sentences, at most four. No Markdown, lists, headings, citations or "
-        "emoji. Ask exactly one question for a probe or repair move; a reaction plus one question is fine. No "
-        "generic praise; acknowledge only something specific the student actually established. Do not correct "
-        "harmless wording. Do not use technical terms the student has not introduced unless the course uses them. "
-        "Reply in the student's language."
-    ),
-    tools=[],
-    guardrails=[
-        Guardrail("peer_voice", "Short plain conversational text", _peer_voice),
-        Guardrail("no_generic_praise", "Praise only for something specific", _no_generic_praise),
-        Guardrail("one_question", "Exactly one question in probe/repair turns", _one_question),
-        Guardrail("no_homework_result", "Graded work: ideas only", _no_homework_result),
-    ],
-    max_steps=0,
-    effort="low",
+MODE = chatbot.register(
+    chatbot.Mode(
+        name=MODE_NAME,
+        label="Study Pal",
+        description="You explain a topic you have already looked at; Study Pal asks one question at a time, like a "
+        "curious friend in your study group, and shows you where your understanding has gaps.",
+        role=(
+            "You act as Study Pal, a curious fellow student in a study group. The student explains a university topic "
+            "to you. You are not a teacher: never explain the topic yourself, never present it in your own words, "
+            "never solve a derivation, and never hide the answer inside a question. You think clearly but have no "
+            "special knowledge. Speak like a friend: relaxed, natural, curious, never condescending, theatrical or "
+            "overly enthusiastic. Use one to three short sentences, at most four. No Markdown, lists, headings, "
+            "citations or emoji. Ask exactly one question for a probe or repair move; a reaction plus one question "
+            "is fine. Do not use technical terms the student has not introduced unless the course uses them."
+        ),
+        guardrails=[
+            Guardrail("peer_voice", "Short plain conversational text", _peer_voice),
+            Guardrail("no_generic_praise", "Praise only for something specific", _no_generic_praise),
+            Guardrail("one_question", "Exactly one question in probe/repair turns", _one_question),
+            Guardrail("no_homework_result", "Graded work: ideas only", _no_homework_result),
+        ],
+        max_steps=0,
+        effort="low",
+        setup=("topic", "depth"),
+        options={
+            "depths": [
+                {"name": "rough", "label": "Rough"},
+                {"name": "solid", "label": "Solid"},
+                {"name": "almost_exam_ready", "label": "Almost exam-ready"},
+            ]
+        },
+        placeholder="Explain it in your own words…",
+    )
 )
+PAL = chatbot.spec(MODE)
 
 MOVE_GUIDE = {
     "listen": "Briefly acknowledge and invite the student to go on. At most one open question.",
@@ -373,6 +384,7 @@ def source_hint(setup: dict) -> dict | None:
 
 
 async def history(db: AsyncSession, course_id: int, user_id: int, session: str) -> list[TutorMessage]:
+    """The latest Study Pal segment of a chat: from its setup message on, Study Pal messages only."""
     rows = (
         await db.scalars(
             select(TutorMessage)
@@ -380,14 +392,15 @@ async def history(db: AsyncSession, course_id: int, user_id: int, session: str) 
                 TutorMessage.course_id == course_id,
                 TutorMessage.user_id == user_id,
                 TutorMessage.session == session,
-                TutorMessage.mode == MODE,
+                TutorMessage.mode == MODE_NAME,
             )
             .order_by(TutorMessage.id)
         )
     ).all()
-    if not rows:
-        raise LookupError("session not found")
-    return list(rows)
+    starts = [i for i, m in enumerate(rows) if m.role == "assistant" and "setup" in (m.meta or {})]
+    if not starts:
+        raise LookupError("no Study Pal session in this chat")
+    return list(rows[starts[-1] :])
 
 
 def _state(rows: list[TutorMessage]) -> dict:
@@ -401,7 +414,7 @@ def _add(db, course_id, user_id, session, role, content, meta=None, sources_=Non
         course_id=course_id,
         user_id=user_id,
         session=session,
-        mode=MODE,
+        mode=MODE_NAME,
         role=role,
         content=content,
         sources=sources_ or [],
@@ -411,34 +424,18 @@ def _add(db, course_id, user_id, session, role, content, meta=None, sources_=Non
     return msg
 
 
-def public_turn(session: str, msg: TutorMessage) -> dict:
-    """The only shape that reaches the client: no analysis, ledger or agent internals."""
-    meta = msg.meta or {}
-    return {
-        "session_id": session,
-        "state": meta.get("state", "listen"),
-        "spoken_reply": msg.content,
-        "question_count": meta.get("question_count", question_count(msg.content)),
-        "source_hint": meta.get("source_hint"),
-        "private_progress": {
-            "covered_count": len(meta.get("ledger_correct", [])) or len(meta.get("covered", [])),
-            "open_gap_count": len(meta.get("open_gaps", [])),
-        },
-        "engine": meta.get("engine", "offline"),
-    }
-
-
 async def start(
     db: AsyncSession,
     course: Course,
     user_id: int,
+    session: str,
     topic: str,
     depth: str,
     language: str = "en",
     document_id: int | None = None,
     page: int | None = None,
-) -> tuple[str, TutorMessage]:
-    session = f"study-pal-{uuid.uuid4().hex[:10]}"
+) -> TutorMessage:
+    """Switch a chat to Study Pal: a new segment with the topic's course context and the opener."""
     lang = language if language in TEXTS else "en"
     ctx = await _context(db, course, topic, document_id, page)
     setup = {"topic": topic, "depth": depth, **ctx}
@@ -464,7 +461,7 @@ async def start(
         }
         msg = _add(db, course.id, user_id, session, "assistant", text(lang, "opener"), meta, public_sources(setup))
     await db.commit()
-    return session, msg
+    return msg
 
 
 # --- one turn ----------------------------------------------------------------------------------
@@ -565,7 +562,8 @@ async def reply(db: AsyncSession, course: Course, user_id: int, session: str, st
     if prior.get("state") == "ended":
         raise PermissionError("session ended")
     lang = detect_language(student_text, prior.get("language", "en"))
-    _add(db, course.id, user_id, session, "user", student_text)
+    question = _add(db, course.id, user_id, session, "user", student_text)
+    await db.flush()  # the question's id lets the chat offer "edit" at once
 
     if _STOP.search(student_text):
         msg = _add(
@@ -575,7 +573,14 @@ async def reply(db: AsyncSession, course: Course, user_id: int, session: str, st
             session,
             "assistant",
             text(lang, "wrap_up"),
-            {**prior, "state": "wrap_up", "language": lang, "question_count": 0, "move": "wrap_up"},
+            {
+                **prior,
+                "state": "wrap_up",
+                "language": lang,
+                "question_count": 0,
+                "move": "wrap_up",
+                "question_id": question.id,
+            },
         )
         await db.commit()
         return msg
@@ -667,6 +672,7 @@ async def reply(db: AsyncSession, course: Course, user_id: int, session: str, st
         "source_hint": source_hint(setup) if move in ("repair_3", "repair_4", "refer_to_material") else None,
         "engine": spoken.engine,
         "analysis_engine": found.engine,
+        "question_id": question.id,
     }
     msg = _add(db, course.id, user_id, session, "assistant", reply_text, meta)
     await db.commit()
@@ -680,16 +686,18 @@ async def _async(value):
 # --- wrap-up -------------------------------------------------------------------------------------
 
 
-async def end(db: AsyncSession, course: Course, user_id: int, session: str) -> dict:
-    """Truthful summary from the ledger, then the private learning signals. Idempotent."""
+async def end(db: AsyncSession, course: Course, user_id: int, session: str) -> TutorMessage:
+    """End the Study Pal segment: a truthful summary message, then the private learning signals. Idempotent."""
     rows = await history(db, course.id, user_id, session)
     prior = _state(rows)
-    if prior.get("state") == "ended" and prior.get("summary"):
-        return prior["summary"]
+    if prior.get("state") == "ended":
+        done = next((m for m in reversed(rows) if (m.meta or {}).get("summary")), None)
+        if done:
+            return done
     setup = rows[0].meta["setup"]
     lang = prior.get("language", "en")
     if not setup.get("found"):
-        return {
+        summary = {
             "topic": setup["topic"],
             "key_epiphanies": [],
             "remaining_gaps": [],
@@ -697,6 +705,17 @@ async def end(db: AsyncSession, course: Course, user_id: int, session: str) -> d
             "course_sources": [],
             "summary_confidence": "uncertain",
         }
+        msg = _add(
+            db,
+            course.id,
+            user_id,
+            session,
+            "assistant",
+            text(lang, "wrap_up"),
+            {**prior, "state": "ended", "summary": summary, "question_count": 0},
+        )
+        await db.commit()
+        return msg
     ledger = prior.get("ledger", [])
     epiphanies: list[str] = []
     for c in ledger:
@@ -761,7 +780,7 @@ async def end(db: AsyncSession, course: Course, user_id: int, session: str) -> d
                 refs=refs,
             )
 
-    _add(
+    msg = _add(
         db,
         course.id,
         user_id,
@@ -769,19 +788,12 @@ async def end(db: AsyncSession, course: Course, user_id: int, session: str) -> d
         "assistant",
         text(lang, "wrap_up"),
         {**prior, "state": "ended", "summary": summary, "question_count": 0},
+        public_sources(setup),
     )
     await db.commit()
-    return summary
+    return msg
 
 
 def _short(gap: str, limit: int = 90) -> str:
     gap = gap.strip().rstrip(".")
     return gap if len(gap) <= limit else gap[:limit].rsplit(" ", 1)[0] + "…"
-
-
-def transcript(rows: list[TutorMessage]) -> list[dict]:
-    return [
-        {"role": "student" if m.role == "user" else "study_pal", "text": m.content}
-        for m in rows
-        if not (m.meta or {}).get("summary")
-    ]
