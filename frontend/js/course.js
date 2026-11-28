@@ -16,7 +16,7 @@ async function loadDocs() {
           ${d.lecture_number ? `<span class="badge">VL ${d.lecture_number}</span>` : ""}
           ${d.is_homework ? `<span class="badge warn">Hausaufgabe</span>` : ""}
           <span class="badge ${d.status === "ready" ? "success" : d.status === "failed" ? "danger" : ""}">${d.status}</span>
-          ${d.page_count} Seiten · ${esc(d.filename)}
+          ${pages(d.page_count)} · ${esc(d.filename)}
         </div>
         ${d.error ? `<div class="small" style="color:var(--danger)">${esc(d.error)}</div>` : ""}
       </div>
@@ -81,7 +81,7 @@ async function showPreview(id) {
       if (lecture) form.append("lecture_number", lecture);
       form.append("is_homework", document.getElementById("homework").checked);
       const doc = await api(`/courses/${COURSE.id}/documents`, { method: "POST", form });
-      toast(doc.status === "ready" ? `„${doc.title}“ verarbeitet (${doc.page_count} Seiten)` : `Fehler: ${doc.error}`, doc.status === "ready" ? "info" : "error");
+      toast(doc.status === "ready" ? `„${doc.title}“ verarbeitet (${pages(doc.page_count)})` : `Fehler: ${doc.error}`, doc.status === "ready" ? "info" : "error");
       ev.target.reset();
       await loadDocs();
       renderStyle((await api(`/courses/${COURSE.id}`)).style_profile);

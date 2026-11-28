@@ -65,3 +65,7 @@ function sourceChips(sources) {
     `<button class="source-chip" data-doc="${s.document_id}" data-page="${s.page}" title="${esc(s.snippet || "")}">📄 ${esc(s.label)}</button>`
   ).join("");
 }
+
+function pages(n) {
+  return `${n} ${n === 1 ? "Seite" : "Seiten"}`;
+}

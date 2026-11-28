@@ -203,3 +203,21 @@ input[type="checkbox"] { width: auto; }
 /* Notifications */
 .notif { position: relative; }
 .notif-panel { position: absolute; right: 0; top: 36px; width: 340px; max-height: 420px; overflow: auto; z-index: 30; padding: 8px 14px; }
+
+/* Accessibility */
+:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+html.large-text { font-size: 118%; }
+html.large-text body { font-size: 17px; }
+html.high-contrast {
+  --bg: #ffffff; --surface: #ffffff; --surface-2: #f2f2f2; --border: #000000;
+  --text: #000000; --muted: #222222; --primary: #0033cc; --primary-strong: #002299;
+}
+@media (prefers-color-scheme: dark) {
+  html.high-contrast {
+    --bg: #000000; --surface: #000000; --surface-2: #111111; --border: #ffffff;
+    --text: #ffffff; --muted: #e0e0e0; --primary: #8fb3ff; --primary-strong: #b3ccff;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}

@@ -6,7 +6,7 @@ async function loadDocs() {
   document.getElementById("doc-list").innerHTML = State.docs.map((d) => `
     <li data-doc="${d.id}" class="${State.doc && State.doc.id === d.id ? "active" : ""}">
       <strong>${esc(d.title)}</strong>
-      <div class="small muted">${d.page_count} Seiten ${d.is_homework ? '· <span class="badge warn">Hausaufgabe</span>' : ""}</div>
+      <div class="small muted">${pages(d.page_count)} ${d.is_homework ? '· <span class="badge warn">Hausaufgabe</span>' : ""}</div>
     </li>`).join("");
 }
 

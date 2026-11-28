@@ -45,6 +45,7 @@ Tests: `docker compose exec backend pytest -q`
 | 16 | Photo error analysis, study-group matching | done |
 | 17 | Task variants (Aufgaben-Varianten) | done |
 | 18 | Recording transcripts ("Wo hat der Prof das gesagt?") | done |
+| 19 | Privacy (data export, account deletion) and accessibility | done |
 
 ## Current state
 
@@ -90,6 +91,8 @@ Tests: `docker compose exec backend pytest -q`
 - Study groups (`/api/courses/{id}/study-groups`): explicit opt-in (privacy), matches opted-in peers by complementary topic mastery ("kann dir helfen bei" / "du kannst helfen bei"); opt-out removes visibility immediately.
 - Task variants (`services/variant_service.py`, "🔁 Varianten" in the materials tab): pick an old-exam/exercise task, get N variants with solution and grading scheme (Claude) or with perturbed data (distinct values, task numbers/labels/exponents untouched), original solution path and points split over sub-tasks (offline). Drafts go through the normal approval.
 - Recording transcripts: TXT/MD with `[mm:ss]`/`[hh:mm:ss]` markers are segmented into ~2-minute windows; search, tutor citations and sources read "Aufzeichnung VL 5, ab 6:20". Demo seed includes a self-written transcript of lecture 5.
+- Privacy (`/api/auth/me/export`, `DELETE /api/auth/me`, header menu "Meine Daten"): JSON export of everything stored about the user; account deletion keeps questions only as anonymous statistics (author link removed) and deletes chats, attempts, levels, votes, opt-ins.
+- Accessibility: header toggles for larger text (A+) and high contrast (◐), remembered per browser; visible keyboard focus; reduced motion honoured. Read-aloud and simple language come from the voice mode and tutor styles.
 - Tests: separate `lernloop_test` DB, recreated per run (`backend/tests/conftest.py`).
 
 ## Known limitations
