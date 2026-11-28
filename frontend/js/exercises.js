@@ -58,7 +58,11 @@ const Exercises = {
           ? `<div class="hint revealed"><strong>${label}</strong><div>${esc(e.hints[i].replace(/^[^:]+:\s*/, ""))}</div></div>`
           : `<div class="hint locked">${label}</div>`).join("")}
       </div>
-      <label for="exercise-answer">Deine Lösung</label>
+      <div class="row between"><label for="exercise-answer">Deine Lösung</label>
+        <span class="row">
+          ${Voice.canSpeak ? `<button class="btn ghost small" data-voice="read" title="Aufgabe vorlesen">🔊 Vorlesen</button>` : ""}
+          ${Voice.canListen ? `<button class="btn ghost small mic" data-voice="dictate" title="Antwort diktieren">🎤 Diktieren</button>` : ""}
+        </span></div>
       <textarea id="exercise-answer" rows="4" placeholder="Schreib deinen Lösungsweg…">${esc(e.answer || "")}</textarea>
       ${e.feedback ? `<div class="feedback ${e.correct ? "ok" : "nok"}">${e.correct ? "✓ " : ""}${esc(e.feedback)}</div>` : ""}
       <div class="row" style="margin-top:10px">

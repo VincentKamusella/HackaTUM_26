@@ -55,7 +55,9 @@ const Tutor = {
       ].join("");
       const forward = meta.covered === false && question
         ? `<button class="btn secondary small" data-forward="${esc(question)}">Anonym an Lehrende senden</button>` : "";
-      el.innerHTML = `${md(m.content)}<div class="meta">${sourceChips(m.sources)}${badges}${forward}</div>`;
+      const speak = typeof Voice !== "undefined" && Voice.canSpeak
+        ? `<button class="btn ghost small" data-speak title="Vorlesen">🔊</button>` : "";
+      el.innerHTML = `${md(m.content)}<div class="meta">${sourceChips(m.sources)}${badges}${forward}${speak}</div>`;
       el.dataset.text = m.content;
     }
     chat.appendChild(el);

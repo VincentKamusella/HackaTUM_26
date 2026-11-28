@@ -32,6 +32,12 @@ Tests: `docker compose exec backend pytest -q`
 | 8 | Approval workflow | done |
 | 9 | Exercise mode (graduated hints) | done |
 
+### Beyond the MVP (README §6, §10 "Kann")
+
+| # | Feature | Status |
+|---|---------|--------|
+| 10 | Voice mode (Sprechstunde, dictation, read-aloud) | done |
+
 ## Current state
 
 - Docker Compose with `db` (pgvector/pg16), `backend` (FastAPI, Python 3.12), `frontend` (nginx, static vanilla JS, proxies `/api` and `/ws`).
@@ -64,6 +70,7 @@ Tests: `docker compose exec backend pytest -q`
 - Student UI: "Neues Material" feed (slide preview in lecturer accent color, exercises with hints/solution, FAQ, PPTX download), notification bell with live toast.
 - Backend linted/formatted with ruff (`backend/pyproject.toml`).
 - Exercise mode (`services/exercise_service.py`, tab "Üben"): practice topics = content slides with per-topic Klausurrelevanz (similarity to old-exam chunks) and the student's level. Difficulty follows an adaptive level (1–5): solved without hints → harder, solution needed → easier (applied once per exercise). Claude writes new exam-style tasks; offline: cloze on the slide's key terms (levels ≤2) or old-exam tasks (≥3). Graded homework is never a source. Hints 1–3 (Richtung, Methode, erster Schritt) are revealed one by one by the server; the solution is gated until all hints were used or an answer was checked. Grading by Claude (no solution leak) or term coverage offline.
+- Voice mode (`frontend/js/voice.js`, Web Speech API, no backend): mic dictation in tutor and exercises, 🔊 read-aloud per answer/exercise, hands-free "Sprechstunde" loop (listen → ask → speak → listen) that is interruptible (speech start or mic press cancels TTS). Needs Chrome/Edge for recognition.
 - Tests: separate `lernloop_test` DB, recreated per run (`backend/tests/conftest.py`).
 
 ## Known limitations

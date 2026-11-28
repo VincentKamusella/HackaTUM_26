@@ -57,3 +57,8 @@
 .feedback.ok { background: var(--accent-soft); color: var(--accent); }
 .feedback.nok { background: var(--warn-soft); }
 .solution { margin-top: 12px; padding: 10px 14px; border-left: 3px solid var(--accent); background: var(--surface-2); border-radius: 6px; }
+
+/* Voice */
+.mic.listening { background: var(--danger); color: #fff; border-color: transparent; animation: pulse 1.2s infinite; }
+@keyframes pulse { 50% { box-shadow: 0 0 0 6px var(--danger-soft); } }
+.voice-status { padding: 6px 0; }
