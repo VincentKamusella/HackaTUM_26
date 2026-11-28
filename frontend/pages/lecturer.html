@@ -14,6 +14,7 @@
     <nav class="tabs" data-group="lecturer">
       <button class="tab active" data-panel="panel-dashboard">Dashboard</button>
       <button class="tab" data-panel="panel-clusters">Problem-Cluster</button>
+      <button class="tab" data-panel="panel-live">Live</button>
       <button class="tab" data-panel="panel-materials">Material &amp; Freigaben <span class="badge warn hidden" id="pending-count"></span></button>
     </nav>
 
@@ -49,6 +50,24 @@
         <section class="card" id="cluster-detail"><p class="empty">Wähle ein Cluster.</p></section>
       </div>
     </section>
+    <section class="tab-panel" id="panel-live" data-group="lecturer">
+      <div class="grid grid-2" style="align-items:start">
+        <section class="card">
+          <h3>Verwirrung jetzt</h3>
+          <p class="small muted">„Ich bin raus“-Signale der letzten 2 Minuten, anteilig an den verbundenen Studierenden.</p>
+          <div id="live-gauge"></div>
+        </section>
+        <section class="card viz-root">
+          <h3>Signale pro Minute (30 Min.)</h3>
+          <div id="live-chart" class="chart"></div>
+        </section>
+      </div>
+      <section class="card" style="margin-top:16px">
+        <h3>Wo kippt es? (letzte 10 Min.)</h3>
+        <div id="live-hot" class="page-grid"></div>
+      </section>
+    </section>
+
     <section class="tab-panel" id="panel-materials" data-group="lecturer">
       <div class="cluster-layout">
         <aside class="card">
@@ -70,5 +89,6 @@
   <script src="/js/materials.js"></script>
   <script src="/js/lecturer.js"></script>
   <script src="/js/review.js"></script>
+  <script src="/js/live.js"></script>
 </body>
 </html>

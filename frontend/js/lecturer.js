@@ -193,6 +193,7 @@ async function showCluster(id) {
   setupTabs();
   await Promise.all([loadDashboard(), loadClusters()]);
   Review.init(course);
+  Live.init(course);
 
   const onClusterClick = (ev) => {
     const item = ev.target.closest("[data-cluster]");
@@ -209,6 +210,7 @@ async function showCluster(id) {
   let pending;
   connectSocket(course.id, (msg) => {
     document.dispatchEvent(new CustomEvent("socket", { detail: msg }));
+    if (msg.event === "confusion") Live.render(msg.data);
     if (["question.created", "question.voted", "cluster.updated", "presence", "material.updated"].includes(msg.event)) {
       clearTimeout(pending);
       pending = setTimeout(() => { loadDashboard(); loadClusters(); Review.loadList(); }, 400);

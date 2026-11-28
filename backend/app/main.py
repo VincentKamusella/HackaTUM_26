@@ -4,7 +4,19 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import auth, courses, dashboard, documents, exercises, health, materials, questions, tutor, ws
+from app.api.routes import (
+    auth,
+    courses,
+    dashboard,
+    documents,
+    exercises,
+    health,
+    live,
+    materials,
+    questions,
+    tutor,
+    ws,
+)
 from app.core.config import get_settings
 from app.database.connection import SessionLocal, init_db
 from app.seed.demo import seed_demo
@@ -41,6 +53,7 @@ for router in (
     dashboard.router,
     materials.router,
     exercises.router,
+    live.router,
 ):
     app.include_router(router, prefix="/api")
 app.include_router(ws.router)

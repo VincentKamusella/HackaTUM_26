@@ -30,9 +30,11 @@ function renderPage() {
     ? `<img src="/api/documents/${doc.id}/pages/${State.page}.png?token=${getToken()}" alt="${esc(page.heading)}">`
     : `<div class="page-text">${esc(page.text)}</div>`;
   document.getElementById("viewer-actions").innerHTML = `
+    <button class="btn danger small" id="lost-btn" title="Live in der Vorlesung: anonymes Signal an die Lehrenden">😵 Ich bin raus</button>
     <button class="btn warn small" id="mark-page">🤔 Hier verstehe ich nichts</button>
     <button class="btn secondary small" id="question-about-page">Frage zu dieser Folie</button>
     <button class="btn secondary small" id="ask-about-page">Tutor zu dieser Folie fragen</button>`;
+  document.getElementById("lost-btn").onclick = (ev) => sendLostSignal(ev.currentTarget, doc.id, State.page);
   document.getElementById("mark-page").onclick = (ev) =>
     withBusy(ev.currentTarget, () => Questions.mark(doc.id, State.page));
   document.getElementById("question-about-page").onclick = () => {
@@ -48,6 +50,18 @@ function renderPage() {
     input.focus();
   };
   document.dispatchEvent(new CustomEvent("pagechange", { detail: { doc, page: State.page, heading: page.heading } }));
+}
+
+async function sendLostSignal(button, documentId, page) {
+  try {
+    const res = await api(`/courses/${State.course.id}/live/confusion`, {
+      method: "POST", body: { document_id: documentId, page },
+    });
+    toast(res.accepted ? "Signal gesendet – anonym. Die Lehrperson sieht, dass es gerade hakt."
+                       : "Schon gesendet – kurz warten.");
+    button.disabled = true;
+    setTimeout(() => { button.disabled = false; }, 30000);
+  } catch (e) { toast(e.message, "error"); }
 }
 
 function switchTab(panelId) {

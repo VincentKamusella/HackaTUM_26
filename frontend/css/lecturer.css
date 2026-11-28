@@ -67,3 +67,12 @@ table.data th, table.data td { text-align: left; padding: 4px 6px; border-bottom
 .kv { display: grid; grid-template-columns: 150px 1fr; gap: 6px 12px; font-size: 14px; margin: 12px 0; }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; }
+
+/* Live gauge */
+.gauge-value { font-size: 3.2rem; font-weight: 800; letter-spacing: -.03em; line-height: 1; }
+.gauge-value span { font-size: 1.4rem; color: var(--muted); }
+.gauge-bar { height: 10px; border-radius: 5px; background: var(--surface-2); margin: 10px 0 6px; overflow: hidden; }
+.gauge-bar > span { display: block; height: 100%; border-radius: 5px; background: var(--accent); transition: width .4s; }
+.gauge.warn .gauge-bar > span { background: var(--warn); }
+.gauge.danger .gauge-bar > span { background: var(--danger); }
+.gauge.danger .gauge-value { color: var(--danger); }
