@@ -1,0 +1,90 @@
+"""Export generated material to PPTX in the lecturer's look.
+
+If the lecturer uploaded a PPTX, it is used as the template (masters, layouts, fonts, colors);
+otherwise a clean 16:9 deck with the learned accent color is created.
+"""
+
+import io
+from pathlib import Path
+
+from pptx import Presentation
+from pptx.dml.color import RGBColor
+from pptx.util import Inches, Pt
+
+from app.models import Course, Document, Material
+
+
+def _clear_slides(prs) -> None:
+    slide_ids = prs.slides._sldIdLst  # python-pptx has no public delete API
+    for slide_id in list(slide_ids):
+        prs.part.drop_rel(slide_id.rId)
+        slide_ids.remove(slide_id)
+
+
+def _content_layout(prs):
+    for layout in prs.slide_layouts:
+        if layout.name.lower() in ("title and content", "titel und inhalt"):
+            return layout
+    return prs.slide_layouts[1] if len(prs.slide_layouts) > 1 else prs.slide_layouts[0]
+
+
+def _rgb(hex_color: str | None) -> RGBColor | None:
+    if not hex_color or len(hex_color) != 7:
+        return None
+    return RGBColor.from_string(hex_color[1:].upper())
+
+
+def _add_slide(prs, title: str, lines: list[str], notes: str, accent: RGBColor | None, from_template: bool) -> None:
+    slide = prs.slides.add_slide(_content_layout(prs))
+    slide.shapes.title.text = title
+    if accent and not from_template:
+        for run in slide.shapes.title.text_frame.paragraphs[0].runs:
+            run.font.color.rgb = accent
+            run.font.bold = True
+    body = next((ph for ph in slide.placeholders if ph.placeholder_format.idx == 1), None)
+    if body is not None:
+        frame = body.text_frame
+        frame.clear()
+        for i, line in enumerate(lines):
+            para = frame.paragraphs[0] if i == 0 else frame.add_paragraph()
+            para.text = line
+            if not from_template:
+                para.font.size = Pt(22 if len(lines) <= 5 else 18)
+    if notes:
+        slide.notes_slide.notes_text_frame.text = notes
+
+
+def material_to_pptx(material: Material, course: Course, template: Document | None) -> bytes:
+    from_template = bool(template and Path(template.path).exists() and template.path.lower().endswith(".pptx"))
+    if from_template:
+        prs = Presentation(template.path)
+        _clear_slides(prs)
+    else:
+        prs = Presentation()
+        prs.slide_width, prs.slide_height = Inches(13.333), Inches(7.5)
+    accent = _rgb((course.style_profile or {}).get("accent_color"))
+    c = material.content
+    sources = "Quellen: " + "; ".join(s["label"] for s in material.sources) if material.sources else ""
+
+    if material.kind == "slide":
+        lines = list(c.get("bullets", []))
+        if c.get("example"):
+            lines.append(f"Beispiel: {c['example']}")
+        _add_slide(prs, c.get("title", material.title), lines, "\n\n".join(filter(None, [c.get("speaker_notes"), sources])),
+                   accent, from_template)
+    elif material.kind == "exercise":
+        _add_slide(prs, c.get("title", material.title), c.get("statement", "").splitlines(), sources, accent,
+                   from_template)
+        _add_slide(prs, "Tipps", [f"Tipp {i}: {h}" for i, h in enumerate(c.get("hints", []), 1)], "", accent,
+                   from_template)
+        _add_slide(prs, "Lösung", c.get("solution", "").splitlines(), "", accent, from_template)
+    elif material.kind == "faq":
+        _add_slide(prs, c.get("question", material.title), c.get("answer", "").splitlines(), sources, accent,
+                   from_template)
+    else:
+        for task in c.get("tasks", []):
+            _add_slide(prs, f"{task.get('title', 'Aufgabe')} ({task.get('points', '?')} P.)",
+                       task.get("statement", "").splitlines(), task.get("solution", ""), accent, from_template)
+    out = io.BytesIO()
+    prs.save(out)
+    return out.getvalue()

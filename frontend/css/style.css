@@ -177,3 +177,24 @@ input[type="checkbox"] { width: auto; }
   .app-header { padding: 10px 16px; }
   .container { padding: 16px 16px 40px; }
 }
+
+/* Generated material */
+.slide-preview {
+  /* 16:9 is a minimum: with visible overflow the box grows instead of clipping long drafts */
+  aspect-ratio: 16 / 9; background: #fff; color: #1a1a26; border-radius: 8px;
+  border: 1px solid var(--border); display: flex; flex-direction: column; font-size: 14px;
+}
+.slide-preview .slide-title {
+  background: var(--accent); color: #fff; font-weight: 700; font-size: 1.3em; padding: .7em 1.2em;
+  border-radius: 7px 7px 0 0;
+}
+.slide-preview ul { margin: .8em 1.2em; padding-left: 1.2em; flex: 1; }
+.slide-preview li { margin: .35em 0; }
+.slide-preview li::marker { color: var(--accent); }
+.slide-example { margin: 0 1.2em 1em; padding: .5em .8em; background: #f2f4fa; border-radius: 6px; font-size: .9em; }
+.hint-list { padding-left: 20px; }
+.hint-list li { margin: 4px 0; }
+.task { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin: 8px 0; }
+.material-card .meta { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+
+.segmented .btn.active { background: var(--primary-soft); color: var(--primary); }

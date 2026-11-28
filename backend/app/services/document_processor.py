@@ -208,6 +208,46 @@ def render_page_png(path: Path, page_number: int, cache_dir: Path, zoom: float =
     return out
 
 
+def _is_accent(rgb: tuple[float, float, float]) -> bool:
+    """Saturated, not near-white/black: a plausible brand/accent color."""
+    hi, lo = max(rgb), min(rgb)
+    return hi - lo > 0.2 and 0.15 < hi
+
+
+def _hex(rgb: tuple[float, float, float]) -> str:
+    return "#" + "".join(f"{round(c * 255):02x}" for c in rgb)
+
+
+def extract_accent_color(path: Path, max_pages: int = 6) -> str | None:
+    """Dominant accent color of a slide deck: largest filled area (PDF) or title text color (PPTX)."""
+    try:
+        if path.suffix.lower() == ".pdf":
+            area: dict[tuple, float] = {}
+            with pymupdf.open(path) as doc:
+                for page in list(doc)[:max_pages]:
+                    for drawing in page.get_drawings():
+                        fill = drawing.get("fill")
+                        if fill and len(fill) == 3 and _is_accent(fill):
+                            key = tuple(round(c, 2) for c in fill)
+                            area[key] = area.get(key, 0.0) + drawing["rect"].width * drawing["rect"].height
+            return _hex(max(area, key=area.get)) if area else None
+        if path.suffix.lower() == ".pptx":
+            for slide in list(Presentation(str(path)).slides)[:max_pages]:
+                title = slide.shapes.title
+                if title is None:
+                    continue
+                for para in title.text_frame.paragraphs:
+                    for run in para.runs:
+                        if run.font.color and run.font.color.type is not None and run.font.color.rgb is not None:
+                            rgb = run.font.color.rgb
+                            color = (rgb[0] / 255, rgb[1] / 255, rgb[2] / 255)
+                            if _is_accent(color):
+                                return _hex(color)
+    except Exception:  # a broken file must never break the style profile
+        log.exception("Accent color extraction failed for %s", path)
+    return None
+
+
 _NOTATION_PATTERNS = {
     "O-Notation": r"\b[OΘΩ]\([^)]+\)",
     "Summenzeichen": r"[∑Σ]",
@@ -251,6 +291,11 @@ async def refresh_style_profile(db: AsyncSession, course: Course) -> dict:
     )
     pages: dict[tuple[int, int], Page] = {}
     template_id = None
+    slide_docs = (await db.scalars(
+        select(Document).where(Document.course_id == course.id, Document.kind == "slides", Document.status == "ready")
+        .order_by(Document.id)
+    )).all()
+    accent = next((c for d in slide_docs if (c := extract_accent_color(Path(d.path)))), None)
     for doc_id, page_no, heading, text, filename in rows.all():
         key = (doc_id, page_no)
         if key in pages:
@@ -262,6 +307,7 @@ async def refresh_style_profile(db: AsyncSession, course: Course) -> dict:
     profile = analyze_style(list(pages.values()))
     if profile:
         profile["template_document_id"] = template_id
+        profile["accent_color"] = accent
         # keep an LLM-written description if one exists
         profile["description"] = (course.style_profile or {}).get("description", "")
     course.style_profile = profile

@@ -192,3 +192,27 @@ class ClusterDetail(ClusterOut):
 class ClusterUpdate(BaseModel):
     title: str | None = Field(default=None, max_length=256)
     status: str | None = Field(default=None, pattern="^(open|addressed)$")
+
+
+# --- materials ----------------------------------------------------------------
+class GenerateIn(BaseModel):
+    kind: str = Field(pattern="^(slide|exercise|faq)$")
+
+
+class MaterialOut(ORM):
+    id: int
+    course_id: int
+    cluster_id: int | None
+    kind: str
+    title: str
+    content: dict
+    sources: list
+    status: str
+    minutes_saved: int
+    created_at: datetime
+    reviewed_at: datetime | None
+
+
+class MaterialUpdate(BaseModel):
+    title: str | None = Field(default=None, max_length=256)
+    content: dict | None = None

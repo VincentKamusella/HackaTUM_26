@@ -28,7 +28,7 @@ Tests: `docker compose exec backend pytest -q`
 | 4 | AI tutor (RAG + sources + verifier) | done |
 | 5 | Student feedback (questions, upvotes) | done |
 | 6 | Lecturer dashboard (clustering) | done |
-| 7 | Material generation (explanatory slide) | open |
+| 7 | Material generation (explanatory slide) | done |
 | 8 | Approval workflow | open |
 | 9 | Exercise mode (graduated hints) | open |
 
@@ -57,6 +57,9 @@ Tests: `docker compose exec backend pytest -q`
 - Clustering (`services/clustering_service.py`): question embeddings are grounded in the course material (mixed with the attached/retrieved topic slide), so paraphrases about the same slide cluster even without shared words. Incremental assignment on every new question + on-demand average-linkage re-clustering. Each cluster maps to slide, chapter, learning goal (from the lecture's "Lernziele" slide), exam relevance (centroid vs. old-exam chunks) and priority (count + votes, urgency, exam relevance). Claude labels clusters (title, summary, learning goal, misconception) at sizes 2/3/5/8/...; offline uses slide heading + keywords.
 - Dashboard API + `pages/lecturer.html`: stat tiles, priority-ranked "Wo hängt der Kurs?", grouped-bar timeline (hover tooltip, table view), Verständnis-Heatmap per slide (markers + questions + live signals), cluster detail with all anonymous questions, mark addressed/reopen, live refresh via WebSocket.
 - Demo seed includes 9 questions with votes and 6 slide markers spread over the last week (memoization topic left free for the live demo).
+- Material agent (`services/agent_service.py`): from a cluster it gathers the questions, the mapped slide, related slides and old-exam tasks plus the style profile (language, Wir-Form, density, notation, typical titles, accent color) and drafts an explanatory slide, an exam-style exercise with 3 graduated hints, or a FAQ entry. Claude path uses structured outputs; offline drafts are assembled from the sources (hint 3 reveals only the start of the solution).
+- PPTX export (`services/export_service.py`) uses the lecturer's uploaded PPTX as template (layouts, fonts) or a 16:9 deck in the learned accent color; speaker notes carry the student questions and sources.
+- Lecturer UI: generate buttons in cluster detail, "Material & Freigaben" tab with slide preview in the lecturer's accent color, editor (title, bullets, example, notes, hints, solution), PPTX download.
 - Tests: separate `lernloop_test` DB, recreated per run (`backend/tests/conftest.py`).
 
 ## Known limitations

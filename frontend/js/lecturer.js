@@ -154,7 +154,10 @@ async function showCluster(id) {
       <dt>Priorität</dt><dd>${c.priority}</dd>
     </dl>
     <div class="row" id="cluster-actions">
-      <button class="btn secondary" data-status="${c.status === "addressed" ? "open" : "addressed"}">
+      <button class="btn" data-generate="slide">✨ Erklär-Folie erzeugen</button>
+      <button class="btn secondary" data-generate="exercise">Übungsaufgabe erzeugen</button>
+      <button class="btn secondary" data-generate="faq">FAQ-Eintrag erzeugen</button>
+      <button class="btn ghost" data-status="${c.status === "addressed" ? "open" : "addressed"}">
         ${c.status === "addressed" ? "Wieder öffnen" : "Als erledigt markieren"}</button>
     </div>
     <h3 style="margin-top:18px">Fragen (${c.questions.length})</h3>
@@ -163,6 +166,13 @@ async function showCluster(id) {
         <div class="small muted row">${q.source_label ? `<span class="badge">${esc(q.source_label)}</span>` : ""}
           <span>▲ ${q.votes}</span>${q.urgency === "high" ? `<span class="badge danger">dringend</span>` : ""}
           <span>${fmtDate(q.created_at)}</span></div></li>`).join("")}</ul>`;
+  el.querySelectorAll("[data-generate]").forEach((b) => {
+    b.onclick = (ev) => withBusy(ev.currentTarget, async () => {
+      const m = await api(`/clusters/${id}/materials`, { method: "POST", body: { kind: b.dataset.generate } });
+      toast(`${KIND_NAMES[m.kind]} erzeugt – bitte prüfen und freigeben`);
+      Review.open(m.id);
+    });
+  });
   el.querySelector("[data-status]").onclick = async (ev) => {
     await api(`/clusters/${id}`, { method: "PATCH", body: { status: ev.currentTarget.dataset.status } });
     await Promise.all([showCluster(id), loadClusters(), loadDashboard()]);
@@ -182,6 +192,7 @@ async function showCluster(id) {
   ]);
   setupTabs();
   await Promise.all([loadDashboard(), loadClusters()]);
+  Review.init(course);
 
   const onClusterClick = (ev) => {
     const item = ev.target.closest("[data-cluster]");
@@ -200,7 +211,7 @@ async function showCluster(id) {
     document.dispatchEvent(new CustomEvent("socket", { detail: msg }));
     if (["question.created", "question.voted", "cluster.updated", "presence", "material.updated"].includes(msg.event)) {
       clearTimeout(pending);
-      pending = setTimeout(() => { loadDashboard(); loadClusters(); }, 400);
+      pending = setTimeout(() => { loadDashboard(); loadClusters(); Review.loadList(); }, 400);
     }
   });
 })();

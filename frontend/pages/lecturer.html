@@ -14,6 +14,7 @@
     <nav class="tabs" data-group="lecturer">
       <button class="tab active" data-panel="panel-dashboard">Dashboard</button>
       <button class="tab" data-panel="panel-clusters">Problem-Cluster</button>
+      <button class="tab" data-panel="panel-materials">Material &amp; Freigaben <span class="badge warn hidden" id="pending-count"></span></button>
     </nav>
 
     <section class="tab-panel active" id="panel-dashboard" data-group="lecturer">
@@ -48,11 +49,26 @@
         <section class="card" id="cluster-detail"><p class="empty">Wähle ein Cluster.</p></section>
       </div>
     </section>
+    <section class="tab-panel" id="panel-materials" data-group="lecturer">
+      <div class="cluster-layout">
+        <aside class="card">
+          <div class="row segmented" id="material-filter">
+            <button class="btn ghost small active" data-status="draft">Entwürfe</button>
+            <button class="btn ghost small" data-status="published">Freigegeben</button>
+            <button class="btn ghost small" data-status="rejected">Verworfen</button>
+          </div>
+          <ul class="list" id="material-list"></ul>
+        </aside>
+        <section class="card" id="material-editor"><p class="empty">Wähle ein Material oder erzeuge eins aus einem Problem-Cluster.</p></section>
+      </div>
+    </section>
   </main>
   <div id="viz-tooltip" class="viz-tooltip hidden" role="tooltip"></div>
   <script src="/js/api.js"></script>
   <script src="/js/ui.js"></script>
   <script src="/js/auth.js"></script>
+  <script src="/js/materials.js"></script>
   <script src="/js/lecturer.js"></script>
+  <script src="/js/review.js"></script>
 </body>
 </html>

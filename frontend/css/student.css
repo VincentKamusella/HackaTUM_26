@@ -35,4 +35,3 @@
 .q-body { flex: 1; min-width: 0; }
 .q-answer { margin-top: 8px; padding: 10px 12px; border-left: 3px solid var(--primary); background: var(--surface-2); border-radius: 6px; font-size: 14px; }
 .q-answer ul { padding-left: 18px; margin: 4px 0; }
-#q-sort .btn.active { background: var(--primary-soft); color: var(--primary); }
