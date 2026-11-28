@@ -56,9 +56,9 @@ def _check_nonce(nonce: str, timestamp: int) -> None:
         if now - t > MAX_CLOCK_SKEW:
             del _seen_nonces[n]
     if abs(now - timestamp) > MAX_CLOCK_SKEW:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "LTI: Zeitstempel ungültig")
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "LTI: invalid timestamp")
     if nonce in _seen_nonces:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "LTI: Nonce bereits verwendet")
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "LTI: nonce already used")
     _seen_nonces[nonce] = now
 
 
@@ -75,25 +75,25 @@ def _role(lti_roles: str) -> str:
 async def launch(request: Request, db: DB):
     settings = get_settings()
     if not settings.lti_shared_secret:
-        raise HTTPException(status.HTTP_501_NOT_IMPLEMENTED, "LTI ist nicht konfiguriert (LTI_SHARED_SECRET)")
+        raise HTTPException(status.HTTP_501_NOT_IMPLEMENTED, "LTI is not configured (LTI_SHARED_SECRET)")
     params = {k: str(v) for k, v in (await request.form()).items()}
     if params.get("oauth_consumer_key") != settings.lti_consumer_key:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "LTI: unbekannter Consumer Key")
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "LTI: unknown consumer key")
     if params.get("oauth_signature_method") != "HMAC-SHA1":
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "LTI: nur HMAC-SHA1 unterstützt")
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "LTI: only HMAC-SHA1 is supported")
     expected = oauth_signature("POST", _launch_url(request), params, settings.lti_shared_secret)
     if not hmac.compare_digest(expected, params.get("oauth_signature", "")):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "LTI: Signatur ungültig")
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "LTI: invalid signature")
     _check_nonce(params.get("oauth_nonce", ""), int(params.get("oauth_timestamp", "0") or 0))
     if params.get("lti_message_type") != "basic-lti-launch-request" or not params.get("user_id"):
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "LTI: ungültige Launch-Anfrage")
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "LTI: invalid launch request")
 
     consumer = params.get("tool_consumer_instance_guid", settings.lti_consumer_key)
     username = f"lti_{hashlib.sha256(f'{consumer}:{params["user_id"]}'.encode()).hexdigest()[:16]}"
     role = _role(params.get("roles", ""))
     user = await db.scalar(select(User).where(User.username == username))
     if user is None:
-        name = params.get("lis_person_name_full") or params.get("lis_person_name_given") or "Studierende:r"
+        name = params.get("lis_person_name_full") or params.get("lis_person_name_given") or "Student"
         user = User(
             username=username, display_name=name[:128], password_hash=hash_password(secrets.token_hex(16)), role=role
         )
@@ -106,7 +106,7 @@ async def launch(request: Request, db: DB):
     if course is None:
         course = Course(
             code=(params.get("context_label") or "LMS")[:32],
-            title=(params.get("context_title") or "LMS-Kurs")[:256],
+            title=(params.get("context_title") or "LMS course")[:256],
             join_code=join_code,
             owner_id=user.id,
         )

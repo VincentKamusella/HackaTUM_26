@@ -27,7 +27,7 @@ async def ask_tutor(course_id: int, body: TutorAsk, user: CurrentUser, db: DB):
     history = [(m.role, m.content) for m in reversed(previous.all())]
 
     db.add(TutorMessage(course_id=course_id, user_id=user.id, session=body.session, role="user", content=body.question))
-    result = await answer_question(db, course, body.question, history=history, style=body.style, language=body.language)
+    result = await answer_question(db, course, body.question, history=history, style=body.style)
     reply = TutorMessage(
         course_id=course_id,
         user_id=user.id,
@@ -35,7 +35,8 @@ async def ask_tutor(course_id: int, body: TutorAsk, user: CurrentUser, db: DB):
         role="assistant",
         content=result["answer"],
         sources=result["sources"],
-        meta={k: result[k] for k in ("covered", "homework_mode", "verification", "engine")} | {"style": body.style},
+        meta={k: result[k] for k in ("covered", "homework_mode", "verification", "engine")}
+        | {"style": body.style, "persona": body.persona},
     )
     db.add(reply)
     await db.commit()
@@ -74,7 +75,7 @@ async def clear_history(course_id: int, user: CurrentUser, db: DB, session: str 
 
 @router.get("/search", response_model=list[SearchHit])
 async def search(course_id: int, user: CurrentUser, db: DB, q: str = Query(min_length=2), k: int = 8):
-    """'Wo hat der Prof das gesagt?' – jump to slide/page."""
+    """'Where did the professor say that?' – jump to slide/page."""
     await course_access(db, user, course_id)
     hits = await retrieve(db, course_id, q, k=min(k, 20))
     return [

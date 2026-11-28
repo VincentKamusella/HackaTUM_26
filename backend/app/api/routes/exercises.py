@@ -22,11 +22,11 @@ router = APIRouter(tags=["exercises"])
 async def _exercise(db: AsyncSession, user: User, exercise_id: int) -> Exercise:
     exercise = await db.get(Exercise, exercise_id)
     if not exercise:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Aufgabe nicht gefunden")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Task not found")
     await course_access(db, user, exercise.course_id)
     role = await get_course_role(db, user, exercise.course_id)
     if exercise.created_for not in (None, user.id) and not is_staff_role(role):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Aufgabe nicht gefunden")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Task not found")
     return exercise
 
 
@@ -135,7 +135,7 @@ async def reveal_solution(exercise_id: int, user: CurrentUser, db: DB):
     exercise = await _exercise(db, user, exercise_id)
     attempt = await get_attempt(db, exercise, user.id)
     if attempt.hints_used < len(exercise.hints) and attempt.correct is None:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Erst die Tipps nutzen oder eine Antwort prüfen lassen")
+        raise HTTPException(status.HTTP_409_CONFLICT, "Use the hints or check an answer first")
     if not attempt.solution_revealed and attempt.correct is not True:
         attempt.solution_revealed = True
         await apply_level_change(

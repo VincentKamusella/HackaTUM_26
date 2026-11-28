@@ -16,7 +16,7 @@ from app.services import llm
 from app.services.embedding_service import tokenize
 from app.services.rag_service import Hit, retrieve
 
-# Rough manual effort a lecturer would spend, for the "Zeitersparnis" display.
+# Rough manual effort a lecturer would spend, for the "time saved" display.
 MINUTES_SAVED = {"slide": 30, "exercise": 40, "faq": 10, "exam": 240, "tutorial": 60}
 
 
@@ -71,18 +71,18 @@ class Context:
 def style_brief(course: Course) -> str:
     p = course.style_profile or {}
     if not p:
-        return "Kein Stilprofil vorhanden: schreibe sachlich und knapp."
+        return "No style profile available: write factually and concisely."
     return "\n".join(
         [
-            f"- Sprache: {'Deutsch' if p.get('language') == 'de' else 'Englisch'}",
-            f"- Ansprache: {'„wir“ (Wir-Form)' if p.get('addresses_students_as') == 'wir' else 'neutral'}",
-            f"- Dichte: ca. {p.get('avg_points_per_slide', 4)} Punkte und "
-            f"{p.get('avg_words_per_slide', 40)} Wörter pro Folie",
-            f"- Notation: {', '.join(p.get('notation', [])) or 'wie in den Quellen'}",
-            f"- Typische Folientitel: {'; '.join(p.get('example_headings', [])[:8])}",
-            f"- Schlüsselbegriffe: {', '.join(p.get('key_terms', [])[:10])}",
-            f"- Beispiele üblich: {'ja' if p.get('uses_examples') else 'nein'}",
-            *([f"- Beschreibung: {p['description']}"] if p.get("description") else []),
+            f"- Language: {'German' if p.get('language') == 'de' else 'English'}",
+            f"- Addresses students as: {'"we"' if p.get('addresses_students_as') in ('we', 'wir') else 'neutral'}",
+            f"- Density: about {p.get('avg_points_per_slide', 4)} points and "
+            f"{p.get('avg_words_per_slide', 40)} words per slide",
+            f"- Notation: {', '.join(p.get('notation', [])) or 'as in the sources'}",
+            f"- Typical slide titles: {'; '.join(p.get('example_headings', [])[:8])}",
+            f"- Key terms: {', '.join(p.get('key_terms', [])[:10])}",
+            f"- Examples common: {'yes' if p.get('uses_examples') else 'no'}",
+            *([f"- Description: {p['description']}"] if p.get("description") else []),
         ]
     )
 
@@ -95,7 +95,7 @@ async def build_context(db: AsyncSession, course: Course, cluster: Cluster | Non
             (
                 await db.scalars(
                     select(Question.text)
-                    .where(Question.cluster_id == cluster.id, Question.is_marker.is_(False))
+                    .where(Question.cluster_id == cluster.id)
                     .order_by(Question.id.desc())
                     .limit(15)
                 )
@@ -161,13 +161,13 @@ def first_step_hint(solution: str) -> str:
     """Reveal only how the solution starts: the left side of the first equation, or its first few words."""
     first = solution.strip().split("\n")[0].split(". ")[0]
     if "=" in first:
-        return f"Beginne mit „{first.split('=')[0].strip()} = …“ und überlege, welche Fälle es gibt."
+        return f'Start with "{first.split("=")[0].strip()} = …" and think about which cases there are.'
     words = first.split()
-    return f"Beginne so: „{' '.join(words[: max(3, len(words) // 3)])} …“"
+    return f'Start like this: "{" ".join(words[: max(3, len(words) // 3)])} …"'
 
 
 def split_task(hit: Hit) -> tuple[list[str], list[str]]:
-    """Split an exam page into task lines and solution lines ("Lösung …")."""
+    """Split an exam page into task lines and solution lines ("Solution …")."""
     task, solution = [], []
     for line in hit.text.splitlines()[1:]:
         line = line.strip()
@@ -181,18 +181,18 @@ def offline_slide(ctx: Context) -> tuple[dict, list[dict]]:
     heading = ctx.slides[0].heading if ctx.slides else ctx.topic
     bullets = []
     if ctx.questions:
-        bullets.append(f"Häufige Frage: „{ctx.questions[0]}“")
+        bullets.append(f'Frequent question: "{ctx.questions[0]}"')
     bullets += [line for line, _ in _relevant_lines(ctx, 5 - len(bullets))]
     example = ""
     for hit in ctx.slides:
-        example = next((ln for ln in _lines(hit) if re.search(r"Beispiel|z\. ?B\.", ln)), "")
+        example = next((ln for ln in _lines(hit) if re.search(r"Beispiel|z\. ?B\.|[Ee]xample|e\.g\.", ln)), "")
         if example:
             break
     if not example and ctx.tasks:
         task, _ = split_task(ctx.tasks[0])
-        example = f"Klausurbezug ({ctx.tasks[0].label}): {task[0]}" if task else ""
-    notes = "Ergänzungsfolie zu den Fragen der Studierenden:\n" + "\n".join(f"- {q}" for q in ctx.questions[:6])
-    content = {"title": f"Nochmal erklärt: {heading}", "bullets": bullets, "example": example, "speaker_notes": notes}
+        example = f"Exam link ({ctx.tasks[0].label}): {task[0]}" if task else ""
+    notes = "Additional slide for the students' questions:\n" + "\n".join(f"- {q}" for q in ctx.questions[:6])
+    content = {"title": f"Explained again: {heading}", "bullets": bullets, "example": example, "speaker_notes": notes}
     return content, [h.source(f"S{i}") for i, h in enumerate(ctx.sources, 1)][:4]
 
 
@@ -201,36 +201,38 @@ def offline_exercise(ctx: Context, difficulty: int = 2) -> tuple[dict, list[dict
     if ctx.tasks:
         task_hit = ctx.tasks[0]
         task, solution = split_task(task_hit)
-        statement = (f"Übung zu „{ctx.topic}“ (angelehnt an {task_hit.label}):\n" + "\n".join(task)).strip()
+        statement = (f'Exercise on "{ctx.topic}" (based on {task_hit.label}):\n' + "\n".join(task)).strip()
         solution_text = (
-            "\n".join(s.split(":", 1)[-1].strip() if s.lower().startswith("lösung") else s for s in solution)
-            or f"Siehe {task_hit.label}."
+            "\n".join(
+                s.split(":", 1)[-1].strip() if s.lower().startswith(("lösung", "solution")) else s for s in solution
+            )
+            or f"See {task_hit.label}."
         )
         sources = [task_hit.source("S1")] + ([slide.source("S2")] if slide else [])
     else:
         lines = _lines(slide) if slide else []
-        statement = f"Erkläre in eigenen Worten: {ctx.topic}. Gehe dabei auf folgende Aussage ein:\n" + (
+        statement = f"Explain in your own words: {ctx.topic}. Address the following statement:\n" + (
             lines[0] if lines else ctx.topic
         )
-        solution_text = "\n".join(lines) or "Siehe Vorlesungsfolien."
+        solution_text = "\n".join(lines) or "See the lecture slides."
         sources = [slide.source("S1")] if slide else []
     method = next(
         (
             ln
             for ln in (_lines(slide) if slide else [])
-            if re.search(r"Rekurrenz|Teilproblem|Laufzeit|Fall|Relax|Pivot|Tabelle", ln)
+            if re.search(r"[Rr]ecurrence|[Ss]ubproblem|running time|[Cc]ase|[Rr]elax|[Pp]ivot|[Tt]able", ln)
         ),
         "",
     )
     hints = [
-        f"Richtung: Welche Idee aus {slide.label} („{slide.heading}“) steckt hinter der Aufgabe?"
+        f'Direction: which idea from {slide.label} ("{slide.heading}") is behind the task?'
         if slide
-        else "Richtung: Welches Thema der Vorlesung passt zur Aufgabe?",
-        f"Methode: {method}" if method else "Methode: Schreibe zuerst auf, was gegeben und was gesucht ist.",
-        f"Erster Schritt: {first_step_hint(solution_text)}",
+        else "Direction: which topic of the lecture fits the task?",
+        f"Method: {method}" if method else "Method: first write down what is given and what is wanted.",
+        f"First step: {first_step_hint(solution_text)}",
     ]
     content = {
-        "title": f"Übung: {ctx.topic}",
+        "title": f"Exercise: {ctx.topic}",
         "statement": statement,
         "hints": hints,
         "solution": solution_text,
@@ -242,10 +244,10 @@ def offline_exercise(ctx: Context, difficulty: int = 2) -> tuple[dict, list[dict
 
 def offline_faq(ctx: Context) -> tuple[dict, list[dict]]:
     lines = _relevant_lines(ctx, 3)
-    question = ctx.questions[0] if ctx.questions else f"Was ist {ctx.topic}?"
+    question = ctx.questions[0] if ctx.questions else f"What is {ctx.topic}?"
     answer = "\n".join(f"- {ln} [S{ref}]" for ln, ref in lines)
     if not answer and ctx.slides:
-        answer = f"Siehe {ctx.slides[0].label}."
+        answer = f"See {ctx.slides[0].label}."
     used = {ref for _, ref in lines} or {1}
     return {"question": question, "answer": answer}, [
         h.source(f"S{i}") for i, h in enumerate(ctx.slides, 1) if i in used
@@ -254,21 +256,21 @@ def offline_faq(ctx: Context) -> tuple[dict, list[dict]]:
 
 # --- generation -------------------------------------------------------------------
 GENERAL_RULES = (
-    "Du bist der Lehrassistenz-Agent der Lehrperson. Du erstellst Material, das die Lehrperson prüft und "
-    "freigibt. Nutze nur Inhalte aus den nummerierten Quellen, übernimm Notation und Begriffe der Vorlesung "
-    "und imitiere den Stil der Folien. Gib die verwendeten Quellen als source_refs an."
+    "You are the teaching assistant agent of the lecturer. You create material that the lecturer reviews and "
+    "approves. Use only content from the numbered sources, adopt the lecture's notation and terms "
+    "and imitate the style of the slides. List the sources you used as source_refs."
 )
 
 
 async def generate_slide(ctx: Context) -> tuple[dict, list[dict], str]:
     result = await llm.structured(
-        f"{GENERAL_RULES}\n\nSTIL DER LEHRPERSON:\n{style_brief(ctx.course)}",
-        f"Erstelle EINE ergänzende Erklär-Folie, die genau dieses Verständnisproblem auflöst.\n"
-        f"Thema: {ctx.topic}\n"
-        + (f"Typischer Denkfehler: {ctx.cluster.misconception}\n" if ctx.cluster and ctx.cluster.misconception else "")
-        + "Fragen der Studierenden:\n"
+        f"{GENERAL_RULES}\n\nLECTURER STYLE:\n{style_brief(ctx.course)}",
+        f"Create ONE additional explanatory slide that resolves exactly this comprehension problem.\n"
+        f"Topic: {ctx.topic}\n"
+        + (f"Typical misconception: {ctx.cluster.misconception}\n" if ctx.cluster and ctx.cluster.misconception else "")
+        + "Student questions and comments:\n"
         + "\n".join(f"- {q}" for q in ctx.questions)
-        + f"\n\nQUELLEN:\n{ctx.source_block()}",
+        + f"\n\nSOURCES:\n{ctx.source_block()}",
         SlideDraft,
         effort="high",
     )
@@ -280,13 +282,13 @@ async def generate_slide(ctx: Context) -> tuple[dict, list[dict], str]:
 
 async def generate_exercise(ctx: Context, difficulty: int = 2) -> tuple[dict, list[dict], str]:
     result = await llm.structured(
-        f"{GENERAL_RULES}\n\nSTIL DER LEHRPERSON:\n{style_brief(ctx.course)}",
-        f"Erstelle EINE neue, klausurrelevante Übungsaufgabe zum Thema „{ctx.topic}“ mit Schwierigkeit "
-        f"{difficulty}/5. Orientiere dich an Aufbau, Formulierung und Punktelogik der Altklausur-Aufgaben in den "
-        "Quellen, aber verwende neue Zahlen/Beispiele. Gib genau drei gestufte Tipps: (1) Richtung, (2) Methode, "
-        "(3) erster Schritt – keiner verrät die Lösung. Kalibriere: Tipp 1 allein soll noch Denkarbeit lassen.\n"
-        + ("Fragen der Studierenden:\n" + "\n".join(f"- {q}" for q in ctx.questions) if ctx.questions else "")
-        + f"\n\nQUELLEN:\n{ctx.source_block()}",
+        f"{GENERAL_RULES}\n\nLECTURER STYLE:\n{style_brief(ctx.course)}",
+        f'Create ONE new, exam-relevant exercise on "{ctx.topic}" with difficulty {difficulty}/5. '
+        "Follow the structure, wording and point logic of the old exam tasks in the sources, but use new "
+        "numbers/examples. Give exactly three graduated hints: (1) direction, (2) method, (3) first step – none of "
+        "them reveals the solution. Calibrate: hint 1 alone should still leave thinking work.\n"
+        + ("Student questions:\n" + "\n".join(f"- {q}" for q in ctx.questions) if ctx.questions else "")
+        + f"\n\nSOURCES:\n{ctx.source_block()}",
         ExerciseDraft,
         effort="high",
     )
@@ -300,11 +302,9 @@ async def generate_exercise(ctx: Context, difficulty: int = 2) -> tuple[dict, li
 
 async def generate_faq(ctx: Context) -> tuple[dict, list[dict], str]:
     result = await llm.structured(
-        f"{GENERAL_RULES}\n\nSTIL DER LEHRPERSON:\n{style_brief(ctx.course)}",
-        "Formuliere einen FAQ-Eintrag: die gemeinsame Frage hinter diesen Studierendenfragen und eine kurze, "
-        "quellenbasierte Antwort.\n"
-        + "\n".join(f"- {q}" for q in ctx.questions)
-        + f"\n\nQUELLEN:\n{ctx.source_block()}",
+        f"{GENERAL_RULES}\n\nLECTURER STYLE:\n{style_brief(ctx.course)}",
+        "Write an FAQ entry: the shared question behind these student questions and a short, "
+        "source-based answer.\n" + "\n".join(f"- {q}" for q in ctx.questions) + f"\n\nSOURCES:\n{ctx.source_block()}",
         FaqDraft,
         effort="medium",
     )

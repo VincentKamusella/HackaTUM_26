@@ -41,13 +41,13 @@ async def exam_tasks(db: AsyncSession, course_id: int) -> list[Hit]:
     return [h for h in hits if _is_task(h)]
 
 
-_COVER_LINE = re.compile(r"^(Aufgabe|Task)\s*\d+:.*\(\d+\s*Punkte?\)$")
+_COVER_LINE = re.compile(r"^(Aufgabe|Task|Exercise)\s*\d+:.*\(\d+\s*(points?|Punkte?)\)$")
 
 
 def _is_task(hit: Hit) -> bool:
-    """A real task with a statement – not a cover-page line like 'Aufgabe 1: Sortieren (15 Punkte)'."""
+    """A real task with a statement – not a cover-page line like 'Task 1: Sorting (15 points)'."""
     lines = split_task(hit)[0]
-    if not lines or not re.search(r"(Aufgabe|Task)\s*\d", hit.heading + hit.text[:80]):
+    if not lines or not re.search(r"(Aufgabe|Task|Exercise)\s*\d", hit.heading + hit.text[:80]):
         return False
     return not (len(lines) == 1 and _COVER_LINE.match(lines[0]))
 
@@ -55,7 +55,7 @@ def _is_task(hit: Hit) -> bool:
 def perturb_numbers(text: str, rng: random.Random) -> str:
     """Change the data of a task (not task numbers, sub-task labels or exponents)."""
 
-    protected = r"(?<![A-Za-zÄÖÜäöü\^_.])"  # skip 'Aufgabe 3', 'n^2', 'v_1', '6.2'
+    protected = r"(?<![A-Za-zÄÖÜäöü\^_.])"  # skip 'Task 3', 'n^2', 'v_1', '6.2'
     lines = []
     for line in text.splitlines():
         if re.match(r"^(Aufgabe|Exercise|Task)\s*\d", line):
@@ -80,9 +80,9 @@ def perturb_numbers(text: str, rng: random.Random) -> str:
 
 
 def grading_scheme(statement: str, points: int) -> str:
-    parts = _SUBTASK.findall(statement) or ["gesamt"]
+    parts = _SUBTASK.findall(statement) or ["total"]
     each = points / len(parts)
-    return "\n".join(f"{p}) {each:g} Punkte" if p != "gesamt" else f"{points} Punkte" for p in parts)
+    return "\n".join(f"{p}) {each:g} points" if p != "total" else f"{points} points" for p in parts)
 
 
 def offline_variants(task: Hit, count: int, points: int) -> list[dict]:
@@ -97,9 +97,9 @@ def offline_variants(task: Hit, count: int, points: int) -> list[dict]:
             {
                 "statement": statement,
                 "solution": (
-                    "Lösungsweg wie in der Originalaufgabe; Ergebnisse mit den neuen Zahlen neu berechnen.\n"
+                    "Same approach as in the original task; recompute the results with the new numbers.\n"
                     if changed
-                    else "Gleiche Aufgabe, als Wiederholungsvariante.\n"
+                    else "Same task, as a repetition variant.\n"
                 )
                 + "\n".join(solution),
                 "grading": grading_scheme(statement, points),
@@ -115,13 +115,13 @@ async def generate_variants(
     task = next((t for t in await exam_tasks(db, course.id) if t.chunk_id == chunk_id), None)
     if task is None:
         raise LookupError("task not found")
-    match = re.search(r"\((\d+)\s*Punkte?\)", task.heading + task.text)
+    match = re.search(r"\((\d+)\s*(points?|Punkte?)\)", task.heading + task.text)
     points = int(match.group(1)) if match else 10
     result = await llm.structured(
-        f"{GENERAL_RULES}\n\nSTIL DER LEHRPERSON:\n{style_brief(course)}",
-        f"Erzeuge {count} Varianten dieser Aufgabe: gleiche Lernziele, gleicher Schwierigkeitsgrad und Aufbau, "
-        f"aber andere Zahlen/Beispiele. Jede Variante mit vollständiger Lösung und Bewertungsschema für "
-        f"{points} Punkte.\n\nORIGINAL ({task.label}):\n{task.text}",
+        f"{GENERAL_RULES}\n\nLECTURER STYLE:\n{style_brief(course)}",
+        f"Create {count} variants of this task: same learning objectives, difficulty and structure, "
+        f"but different numbers/examples. Every variant with a complete solution and a grading scheme for "
+        f"{points} points.\n\nORIGINAL ({task.label}):\n{task.text}",
         VariantSet,
         effort="high",
     )
@@ -131,19 +131,19 @@ async def generate_variants(
     else:
         variants = offline_variants(task, count, points)
         engine = "offline"
-    title = re.sub(r"\s*\(\d+\s*Punkte?\)", "", task.heading)
+    title = re.sub(r"\s*\(\d+\s*(points?|Punkte?)\)", "", task.heading)
     material = Material(
         course_id=course.id,
         kind="exam",
-        title=f"Varianten: {title}",
+        title=f"Variants: {title}",
         content={
-            "intro": f"{len(variants)} Varianten zu {task.label} ({points} Punkte).",
+            "intro": f"{len(variants)} variants of {task.label} ({points} points).",
             "tasks": [
                 {
-                    "title": f"Variante {v['variant']}",
+                    "title": f"Variant {v['variant']}",
                     "points": points,
                     "statement": v["statement"],
-                    "solution": f"{v['solution']}\n\n**Bewertung:**\n{v['grading']}",
+                    "solution": f"{v['solution']}\n\n**Grading:**\n{v['grading']}",
                 }
                 for v in variants
             ],

@@ -18,10 +18,10 @@ os.environ["SMTP_HOST"] = ""
 os.environ["STORAGE_DIR"] = "/tmp/lernloop-test-storage"
 
 from httpx import ASGITransport, AsyncClient  # noqa: E402
+from sqlalchemy import text  # noqa: E402
 
 from app.database.connection import SessionLocal, engine, init_db  # noqa: E402
 from app.main import app  # noqa: E402
-from app.models import Base  # noqa: E402
 from app.seed.demo import seed_demo  # noqa: E402
 
 
@@ -39,9 +39,9 @@ async def _ensure_database() -> None:
 async def database():
     shutil.rmtree(os.environ["STORAGE_DIR"], ignore_errors=True)
     await _ensure_database()
-    await init_db()
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
+    async with engine.begin() as conn:  # a clean schema, also when tables were renamed or removed
+        await conn.execute(text("DROP SCHEMA IF EXISTS public CASCADE"))
+        await conn.execute(text("CREATE SCHEMA public"))
     await init_db()
     async with SessionLocal() as db:
         course = await seed_demo(db, with_questions=False)

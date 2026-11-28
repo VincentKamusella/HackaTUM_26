@@ -6,14 +6,25 @@ All demo users share the password `demo`.
 import logging
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import hash_password
-from app.models import Chunk, Course, Document, Enrollment, Question, Role, User, Vote
+from app.models import (
+    Chunk,
+    Cluster,
+    ClusterComment,
+    Course,
+    Document,
+    Enrollment,
+    Question,
+    Role,
+    StudentProblem,
+    User,
+)
 from app.seed import content, generate
 from app.services import llm
-from app.services.clustering_service import assign_question, question_embedding
+from app.services.clustering_service import assign_question, question_embedding, refresh_cluster
 from app.services.document_processor import store_and_ingest
 from app.services.rag_service import answer_question
 
@@ -29,9 +40,9 @@ DEMO_USERS = [
 ]
 DEMO_COURSE = {
     "code": "IN0007",
-    "title": "Algorithmen und Datenstrukturen",
-    "description": "Grundlegende Algorithmen, Laufzeitanalyse, Sortieren, Graphen und dynamische Programmierung.",
-    "semester": "WiSe 2026/27",
+    "title": "Algorithms and Data Structures",
+    "description": "Fundamental algorithms, running time analysis, sorting, graphs and dynamic programming.",
+    "semester": "Winter 2026/27",
     "join_code": "ADS2026",
 }
 
@@ -66,15 +77,13 @@ async def seed_demo(db: AsyncSession, *, with_questions: bool = True) -> Course 
 
 async def seed_documents(db: AsyncSession, course: Course, uploaded_by: int) -> None:
     files = [
-        ("v03_sortieren.pdf", generate.slides_pdf(content.LECTURE_SORTING), content.LECTURE_SORTING, "slides"),
-        ("v05_dynamische_programmierung.pdf", generate.slides_pdf(content.LECTURE_DP), content.LECTURE_DP, "slides"),
-        ("v06_kuerzeste_wege.pptx", generate.slides_pptx(content.LECTURE_GRAPHS), content.LECTURE_GRAPHS, "slides"),
-        ("altklausur_wise2526.pdf", generate.text_pdf(content.OLD_EXAM), content.OLD_EXAM, "exam"),
-        ("uebungsblatt_06.pdf", generate.text_pdf(content.EXERCISE_SHEET), content.EXERCISE_SHEET, "exercise"),
+        ("l03_sorting.pdf", generate.slides_pdf(content.LECTURE_SORTING), content.LECTURE_SORTING, "slides"),
+        ("l05_dynamic_programming.pdf", generate.slides_pdf(content.LECTURE_DP), content.LECTURE_DP, "slides"),
+        ("l06_shortest_paths.pptx", generate.slides_pptx(content.LECTURE_GRAPHS), content.LECTURE_GRAPHS, "slides"),
+        ("old_exam_winter2526.pdf", generate.text_pdf(content.OLD_EXAM), content.OLD_EXAM, "exam"),
+        ("exercise_sheet_06.pdf", generate.text_pdf(content.EXERCISE_SHEET), content.EXERCISE_SHEET, "exercise"),
+        ("l05_recording.txt", content.RECORDING_DP["text"].encode(), content.RECORDING_DP, "recording"),
     ]
-    files.append(
-        ("v05_aufzeichnung.txt", content.RECORDING_DP["text"].encode(), content.RECORDING_DP, "recording"),
-    )
     for filename, data, spec, kind in files:
         await store_and_ingest(
             db,
@@ -90,15 +99,12 @@ async def seed_documents(db: AsyncSession, course: Course, uploaded_by: int) -> 
 
 
 async def seed_questions(db: AsyncSession, course: Course, users: dict[str, User]) -> None:
-    """Background questions/markers so the dashboard has history. Tutor answers only offline (no API cost)."""
+    """Background questions, board comments and tracked problems so dashboards have history.
+
+    Tutor answers are only generated offline (no API cost during seeding).
+    """
     now = datetime.now(UTC)
-    slides = {
-        d.lecture_number: d
-        for d in (
-            await db.scalars(select(Document).where(Document.course_id == course.id, Document.kind == "slides"))
-        ).all()
-    }
-    for author, text, days_ago, urgency, voters in content.DEMO_QUESTIONS:
+    for author, text, days_ago, urgency in content.DEMO_QUESTIONS:
         question = Question(
             course_id=course.id,
             author_id=users[author].id,
@@ -111,27 +117,51 @@ async def seed_questions(db: AsyncSession, course: Course, users: dict[str, User
             result = await answer_question(db, course, text)
             question.tutor_answer = {k: result[k] for k in ("answer", "sources", "covered", "homework_mode", "engine")}
         db.add(question)
-        await db.flush()
-        db.add_all(Vote(question_id=question.id, user_id=users[v].id) for v in voters)
         await db.commit()
         await assign_question(db, question)
 
-    for author, lecture, page, days_ago in content.DEMO_MARKERS:
-        doc = slides[lecture]
-        heading = (
-            await db.scalar(select(Chunk.heading).where(Chunk.document_id == doc.id, Chunk.page == page).limit(1)) or ""
+    clusters = (await db.scalars(select(Cluster).where(Cluster.course_id == course.id))).all()
+    for author, about, text, days_ago in content.DEMO_COMMENTS:
+        cluster = next((c for c in clusters if about in c.title.lower() or about in c.summary.lower()), None)
+        if cluster:
+            db.add(
+                ClusterComment(
+                    cluster_id=cluster.id,
+                    course_id=course.id,
+                    author_id=users[author].id,
+                    text=text,
+                    created_at=now - timedelta(days=days_ago),
+                )
+            )
+    await db.commit()
+    for cluster in clusters:
+        await refresh_cluster(db, course, cluster)
+    await db.commit()
+
+    for author, topic, kind, description, days_ago in content.DEMO_PROBLEMS:
+        ref = (
+            await db.execute(
+                select(Chunk.document_id, Chunk.page)
+                .join(Document, Document.id == Chunk.document_id)
+                .where(
+                    Chunk.course_id == course.id, Document.kind == "slides", func.lower(Chunk.heading) == topic.lower()
+                )
+                .limit(1)
+            )
+        ).first()
+        seen = now - timedelta(days=days_ago)
+        db.add(
+            StudentProblem(
+                user_id=users[author].id,
+                course_id=course.id,
+                topic=topic,
+                kind=kind,
+                description=description,
+                evidence=[{"source": "tutor chat", "text": description, "at": seen.isoformat()}],
+                severity=0.6 if kind == "misconception" else 0.5,
+                refs=[{"document_id": ref.document_id, "page": ref.page}] if ref else [],
+                first_seen=seen,
+                last_seen=seen,
+            )
         )
-        question = Question(
-            course_id=course.id,
-            author_id=users[author].id,
-            text=f"Hier verstehe ich nichts: {heading}",
-            context="slide",
-            document_id=doc.id,
-            page=page,
-            is_marker=True,
-            embedding=await question_embedding(db, course.id, heading, document_id=doc.id, page=page),
-            created_at=now - timedelta(days=days_ago),
-        )
-        db.add(question)
-        await db.commit()
-        await assign_question(db, question)
+    await db.commit()

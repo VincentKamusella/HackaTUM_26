@@ -22,7 +22,7 @@ async def reply(course_id: int, session: str, body: DialogReply, user: CurrentUs
     try:
         return await dialog_service.reply(db, course, user.id, session, body.text)
     except LookupError as exc:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Sitzung nicht gefunden") from exc
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Session not found") from exc
 
 
 @router.get("/{session}/summary")
@@ -31,4 +31,4 @@ async def summary(course_id: int, session: str, user: CurrentUser, db: DB):
     try:
         return await dialog_service.summary(db, course, user.id, session)
     except LookupError as exc:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Sitzung nicht gefunden") from exc
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Session not found") from exc

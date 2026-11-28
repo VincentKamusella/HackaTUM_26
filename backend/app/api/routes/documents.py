@@ -25,14 +25,14 @@ async def user_from_header_or_query(db: DB, token: Annotated[str | None, Query()
     user_id = decode_token(token) if token else None
     user = await db.get(User, user_id) if user_id else None
     if not user:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Nicht angemeldet")
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not signed in")
     return user
 
 
 async def _document(db, user, document_id: int, *, staff: bool = False) -> Document:
     document = await db.get(Document, document_id)
     if not document:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Dokument nicht gefunden")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Document not found")
     await course_access(db, user, document.course_id, staff=staff)
     return document
 
@@ -51,12 +51,10 @@ async def upload_document(
     course = await course_access(db, user, course_id, staff=True)
     suffix = Path(file.filename or "").suffix.lower()
     if suffix not in SUPPORTED_SUFFIXES:
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST, f"Format {suffix or '?'} nicht unterstützt (PDF, PPTX, TXT, MD)"
-        )
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Format {suffix or '?'} not supported (PDF, PPTX, TXT, MD)")
     data = await file.read()
     if len(data) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "Datei zu groß (max. 50 MB)")
+        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "File too large (max. 50 MB)")
     return await store_and_ingest(
         db,
         course,
@@ -124,9 +122,9 @@ async def download_document(document_id: int, db: DB, user: Annotated[User, Depe
 async def page_image(document_id: int, page: int, db: DB, user: Annotated[User, Depends(user_from_header_or_query)]):
     document = await _document(db, user, document_id)
     if not document.filename.lower().endswith(".pdf"):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Nur PDF-Seiten können gerendert werden")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Only PDF pages can be rendered")
     try:
         png = render_page_png(Path(document.path), page, storage_root() / "cache" / str(document.id))
     except IndexError as exc:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Seite existiert nicht") from exc
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Page does not exist") from exc
     return FileResponse(png, media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})

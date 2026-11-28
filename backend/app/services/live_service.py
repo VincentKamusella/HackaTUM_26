@@ -1,4 +1,4 @@
-"""Live confusion signal during a lecture ("Ich bin raus")."""
+"""Live confusion signal during a lecture ("I'm lost")."""
 
 from datetime import UTC, datetime, timedelta
 

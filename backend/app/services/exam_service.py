@@ -21,21 +21,21 @@ from app.services.rag_service import Hit, retrieve
 
 BLOOM_LEVELS = ["remember", "understand", "apply", "analyze", "evaluate", "create"]
 BLOOM_LABELS = {
-    "remember": "Erinnern",
-    "understand": "Verstehen",
-    "apply": "Anwenden",
-    "analyze": "Analysieren",
-    "evaluate": "Bewerten",
-    "create": "Erschaffen",
+    "remember": "Remember",
+    "understand": "Understand",
+    "apply": "Apply",
+    "analyze": "Analyse",
+    "evaluate": "Evaluate",
+    "create": "Create",
 }
-# German/English operator verbs per Bloom level (checked from the highest level down).
+# English/German operator verbs per Bloom level (checked from the highest level down).
 _BLOOM_VERBS = {
-    "create": r"entwerf|entwickl|konstruier|design|create",
-    "evaluate": r"bewert|beurteil|vergleich.*(vor|nach)teil|evaluate|justify",
-    "analyze": r"zeig|analysier|begründ|beweis|warum|untersuch|show|prove|analy",
-    "apply": r"führ.*aus|berechn|füll|bestimm|lös|wend.*an|simulier|compute|apply|solve",
-    "understand": r"erklär|beschreib|erläuter|interpretier|explain|describe",
-    "remember": r"nenn|definier|gib.*an|list|state|define",
+    "create": r"\b(design|create|construct|develop)|entwerf|entwickl|konstruier",
+    "evaluate": r"\b(evaluate|justify|assess|compare)|bewert|beurteil",
+    "analyze": r"\b(show|prove|analy[sz]e|why|examine)|zeig|analysier|begründ|beweis|warum",
+    "apply": r"\b(run|execute|compute|calculate|fill|determine|apply|solve|simulate)|berechn|bestimm|lös",
+    "understand": r"\b(explain|describe|interpret)|erklär|beschreib|erläuter",
+    "remember": r"\b(state|define|name|list|give)|nenn|definier",
 }
 
 
@@ -48,7 +48,7 @@ def classify_bloom(text: str) -> str:
 
 
 async def learning_objectives(db: AsyncSession, course_id: int) -> list[dict]:
-    """Goal lines of each lecture's "Lernziele" slide; lectures without one contribute their title.
+    """Goal lines of each lecture's "Learning goals" slide; lectures without one contribute their title.
 
     Returns [{"text": ..., "document_id": ...}] in lecture order.
     """
@@ -158,7 +158,7 @@ def _unique_pages(hits: list[Hit]) -> list[dict]:
 
 
 def _points(heading: str) -> int | None:
-    match = re.search(r"\((\d+)\s*Punkte?\)", heading)
+    match = re.search(r"\((\d+)\s*(points?|Punkte?)\)", heading)
     return int(match.group(1)) if match else None
 
 
@@ -171,7 +171,7 @@ def offline_exam(sources: list[Hit], objectives: list[str], duration: int) -> di
         statement = "\n".join(task_lines)
         tasks.append(
             {
-                "title": re.sub(r"\s*\(\d+\s*Punkte?\)", "", hit.heading),
+                "title": re.sub(r"\s*\(\d+\s*(points?|Punkte?)\)", "", hit.heading),
                 "points": _points(hit.heading) or 10,
                 "statement": statement,
                 "solution": "\n".join(s.split(":", 1)[-1].strip() for s in solution) or "–",
@@ -180,8 +180,8 @@ def offline_exam(sources: list[Hit], objectives: list[str], duration: int) -> di
             }
         )
     return {
-        "title": "Probeklausur",
-        "intro": f"Bearbeitungszeit: {duration} Minuten. Zusammengestellt aus Altklausur- und Übungsaufgaben.",
+        "title": "Mock exam",
+        "intro": f"Working time: {duration} minutes. Compiled from old exam and exercise tasks.",
         "tasks": tasks,
     }
 
@@ -201,14 +201,14 @@ async def generate_exam(
         )
     ).all()
     result = await llm.structured(
-        f"{GENERAL_RULES}\n\nSTIL DER LEHRPERSON:\n{style_brief(course)}",
-        f"Erstelle eine Probeklausur ({duration} Minuten) im Stil, Aufbau und Punkteschema der Altklausur. "
-        "Neue Aufgaben, keine Kopien. Decke möglichst viele Lernziele und verschiedene Bloom-Stufen ab. "
-        "Gewichte die aktuellen Problemthemen der Studierenden stärker.\n"
-        "LERNZIELE (Index: Text):\n" + "\n".join(f"{i}: {o}" for i, o in enumerate(objectives)) + "\n"
-        "AKTUELLE PROBLEMTHEMEN:\n"
+        f"{GENERAL_RULES}\n\nLECTURER STYLE:\n{style_brief(course)}",
+        f"Create a mock exam ({duration} minutes) in the style, structure and point scheme of the old exam. "
+        "New tasks, no copies. Cover as many learning objectives and different Bloom levels as possible. "
+        "Weight the students' current problem topics more strongly.\n"
+        "LEARNING OBJECTIVES (index: text):\n" + "\n".join(f"{i}: {o}" for i, o in enumerate(objectives)) + "\n"
+        "CURRENT PROBLEM TOPICS:\n"
         + "\n".join(f"- {t}" for t in focus)
-        + "\n\nQUELLEN (Altklausur/Übungen):\n"
+        + "\n\nSOURCES (old exam/exercises):\n"
         + "\n\n".join(f"[S{i}] ({h.label} – {h.heading})\n{h.text}" for i, h in enumerate(sources, 1)),
         ExamDraft,
         effort="high",
@@ -233,7 +233,7 @@ async def generate_exam(
     material = Material(
         course_id=course.id,
         kind="exam",
-        title=content.get("title") or "Probeklausur",
+        title=content.get("title") or "Mock exam",
         content=content,
         sources=_unique_pages(sources)[:6],
         minutes_saved=MINUTES_SAVED["exam"],
@@ -261,7 +261,7 @@ async def generate_tutorial(db: AsyncSession, course: Course, *, created_by: int
         content, srcs, _ = await generate_exercise(ctx, 3)  # falls back to an offline draft by itself
         tasks.append(
             {
-                "title": f"Aufgabe {len(tasks) + 1}: {cluster.title}",
+                "title": f"Task {len(tasks) + 1}: {cluster.title}",
                 "statement": content["statement"],
                 "solution": content["solution"],
                 "hints": content["hints"],
@@ -272,19 +272,19 @@ async def generate_tutorial(db: AsyncSession, course: Course, *, created_by: int
         )
         sources += srcs
     plan, minute = [], 0
-    plan.append({"minutes": 10, "activity": "Einstieg: Die häufigsten Fragen der Woche vorlesen und abstimmen lassen"})
+    plan.append({"minutes": 10, "activity": "Warm-up: read out this week's most common problems from the board"})
     for task in tasks:
-        plan.append({"minutes": 20, "activity": f"{task['title']} in Kleingruppen, Tipps nur gestuft geben"})
-        plan.append({"minutes": 5, "activity": "Kurze Besprechung im Plenum, typischen Denkfehler ansprechen"})
-    plan.append({"minutes": 5, "activity": "Abschluss: offene Fragen anonym in LernLoop sammeln"})
+        plan.append({"minutes": 20, "activity": f"{task['title']} in small groups, give hints step by step only"})
+        plan.append({"minutes": 5, "activity": "Short plenary discussion, address the typical misconception"})
+    plan.append({"minutes": 5, "activity": "Wrap-up: collect open questions privately in LernLoop"})
     for step in plan:
         step["start"] = minute
         minute += step["minutes"]
-    intro = "Tutoriumsblatt zu den Top-Problemen der Woche: " + ", ".join(c.title for c in clusters)
+    intro = "Tutorial sheet on this week's top problems: " + ", ".join(c.title for c in clusters)
     material = Material(
         course_id=course.id,
         kind="tutorial",
-        title="Tutoriumsblatt: Probleme der Woche",
+        title="Tutorial sheet: problems of the week",
         content={"intro": intro, "tasks": tasks, "plan": plan, "engine": "claude" if llm.enabled() else "offline"},
         sources=sources[:6],
         minutes_saved=MINUTES_SAVED["tutorial"],

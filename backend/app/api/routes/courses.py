@@ -30,7 +30,7 @@ async def list_courses(user: CurrentUser, db: DB):
 @router.post("", response_model=CourseOut, status_code=201)
 async def create_course(body: CourseIn, user: CurrentUser, db: DB):
     if user.role != Role.lecturer:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Nur Lehrende können Kurse anlegen")
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only lecturers can create courses")
     course = Course(**body.model_dump(), owner_id=user.id, join_code=secrets.token_hex(3).upper())
     db.add(course)
     await db.flush()
@@ -43,7 +43,7 @@ async def create_course(body: CourseIn, user: CurrentUser, db: DB):
 async def join_course(body: JoinIn, user: CurrentUser, db: DB):
     course = await db.scalar(select(Course).where(Course.join_code == body.join_code.strip().upper()))
     if not course:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Ungültiger Kurscode")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Invalid join code")
     role = await get_course_role(db, user, course.id)
     if role is None:
         role = Role.tutor if user.role == Role.tutor else Role.student

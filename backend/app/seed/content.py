@@ -1,353 +1,362 @@
 """Self-written demo course material (no third-party copyright): ADS lectures, an old exam, an exercise sheet."""
 
 LECTURE_SORTING = {
-    "title": "Vorlesung 3: Sortieren",
+    "title": "Lecture 3: Sorting",
     "lecture": 3,
     "slides": [
         (
-            "Vorlesung 3: Sortieren",
+            "Lecture 3: Sorting",
             [
-                "Algorithmen und Datenstrukturen – WiSe 2026/27",
-                "Heute: Mergesort, Quicksort, Untere Schranke",
+                "Algorithms and Data Structures – Winter 2026/27",
+                "Today: Mergesort, Quicksort, lower bound",
             ],
         ),
         (
-            "Lernziele",
+            "Learning goals",
             [
-                "Wir können Mergesort und Quicksort ausführen und analysieren",
-                "Wir verstehen das Prinzip Teile-und-Herrsche (Divide and Conquer)",
-                "Wir kennen die untere Schranke Ω(n log n) für vergleichsbasiertes Sortieren",
+                "We can execute and analyse Mergesort and Quicksort",
+                "We understand the divide-and-conquer principle",
+                "We know the lower bound Ω(n log n) for comparison-based sorting",
             ],
         ),
         (
-            "Teile-und-Herrsche",
+            "Divide and conquer",
             [
-                "Teile das Problem in kleinere Teilprobleme",
-                "Löse die Teilprobleme rekursiv",
-                "Kombiniere die Teillösungen zur Gesamtlösung",
-                "Laufzeit typischerweise als Rekurrenz: T(n) = a·T(n/b) + f(n)",
+                "Divide the problem into smaller subproblems",
+                "Solve the subproblems recursively",
+                "Combine the partial solutions into the overall solution",
+                "Running time typically as a recurrence: T(n) = a·T(n/b) + f(n)",
             ],
         ),
         (
             "Mergesort",
             [
-                "Teile das Array in zwei Hälften",
-                "Sortiere beide Hälften rekursiv",
-                "Merge: füge zwei sortierte Folgen in O(n) zusammen",
-                "Rekurrenz: T(n) = 2·T(n/2) + Θ(n)  ⇒  T(n) = Θ(n log n)",
-                "Stabil, aber benötigt Θ(n) zusätzlichen Speicher",
+                "Split the array into two halves",
+                "Sort both halves recursively",
+                "Merge: combine two sorted sequences in O(n)",
+                "Recurrence: T(n) = 2·T(n/2) + Θ(n)  ⇒  T(n) = Θ(n log n)",
+                "Stable, but needs Θ(n) additional memory",
             ],
         ),
         (
-            "Master-Theorem",
+            "Master theorem",
             [
-                "Für T(n) = a·T(n/b) + f(n) mit a ≥ 1, b > 1 vergleiche f(n) mit n^(log_b a)",
-                "Fall 1: f(n) = O(n^(log_b a − ε))  ⇒  T(n) = Θ(n^(log_b a))",
-                "Fall 2: f(n) = Θ(n^(log_b a))  ⇒  T(n) = Θ(n^(log_b a) · log n)",
-                "Fall 3: f(n) = Ω(n^(log_b a + ε)) und Regularität  ⇒  T(n) = Θ(f(n))",
-                "Beispiel Mergesort: a = 2, b = 2, f(n) = Θ(n)  ⇒  Fall 2",
+                "For T(n) = a·T(n/b) + f(n) with a ≥ 1, b > 1 compare f(n) with n^(log_b a)",
+                "Case 1: f(n) = O(n^(log_b a − ε))  ⇒  T(n) = Θ(n^(log_b a))",
+                "Case 2: f(n) = Θ(n^(log_b a))  ⇒  T(n) = Θ(n^(log_b a) · log n)",
+                "Case 3: f(n) = Ω(n^(log_b a + ε)) and regularity  ⇒  T(n) = Θ(f(n))",
+                "Example Mergesort: a = 2, b = 2, f(n) = Θ(n)  ⇒  case 2",
             ],
         ),
         (
             "Quicksort",
             [
-                "Wähle ein Pivot-Element p",
-                "Partitioniere: links alle Elemente ≤ p, rechts alle > p",
-                "Sortiere beide Teile rekursiv, kein Merge-Schritt nötig",
-                "Best/Average Case: Θ(n log n), Worst Case: Θ(n²) bei schlechtem Pivot",
-                "Randomisiertes Pivot: erwartete Laufzeit Θ(n log n)",
+                "Choose a pivot element p",
+                "Partition: all elements ≤ p to the left, all elements > p to the right",
+                "Sort both parts recursively, no merge step needed",
+                "Best/average case: Θ(n log n), worst case: Θ(n²) with a bad pivot",
+                "Randomised pivot: expected running time Θ(n log n)",
             ],
         ),
         (
-            "Untere Schranke für vergleichsbasiertes Sortieren",
+            "Lower bound for comparison-based sorting",
             [
-                "Jeder vergleichsbasierte Algorithmus entspricht einem Entscheidungsbaum",
-                "Der Baum braucht mindestens n! Blätter (alle Permutationen)",
-                "Höhe ≥ log₂(n!) = Ω(n log n)",
-                "Also: Mergesort ist asymptotisch optimal",
+                "Every comparison-based algorithm corresponds to a decision tree",
+                "The tree needs at least n! leaves (all permutations)",
+                "Height ≥ log₂(n!) = Ω(n log n)",
+                "Therefore: Mergesort is asymptotically optimal",
             ],
         ),
     ],
 }
 
 LECTURE_DP = {
-    "title": "Vorlesung 5: Dynamische Programmierung",
+    "title": "Lecture 5: Dynamic Programming",
     "lecture": 5,
     "slides": [
         (
-            "Vorlesung 5: Dynamische Programmierung",
+            "Lecture 5: Dynamic Programming",
             [
-                "Algorithmen und Datenstrukturen – WiSe 2026/27",
-                "Heute: Memoization, Bottom-up, Rucksackproblem, LCS",
+                "Algorithms and Data Structures – Winter 2026/27",
+                "Today: memoization, bottom-up, knapsack problem, LCS",
             ],
         ),
         (
-            "Lernziele",
+            "Learning goals",
             [
-                "Wir erkennen, wann sich dynamische Programmierung (DP) lohnt",
-                "Wir stellen eine Rekurrenz für das Teilproblem auf",
-                "Wir implementieren DP top-down (Memoization) und bottom-up (Tabelle)",
-                "Wir analysieren Laufzeit und Speicherbedarf von DP-Algorithmen",
+                "We recognise when dynamic programming (DP) pays off",
+                "We set up a recurrence for the subproblem",
+                "We implement DP top-down (memoization) and bottom-up (table)",
+                "We analyse running time and memory of DP algorithms",
             ],
         ),
         (
             "Motivation: Fibonacci",
             [
                 "fib(n) = fib(n−1) + fib(n−2), fib(0) = 0, fib(1) = 1",
-                "Naive Rekursion berechnet dieselben Teilprobleme immer wieder",
-                "Laufzeit naiv: Θ(φⁿ) mit φ ≈ 1,618 – exponentiell!",
-                "Idee: Jedes Teilproblem nur einmal lösen und das Ergebnis speichern",
+                "Naive recursion computes the same subproblems again and again",
+                "Naive running time: Θ(φⁿ) with φ ≈ 1.618 – exponential!",
+                "Idea: solve every subproblem only once and store the result",
             ],
         ),
         (
-            "Wann funktioniert DP?",
+            "When does DP work?",
             [
-                "Optimale Teilstruktur: Eine optimale Lösung setzt sich aus optimalen Lösungen von Teilproblemen zusammen",
-                "Überlappende Teilprobleme: Dieselben Teilprobleme tauchen mehrfach auf",
-                "Unterschied zu Teile-und-Herrsche: dort sind die Teilprobleme disjunkt",
-                "Faustregel: Anzahl verschiedener Teilprobleme × Aufwand pro Teilproblem = Laufzeit",
+                "Optimal substructure: an optimal solution is composed of optimal solutions of subproblems",
+                "Overlapping subproblems: the same subproblems occur several times",
+                "Difference to divide and conquer: there the subproblems are disjoint",
+                "Rule of thumb: number of distinct subproblems × work per subproblem = running time",
             ],
         ),
         (
-            "Top-down: Memoization",
+            "Top-down: memoization",
             [
-                "Rekursive Formulierung bleibt erhalten",
-                "Vor jedem Aufruf: Ist das Ergebnis schon im Memo (z. B. Dictionary)?",
-                "Falls ja: Ergebnis zurückgeben, sonst berechnen und speichern",
-                "Berechnet nur die Teilprobleme, die wirklich gebraucht werden",
-                "Nachteil: Rekursionstiefe kann groß werden (Stack Overflow)",
+                "The recursive formulation is kept",
+                "Before every call: is the result already in the memo (e.g. a dictionary)?",
+                "If yes: return the result, otherwise compute and store it",
+                "Only computes the subproblems that are actually needed",
+                "Drawback: the recursion depth can become large (stack overflow)",
             ],
         ),
         (
-            "Bottom-up: Tabellierung",
+            "Bottom-up: tabulation",
             [
-                "Fülle eine Tabelle von den kleinsten Teilproblemen aufwärts",
-                "Reihenfolge so wählen, dass benötigte Einträge schon berechnet sind",
-                "Keine Rekursion, oft weniger Overhead",
-                "Speicher lässt sich oft reduzieren: Fibonacci braucht nur die letzten zwei Werte",
-                "Memoization vs. Bottom-up: gleiche asymptotische Laufzeit, Wahl ist Geschmack und Kontext",
+                "Fill a table from the smallest subproblems upwards",
+                "Choose the order so that required entries are already computed",
+                "No recursion, often less overhead",
+                "Memory can often be reduced: Fibonacci only needs the last two values",
+                "Memoization vs. bottom-up: same asymptotic running time, the choice depends on taste and context",
             ],
         ),
         (
-            "Die DP-Rezeptur in 4 Schritten",
+            "The DP recipe in 4 steps",
             [
-                "1. Teilproblem definieren: Was bedeutet OPT(i) bzw. OPT(i, w)?",
-                "2. Rekurrenz aufstellen: Wie hängt OPT(i) von kleineren Teilproblemen ab?",
-                "3. Basisfälle und Berechnungsreihenfolge festlegen",
-                "4. Lösung rekonstruieren: Entscheidungen zurückverfolgen (Backtracking in der Tabelle)",
+                "1. Define the subproblem: what does OPT(i) or OPT(i, w) mean?",
+                "2. Set up the recurrence: how does OPT(i) depend on smaller subproblems?",
+                "3. Fix base cases and the order of computation",
+                "4. Reconstruct the solution: trace the decisions back (backtracking in the table)",
             ],
         ),
         (
-            "0/1-Rucksackproblem",
+            "0/1 knapsack problem",
             [
-                "Gegeben: n Gegenstände mit Gewicht wᵢ und Wert vᵢ, Kapazität W",
-                "Gesucht: Teilmenge mit maximalem Wert und Gesamtgewicht ≤ W",
-                "Teilproblem: OPT(i, w) = bester Wert mit den ersten i Gegenständen und Kapazität w",
-                "Rekurrenz: OPT(i, w) = max(OPT(i−1, w), vᵢ + OPT(i−1, w − wᵢ)) falls wᵢ ≤ w",
-                "Basisfall: OPT(0, w) = 0",
+                "Given: n items with weight wᵢ and value vᵢ, capacity W",
+                "Wanted: subset with maximum value and total weight ≤ W",
+                "Subproblem: OPT(i, w) = best value using the first i items and capacity w",
+                "Recurrence: OPT(i, w) = max(OPT(i−1, w), vᵢ + OPT(i−1, w − wᵢ)) if wᵢ ≤ w",
+                "Base case: OPT(0, w) = 0",
             ],
         ),
         (
-            "Rucksack: Laufzeit",
+            "Knapsack: running time",
             [
-                "Tabelle mit (n+1) × (W+1) Einträgen, jeder in O(1) berechnet",
-                "Laufzeit Θ(n·W) – pseudopolynomiell!",
-                "Polynomiell im Zahlenwert W, aber exponentiell in der Eingabelänge log W",
-                "Deshalb ist das Rucksackproblem trotzdem NP-schwer",
+                "Table with (n+1) × (W+1) entries, each computed in O(1)",
+                "Running time Θ(n·W) – pseudo-polynomial!",
+                "Polynomial in the numeric value W, but exponential in the input length log W",
+                "That is why the knapsack problem is still NP-hard",
             ],
         ),
         (
-            "Längste gemeinsame Teilfolge (LCS)",
+            "Longest common subsequence (LCS)",
             [
-                "Gegeben: Strings X = x₁…xₘ und Y = y₁…yₙ",
-                "L(i, j) = Länge der LCS von x₁…xᵢ und y₁…yⱼ",
-                "Falls xᵢ = yⱼ: L(i, j) = L(i−1, j−1) + 1",
-                "Sonst: L(i, j) = max(L(i−1, j), L(i, j−1))",
-                "Laufzeit und Speicher: Θ(m·n)",
+                "Given: strings X = x₁…xₘ and Y = y₁…yₙ",
+                "L(i, j) = length of the LCS of x₁…xᵢ and y₁…yⱼ",
+                "If xᵢ = yⱼ: L(i, j) = L(i−1, j−1) + 1",
+                "Otherwise: L(i, j) = max(L(i−1, j), L(i, j−1))",
+                "Running time and memory: Θ(m·n)",
             ],
         ),
         (
-            "Typische Fehler bei DP",
+            "Typical mistakes with DP",
             [
-                "Teilproblem zu ungenau definiert – dann passt die Rekurrenz nicht",
-                "Basisfälle vergessen oder falsch indiziert (Off-by-one)",
-                "Falsche Berechnungsreihenfolge im Bottom-up-Ansatz",
-                "Greedy statt DP: Greedy ist beim 0/1-Rucksack nicht optimal!",
+                "Subproblem defined too vaguely – then the recurrence does not fit",
+                "Base cases forgotten or indexed wrongly (off-by-one)",
+                "Wrong order of computation in the bottom-up approach",
+                "Greedy instead of DP: greedy is not optimal for the 0/1 knapsack!",
             ],
         ),
         (
-            "Zusammenfassung",
+            "Summary",
             [
-                "DP = Rekursion + Speichern von Teilergebnissen",
-                "Voraussetzungen: optimale Teilstruktur und überlappende Teilprobleme",
-                "Top-down (Memoization) oder Bottom-up (Tabelle)",
-                "Nächste Woche: Kürzeste Wege in Graphen",
+                "DP = recursion + storing partial results",
+                "Prerequisites: optimal substructure and overlapping subproblems",
+                "Top-down (memoization) or bottom-up (table)",
+                "Next week: shortest paths in graphs",
             ],
         ),
     ],
 }
 
 LECTURE_GRAPHS = {
-    "title": "Vorlesung 6: Kürzeste Wege",
+    "title": "Lecture 6: Shortest Paths",
     "lecture": 6,
     "slides": [
         (
-            "Vorlesung 6: Kürzeste Wege",
+            "Lecture 6: Shortest Paths",
             [
-                "Algorithmen und Datenstrukturen – WiSe 2026/27",
-                "Heute: Dijkstra, Bellman-Ford, negative Kanten",
+                "Algorithms and Data Structures – Winter 2026/27",
+                "Today: Dijkstra, Bellman-Ford, negative edges",
             ],
         ),
         (
-            "Problemstellung",
+            "Problem statement",
             [
-                "Gerichteter Graph G = (V, E) mit Kantengewichten w(u, v)",
-                "Gesucht: kürzeste Wege von einem Startknoten s zu allen Knoten",
-                "d(v) = Länge eines kürzesten Weges von s nach v",
-                "Relaxation: falls d(u) + w(u, v) < d(v), setze d(v) = d(u) + w(u, v)",
+                "Directed graph G = (V, E) with edge weights w(u, v)",
+                "Wanted: shortest paths from a start vertex s to all vertices",
+                "d(v) = length of a shortest path from s to v",
+                "Relaxation: if d(u) + w(u, v) < d(v), set d(v) = d(u) + w(u, v)",
             ],
         ),
         (
-            "Dijkstra-Algorithmus",
+            "Dijkstra's algorithm",
             [
-                "Voraussetzung: alle Kantengewichte ≥ 0",
-                "Wähle stets den unbesuchten Knoten mit kleinstem d(v) (Prioritätswarteschlange)",
-                "Relaxiere alle ausgehenden Kanten dieses Knotens",
-                "Laufzeit mit Binärheap: O((|V| + |E|) log |V|)",
-                "Greedy-Algorithmus: einmal festgelegte Distanzen ändern sich nicht mehr",
+                "Requirement: all edge weights ≥ 0",
+                "Always pick the unvisited vertex with the smallest d(v) (priority queue)",
+                "Relax all outgoing edges of this vertex",
+                "Running time with a binary heap: O((|V| + |E|) log |V|)",
+                "Greedy algorithm: distances that are final never change again",
             ],
         ),
         (
-            "Warum keine negativen Kanten bei Dijkstra?",
+            "Why no negative edges with Dijkstra?",
             [
-                "Dijkstra nimmt an: ein bereits fertiger Knoten kann nicht mehr verbessert werden",
-                "Eine negative Kante kann später einen kürzeren Weg zu einem fertigen Knoten liefern",
-                "Dann liefert Dijkstra falsche Distanzen",
+                "Dijkstra assumes: a vertex that is already final cannot be improved any more",
+                "A negative edge can later yield a shorter path to a final vertex",
+                "Then Dijkstra returns wrong distances",
             ],
         ),
         (
             "Bellman-Ford",
             [
-                "Relaxiere alle Kanten |V| − 1 mal",
-                "Funktioniert auch mit negativen Kantengewichten",
-                "Erkennt negative Zyklen: Wenn sich in Runde |V| noch etwas verbessert",
-                "Laufzeit: O(|V| · |E|)",
-                "Bellman-Ford ist selbst ein DP-Algorithmus: d_k(v) = kürzester Weg mit ≤ k Kanten",
+                "Relax all edges |V| − 1 times",
+                "Also works with negative edge weights",
+                "Detects negative cycles: if something still improves in round |V|",
+                "Running time: O(|V| · |E|)",
+                "Bellman-Ford is itself a DP algorithm: d_k(v) = shortest path with ≤ k edges",
             ],
         ),
     ],
 }
 
 OLD_EXAM = {
-    "title": "Altklausur WiSe 2025/26 mit Lösungen",
+    "title": "Old exam Winter 2025/26 with solutions",
     "pages": [
         (
-            "Altklausur Algorithmen und Datenstrukturen – WiSe 2025/26",
+            "Old exam Algorithms and Data Structures – Winter 2025/26",
             [
-                "Bearbeitungszeit: 90 Minuten. Erlaubte Hilfsmittel: ein handbeschriebenes A4-Blatt.",
-                "Aufgabe 1: Laufzeitanalyse (15 Punkte)",
-                "Aufgabe 2: Sortieren (15 Punkte)",
-                "Aufgabe 3: Dynamische Programmierung (25 Punkte)",
-                "Aufgabe 4: Kürzeste Wege (20 Punkte)",
+                "Working time: 90 minutes. Permitted aids: one handwritten A4 sheet.",
+                "Task 1: Running time analysis (15 points)",
+                "Task 2: Sorting (15 points)",
+                "Task 3: Dynamic programming (25 points)",
+                "Task 4: Shortest paths (20 points)",
             ],
         ),
         (
-            "Aufgabe 1: Laufzeitanalyse (15 Punkte)",
+            "Task 1: Running time analysis (15 points)",
             [
-                "a) Lösen Sie die Rekurrenz T(n) = 4·T(n/2) + n mit dem Master-Theorem.",
-                "b) Lösen Sie T(n) = 2·T(n/2) + n log n oder begründen Sie, warum das Master-Theorem nicht direkt anwendbar ist.",
-                "Lösung a): a = 4, b = 2, n^(log_2 4) = n². f(n) = n = O(n^(2−ε)), Fall 1, also T(n) = Θ(n²).",
-                "Lösung b): f(n) = n log n ist nicht polynomiell größer als n, Fall 3 greift nicht; erweiterte Version liefert Θ(n log² n).",
+                "a) Solve the recurrence T(n) = 4·T(n/2) + n using the master theorem. (8 points)",
+                "b) Solve T(n) = 2·T(n/2) + n log n or explain why the master theorem is not directly applicable. (7 points)",
+                "Solution a): a = 4, b = 2, n^(log_2 4) = n². f(n) = n = O(n^(2−ε)), case 1, so T(n) = Θ(n²).",
+                "Solution b): f(n) = n log n is not polynomially larger than n, case 3 does not apply; the extended version gives Θ(n log² n).",
             ],
         ),
         (
-            "Aufgabe 2: Sortieren (15 Punkte)",
+            "Task 2: Sorting (15 points)",
             [
-                "a) Führen Sie Quicksort mit dem ersten Element als Pivot auf [5, 3, 8, 1, 9, 2] aus. Geben Sie die Partitionen an.",
-                "b) Welche Eingabe führt zur Worst-Case-Laufzeit von Quicksort mit diesem Pivot?",
-                "Lösung a): Pivot 5: [3, 1, 2] 5 [8, 9]; dann Pivot 3: [1, 2] 3; Pivot 8: 8 [9]. Ergebnis [1, 2, 3, 5, 8, 9].",
-                "Lösung b): Eine bereits sortierte Eingabe, da jede Partition leer und n−1 groß ist: Θ(n²).",
+                "a) Run Quicksort with the first element as pivot on [5, 3, 8, 1, 9, 2]. State the partitions. (9 points)",
+                "b) Which input leads to the worst-case running time of Quicksort with this pivot? (6 points)",
+                "Solution a): Pivot 5: [3, 1, 2] 5 [8, 9]; then pivot 3: [1, 2] 3; pivot 8: 8 [9]. Result [1, 2, 3, 5, 8, 9].",
+                "Solution b): An already sorted input, because every partition is empty on one side and n−1 large: Θ(n²).",
             ],
         ),
         (
-            "Aufgabe 3: Dynamische Programmierung (25 Punkte)",
+            "Task 3: Dynamic programming (25 points)",
             [
-                "Gegeben sind Gegenstände mit (Gewicht, Wert): (1, 1), (3, 4), (4, 5), (5, 7) und Kapazität W = 7.",
-                "a) Definieren Sie das Teilproblem OPT(i, w) und geben Sie die Rekurrenz an.",
-                "b) Füllen Sie die DP-Tabelle und bestimmen Sie den optimalen Wert.",
-                "c) Warum ist der Greedy-Ansatz nach Wert/Gewicht hier nicht optimal?",
-                "d) Geben Sie die Laufzeit an und erklären Sie den Begriff pseudopolynomiell.",
-                "Lösung a): OPT(i, w) = max(OPT(i−1, w), vᵢ + OPT(i−1, w − wᵢ)) für wᵢ ≤ w, sonst OPT(i−1, w); OPT(0, w) = 0.",
-                "Lösung b): Optimaler Wert 9 mit den Gegenständen (3, 4) und (4, 5).",
-                "Lösung c): Greedy nach Verhältnis wählt (5, 7) und (1, 1) mit Wert 8 < 9.",
-                "Lösung d): Θ(n·W); polynomiell im Zahlenwert W, aber exponentiell in der Bitlänge von W.",
+                "Given are items with (weight, value): (1, 1), (3, 4), (4, 5), (5, 7) and capacity W = 7.",
+                "a) Define the subproblem OPT(i, w) and state the recurrence. (7 points)",
+                "b) Fill the DP table and determine the optimal value. (8 points)",
+                "c) Why is the greedy approach by value/weight not optimal here? (5 points)",
+                "d) State the running time and explain the term pseudo-polynomial. (5 points)",
+                "Solution a): OPT(i, w) = max(OPT(i−1, w), vᵢ + OPT(i−1, w − wᵢ)) for wᵢ ≤ w, otherwise OPT(i−1, w); OPT(0, w) = 0.",
+                "Solution b): Optimal value 9 with the items (3, 4) and (4, 5).",
+                "Solution c): Greedy by ratio picks (5, 7) and (1, 1) with value 8 < 9.",
+                "Solution d): Θ(n·W); polynomial in the numeric value W, but exponential in the bit length of W.",
             ],
         ),
         (
-            "Aufgabe 4: Kürzeste Wege (20 Punkte)",
+            "Task 4: Shortest paths (20 points)",
             [
-                "a) Führen Sie Dijkstra ab Knoten s auf dem gegebenen Graphen aus und notieren Sie die Reihenfolge der fertigen Knoten.",
-                "b) Zeigen Sie an einem Beispiel mit drei Knoten, dass Dijkstra mit negativen Kanten falsch rechnet.",
-                "c) Wie erkennt Bellman-Ford einen negativen Zyklus?",
-                "Lösung c): Wenn nach |V| − 1 Runden in einer weiteren Runde noch eine Relaxation erfolgreich ist.",
+                "Graph: s→a (4), s→b (1), b→a (2), a→c (1), b→c (5).",
+                "a) Run Dijkstra from vertex s on this graph and write down the order in which vertices become final. (8 points)",
+                "b) Show with an example of three vertices that Dijkstra computes wrong distances with negative edges. (6 points)",
+                "c) How does Bellman-Ford detect a negative cycle? (6 points)",
+                "Solution a): s (0), b (1), a (3 via b), c (4 via a). Order: s, b, a, c.",
+                "Solution b): s→a (2), s→b (3), b→a (−2): Dijkstra makes a final with 2, but the true distance is 1 via b.",
+                "Solution c): If after |V| − 1 rounds a relaxation still succeeds in one further round.",
             ],
         ),
     ],
 }
 
 EXERCISE_SHEET = {
-    "title": "Übungsblatt 6 (bewertet): Dynamische Programmierung",
+    "title": "Exercise sheet 6 (graded): Dynamic programming",
     "pages": [
         (
-            "Übungsblatt 6 – Dynamische Programmierung (Abgabe bewertet)",
+            "Exercise sheet 6 – Dynamic programming (graded submission)",
             [
-                "Aufgabe 6.1: Treppensteigen. Sie können 1 oder 2 Stufen auf einmal nehmen. Wie viele Möglichkeiten gibt es, n Stufen zu steigen? Stellen Sie eine Rekurrenz auf und lösen Sie sie bottom-up.",
-                "Aufgabe 6.2: Münzwechsel. Gegeben Münzwerte c₁, …, cₖ und Betrag B. Bestimmen Sie die minimale Anzahl Münzen mit DP und analysieren Sie die Laufzeit.",
-                "Aufgabe 6.3: Edit-Distanz. Berechnen Sie die Edit-Distanz zwischen KATZE und SATZ mit einer DP-Tabelle.",
+                "Exercise 6.1: Climbing stairs. You can take 1 or 2 steps at a time. How many ways are there to climb n steps? Set up a recurrence and solve it bottom-up.",
+                "Exercise 6.2: Coin change. Given coin values c₁, …, cₖ and an amount B. Determine the minimum number of coins with DP and analyse the running time.",
+                "Exercise 6.3: Edit distance. Compute the edit distance between KITTEN and SITTING with a DP table.",
             ],
         ),
     ],
 }
 
 
-# (author, text, days_ago, urgency, voters) – memoization is left out on purpose for the live demo.
+# (author, text, days_ago, urgency) – memoization is left out on purpose for the live demo.
 DEMO_QUESTIONS = [
-    ("anna", "Wie wende ich das Master-Theorem an?", 6, "normal", ["ben", "chris"]),
-    ("ben", "Welcher Fall vom Master-Theorem gilt bei T(n) = 2T(n/2) + n?", 5, "normal", ["anna"]),
-    ("chris", "Wie löse ich Rekurrenzen mit dem Master-Theorem, wenn f(n) = n log n ist?", 3, "high", []),
-    ("anna", "Warum funktioniert Dijkstra nicht mit negativen Kanten?", 4, "normal", ["chris"]),
-    ("chris", "Dijkstra mit negativen Kantengewichten liefert falsche Distanzen, warum?", 2, "normal", []),
-    ("ben", "Warum ist der Rucksack-Algorithmus pseudopolynomiell?", 2, "high", ["anna", "chris"]),
-    ("chris", "Was heißt pseudopolynomielle Laufzeit genau?", 1, "normal", ["ben"]),
-    ("anna", "Wieso ist Rucksack NP-schwer, obwohl die DP-Laufzeit n mal W ist?", 1, "high", []),
-    ("ben", "Ist Quicksort stabil?", 5, "low", []),
+    ("anna", "How do I apply the master theorem?", 6, "normal"),
+    ("ben", "Which case of the master theorem applies to T(n) = 2T(n/2) + n?", 5, "normal"),
+    ("chris", "How do I solve recurrences with the master theorem when f(n) = n log n?", 3, "high"),
+    ("anna", "Why does Dijkstra not work with negative edges?", 4, "normal"),
+    ("chris", "Dijkstra with negative edge weights returns wrong distances, why?", 2, "normal"),
+    ("ben", "Why is the knapsack algorithm pseudo-polynomial?", 2, "high"),
+    ("chris", "What exactly does pseudo-polynomial running time mean?", 1, "normal"),
+    ("anna", "Why is knapsack NP-hard although the DP running time is n times W?", 1, "high"),
+    ("ben", "Is Quicksort stable?", 5, "low"),
 ]
-# (author, lecture_number, slide, days_ago)
-DEMO_MARKERS = [
-    ("anna", 5, 9, 1),
-    ("ben", 5, 9, 1),
-    ("chris", 5, 9, 0),
-    ("ben", 3, 5, 4),
-    ("chris", 3, 5, 3),
-    ("anna", 6, 4, 2),
+# (author, cluster question text, comment, days_ago): students discuss a problem on the problem board
+DEMO_COMMENTS = [
+    ("chris", "pseudo-polynomial", "Same here – I get that it is n·W, but why does W count as exponential?", 1),
+    ("anna", "pseudo-polynomial", "Lecture 5, slide 9 says it is about the input length log W. Still confusing.", 0),
+    ("ben", "master theorem", "I always mix up case 2 and case 3.", 3),
+]
+# (author, topic, kind, description, days_ago): problems the analysing agent found earlier
+DEMO_PROBLEMS = [
+    ("anna", "Knapsack: running time", "gap", "Cannot explain why Θ(n·W) is only pseudo-polynomial.", 1),
+    ("ben", "Knapsack: running time", "gap", "Mixes up polynomial in W and polynomial in the input length.", 2),
+    ("chris", "Knapsack: running time", "misconception", "Thinks Θ(n·W) proves that knapsack is in P.", 1),
+    ("ben", "Master theorem", "misconception", "Uses case 3 when f(n) is only logarithmically larger.", 4),
+    ("chris", "Master theorem", "gap", "Does not compare f(n) with n^(log_b a) before picking a case.", 3),
+    ("anna", "Why no negative edges with Dijkstra?", "gap", "Unsure why final vertices cannot be improved.", 2),
 ]
 
 
 RECORDING_DP = {
-    "title": "Aufzeichnung Vorlesung 5 (Transkript)",
+    "title": "Recording lecture 5 (transcript)",
     "lecture": 5,
-    "text": """[00:00] Guten Morgen zusammen, heute geht es um dynamische Programmierung.
-[01:10] Wir starten mit Fibonacci. Die naive Rekursion berechnet fib von n minus zwei sehr oft, das explodiert exponentiell.
-[02:30] Die Idee ist ganz einfach: Wir merken uns jedes Teilergebnis und rechnen es nie zweimal aus.
-[04:05] Wann lohnt sich das? Wenn wir optimale Teilstruktur und überlappende Teilprobleme haben. Bei Mergesort überlappen die Teilprobleme nicht, deshalb hilft DP dort nichts.
-[06:20] Jetzt zur Frage, die jedes Jahr kommt: Memoization oder Bottom-up?
-[06:45] Memoization heißt: Sie schreiben die Rekursion ganz normal hin und legen davor einen Cache. Das ist top-down.
-[07:30] Bottom-up heißt: Sie füllen die Tabelle von den kleinsten Teilproblemen nach oben. Keine Rekursion, also kein Stack Overflow.
-[08:40] Asymptotisch sind beide gleich schnell. Memoization rechnet nur, was wirklich gebraucht wird. Bottom-up ist meist schneller in der Praxis und spart Speicher, wenn Sie nur die letzten Zeilen behalten.
-[10:15] In der Klausur dürfen Sie beides verwenden, aber die Berechnungsreihenfolge muss bei Bottom-up stimmen.
-[12:40] Kommen wir zum Rucksackproblem. OPT von i und w ist der beste Wert mit den ersten i Gegenständen und Kapazität w.
-[14:00] Die Laufzeit ist n mal W. Achtung: Das ist pseudopolynomiell, weil W als Zahl in die Laufzeit eingeht, nicht die Länge der Eingabe.
-[15:30] Deshalb ist der Rucksack trotzdem NP-schwer, obwohl die Tabelle so harmlos aussieht.
-[17:10] Zum Schluss: Greedy nach Wert pro Gewicht funktioniert beim 0/1-Rucksack nicht. Das sehen wir in der Übung.
+    "text": """[00:00] Good morning everyone, today we talk about dynamic programming.
+[01:10] We start with Fibonacci. The naive recursion computes fib of n minus two very often, that explodes exponentially.
+[02:30] The idea is very simple: we remember every partial result and never compute it twice.
+[04:05] When is this worth it? When we have optimal substructure and overlapping subproblems. With Mergesort the subproblems do not overlap, that is why DP does not help there.
+[06:20] Now to the question that comes up every year: memoization or bottom-up?
+[06:45] Memoization means: you write down the recursion as usual and put a cache in front of it. That is top-down.
+[07:30] Bottom-up means: you fill the table from the smallest subproblems upwards. No recursion, so no stack overflow.
+[08:40] Asymptotically both are equally fast. Memoization only computes what is really needed. Bottom-up is usually faster in practice and saves memory if you only keep the last rows.
+[10:15] In the exam you may use either, but with bottom-up the order of computation has to be right.
+[12:40] Let us move on to the knapsack problem. OPT of i and w is the best value using the first i items and capacity w.
+[14:00] The running time is n times W. Careful: that is pseudo-polynomial, because W enters the running time as a number, not the length of the input.
+[15:30] That is why knapsack is still NP-hard, even though the table looks so harmless.
+[17:10] Finally: greedy by value per weight does not work for the 0/1 knapsack. We will see that in the tutorial.
 """,
 }

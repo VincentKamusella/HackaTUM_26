@@ -32,7 +32,7 @@ def slides_pdf(lecture: dict, course_code: str = "ADS") -> bytes:
             page.draw_rect(pymupdf.Rect(50, y + 8, 58, y + 16), color=None, fill=PRIMARY)
             y += (90 - left) + 14 if left >= 0 else 90
         page.draw_line((40, SLIDE_H - 34), (SLIDE_W - 40, SLIDE_H - 34), color=(0.8, 0.82, 0.88), width=0.8)
-        footer = f"{course_code} · Vorlesung {lecture['lecture']} · Folie {number}/{total}"
+        footer = f"{course_code} · Lecture {lecture['lecture']} · Slide {number}/{total}"
         page.insert_text((40, SLIDE_H - 16), footer, fontname="dv", fontsize=10, color=(0.45, 0.47, 0.55))
     return doc.tobytes()
 

@@ -151,7 +151,7 @@ class Cluster(TimestampMixin, Base):
     exam_relevance: Mapped[float] = mapped_column(Float, default=0.0)
     priority: Mapped[float] = mapped_column(Float, default=0.0)
     status: Mapped[str] = mapped_column(String(16), default="open")  # open | addressed
-    size: Mapped[int] = mapped_column(Integer, default=0)  # questions incl. markers
+    size: Mapped[int] = mapped_column(Integer, default=0)  # private questions in the cluster
     labeled_size: Mapped[int] = mapped_column(Integer, default=0)  # size when the AI label was written
     centroid: Mapped[list[float]] = mapped_column(Vector(EMBED_DIM))
     # Python-side timestamps: server-side onupdate would expire the attribute (lazy load fails in async).
@@ -159,31 +159,39 @@ class Cluster(TimestampMixin, Base):
 
 
 class Question(TimestampMixin, Base):
+    """A private question to the teaching team. Only the author and staff see it; staff never see the author."""
+
     __tablename__ = "questions"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), index=True)
-    # Stored to allow "my questions" and vote dedup, never exposed by the API (anonymity).
+    # Stored so the author can see their own questions and replies; never exposed to staff (anonymity).
     author_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     text: Mapped[str] = mapped_column(Text)
-    context: Mapped[str] = mapped_column(String(16), default="general")  # lecture|slide|exercise|general
+    context: Mapped[str] = mapped_column(String(16), default="general")  # general|lecture|exercise|exam
     document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"), nullable=True)
     page: Mapped[int | None] = mapped_column(Integer, nullable=True)
     urgency: Mapped[str] = mapped_column(String(8), default="normal")  # low|normal|high
-    is_marker: Mapped[bool] = mapped_column(Boolean, default=False)  # "Hier verstehe ich nichts"
     embedding: Mapped[list[float]] = mapped_column(Vector(EMBED_DIM))
     cluster_id: Mapped[int | None] = mapped_column(ForeignKey("clusters.id", ondelete="SET NULL"), nullable=True)
     tutor_answer: Mapped[dict | None] = mapped_column(nullable=True)
     status: Mapped[str] = mapped_column(String(16), default="open")  # open | answered
+    staff_reply: Mapped[str | None] = mapped_column(Text, nullable=True)
+    replied_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    replied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
-class Vote(Base):
-    __tablename__ = "votes"
-    __table_args__ = (UniqueConstraint("question_id", "user_id"),)
+class ClusterComment(TimestampMixin, Base):
+    """Students (anonymously) and staff discuss a problem cluster on the problem board."""
+
+    __tablename__ = "cluster_comments"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    question_id: Mapped[int] = mapped_column(ForeignKey("questions.id", ondelete="CASCADE"), index=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    cluster_id: Mapped[int] = mapped_column(ForeignKey("clusters.id", ondelete="CASCADE"), index=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), index=True)
+    author_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    is_staff: Mapped[bool] = mapped_column(Boolean, default=False)
+    text: Mapped[str] = mapped_column(Text)
 
 
 class Material(TimestampMixin, Base):
@@ -211,6 +219,7 @@ class Notification(TimestampMixin, Base):
     course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"))
     text: Mapped[str] = mapped_column(Text)
     material_id: Mapped[int | None] = mapped_column(ForeignKey("materials.id", ondelete="CASCADE"), nullable=True)
+    question_id: Mapped[int | None] = mapped_column(ForeignKey("questions.id", ondelete="CASCADE"), nullable=True)
     read: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
@@ -285,7 +294,7 @@ class Topic(Base):
 
 
 class ConfusionSignal(TimestampMixin, Base):
-    """Live "Ich bin raus" button during a lecture."""
+    """Live "I'm lost" button during a lecture."""
 
     __tablename__ = "confusion_signals"
 
@@ -331,4 +340,90 @@ class StudyGroupOptIn(TimestampMixin, Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"))
-    note: Mapped[str] = mapped_column(String(200), default="")  # e.g. "Mo/Mi abends, Bibliothek"
+    note: Mapped[str] = mapped_column(String(200), default="")  # e.g. "Mon/Wed evenings, library"
+
+
+class StudentProblem(Base):
+    """A knowledge gap or misconception of one student, tracked by the analysing agent.
+
+    Students see their own problems; staff only ever see anonymous aggregates per topic.
+    """
+
+    __tablename__ = "student_problems"
+    __table_args__ = (UniqueConstraint("user_id", "course_id", "topic", "kind"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), index=True)
+    topic: Mapped[str] = mapped_column(String(256))
+    kind: Mapped[str] = mapped_column(String(16), default="gap")  # gap | misconception | struggle
+    description: Mapped[str] = mapped_column(Text, default="")
+    evidence: Mapped[list] = mapped_column(default=list)  # [{source, text, at}] newest last, capped
+    severity: Mapped[float] = mapped_column(Float, default=0.5)  # 0..1
+    status: Mapped[str] = mapped_column(String(16), default="open")  # open | resolved
+    refs: Mapped[list] = mapped_column(default=list)  # slide references to review
+    first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+
+class ResearchNote(TimestampMixin, Base):
+    """Lecture-faithful deep explanation of a topic, written by the research agent for the tutor."""
+
+    __tablename__ = "research_notes"
+    __table_args__ = (UniqueConstraint("course_id", "topic"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), index=True)
+    topic: Mapped[str] = mapped_column(String(256))
+    content: Mapped[dict] = mapped_column(default=dict)
+    sources: Mapped[list] = mapped_column(default=list)
+    engine: Mapped[str] = mapped_column(String(16), default="offline")
+    guardrails: Mapped[dict] = mapped_column(default=dict)
+    embedding: Mapped[list[float]] = mapped_column(Vector(EMBED_DIM))
+
+
+class AgentRun(TimestampMixin, Base):
+    """Trace of one harnessed agent run: tool calls, guardrail results, engine, duration."""
+
+    __tablename__ = "agent_runs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    course_id: Mapped[int | None] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), index=True)
+    agent: Mapped[str] = mapped_column(String(32), index=True)
+    task: Mapped[str] = mapped_column(String(64))
+    engine: Mapped[str] = mapped_column(String(16))  # claude | offline
+    status: Mapped[str] = mapped_column(String(16))  # ok | guardrail | error
+    steps: Mapped[list] = mapped_column(default=list)  # [{tool, input, output_preview}]
+    guardrails: Mapped[list] = mapped_column(default=list)  # [{name, passed, detail}]
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0)
+    summary: Mapped[str] = mapped_column(Text, default="")
+
+
+class ExamTask(Base):
+    """A real task from an uploaded old exam, split into subtasks with the official solution."""
+
+    __tablename__ = "exam_tasks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), index=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    page: Mapped[int] = mapped_column(Integer)
+    number: Mapped[int] = mapped_column(Integer)
+    title: Mapped[str] = mapped_column(String(256))
+    points: Mapped[int] = mapped_column(Integer, default=0)
+    preamble: Mapped[str] = mapped_column(Text, default="")  # given data shared by all subtasks
+    parts: Mapped[list] = mapped_column(default=list)  # [{label, text, points, solution}]
+    topics: Mapped[list] = mapped_column(default=list)  # [{name, document_id, page, label}]
+
+
+class ExamAttempt(TimestampMixin, Base):
+    __tablename__ = "exam_attempts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("exam_tasks.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    answers: Mapped[dict] = mapped_column(default=dict)  # label -> answer
+    feedback: Mapped[list] = mapped_column(default=list)  # [{label, score, points, verdict, feedback, gap}]
+    score: Mapped[float] = mapped_column(Float, default=0.0)  # achieved points
+    max_points: Mapped[int] = mapped_column(Integer, default=0)
+    hints_used: Mapped[dict] = mapped_column(default=dict)  # label -> count

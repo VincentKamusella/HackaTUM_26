@@ -10,7 +10,7 @@ from app.models import Chunk, Course, Document, Exercise, ExerciseAttempt, Topic
 from app.services import llm
 from app.services.agent_service import build_context, generate_exercise, offline_exercise
 from app.services.embedding_service import tokenize
-from app.services.rag_service import course_idf, idf_of, is_overview
+from app.services.rag_service import course_idf, course_terms, is_overview
 
 DEFAULT_LEVEL = 2.0
 EXAM_SIMILARITY_FULL = 0.3
@@ -70,18 +70,40 @@ async def get_level(db: AsyncSession, user_id: int, course_id: int, topic: str) 
     return level
 
 
-def make_cloze(line: str, idf: dict[str, float]) -> tuple[str, str] | None:
-    """Blank out the most distinctive word (highest course IDF) of a line: ("… ____ …", "word")."""
+# General words that make poor blanks even when they are rare in a course.
+_GENERIC = re.compile(
+    r"^(already|always|something|anything|nothing|everything|upwards?|downwards?|numeric|several|another|"
+    r"itself|themselves|whether|because|actually|really|before|after|during|between|without|within|"
+    r"possible|usually|typically|example|important|different|following|smallest|largest|detects?)$|ly$",
+    re.I,
+)
+
+
+def make_cloze(line: str, idf: dict[str, float], terms: set[str] | frozenset = frozenset()) -> tuple[str, str] | None:
+    """Blank out the most distinctive course term of a line: ("… ____ …", "word").
+
+    Candidates are scored by course IDF, with a bonus for heading vocabulary (`terms`) and names.
+    """
     best, best_score = None, 0.0
-    label_end = line.index(":") + 1 if ":" in line[:20] else 0  # skip "Gegeben:"-style labels
-    for match in re.finditer(r"[A-Za-zÄÖÜäöüß][A-Za-zÄÖÜäöüß-]{5,}", line):
+    rarest = max(idf.values(), default=0.0)
+
+    def termhood(token: str) -> float:
+        """Distinctive but recurring words are course terms; words used only once are often filler."""
+        value = idf.get(token, 0.0)  # unknown words are no course terms
+        return value * 0.5 if value >= rarest else value
+
+    label_end = line.index(":") + 1 if ":" in line[:20] else 0  # skip "Given:"-style labels
+    for match in re.finditer(r"[A-Za-zÄÖÜäöüß][A-Za-zÄÖÜäöüß-]{4,}", line):
         tokens = tokenize(match.group())
-        if not tokens or match.start() < label_end:
-            continue
-        # German nouns and technical terms (capitalised, not sentence-initial, or hyphenated) make good blanks
         word = match.group()
+        if not tokens or match.start() < label_end or _GENERIC.search(word):
+            continue
+        # Technical terms and names (heading words, capitalised mid-sentence, hyphenated) make good blanks
         bonus = 1.5 if (word[0].isupper() and match.start() > 0) or "-" in word else 0.0
-        score = max(idf_of(idf, t) for t in tokens) + bonus
+        bonus += 1.0 if any(t in terms for t in tokens) else 0.0
+        if match.start() == 0 and not bonus:
+            bonus = -1.0  # a sentence-initial verb ("Choose …") is rarely the concept
+        score = max(termhood(t) for t in tokens) + bonus
         if score > best_score:
             best, best_score = match, score
     if best is None:
@@ -89,21 +111,23 @@ def make_cloze(line: str, idf: dict[str, float]) -> tuple[str, str] | None:
     return line[: best.start()] + "_____" + line[best.end() :], best.group()
 
 
-def offline_concept_exercise(topic: str, slide_text: str, sources: list[dict], idf: dict[str, float]) -> dict:
+def offline_concept_exercise(
+    topic: str, slide_text: str, sources: list[dict], idf: dict[str, float], terms: set[str] | frozenset = frozenset()
+) -> dict:
     """Easy level: cloze on the slide's key statements plus a short justification."""
     lines = [ln.strip(" -•") for ln in slide_text.splitlines()[1:] if len(ln.strip()) > 12]
-    clozes = [c for c in (make_cloze(ln, idf) for ln in lines) if c][:3]
+    clozes = [c for c in (make_cloze(ln, idf, terms) for ln in lines) if c][:3]
     answers = [word for _, word in clozes]
-    statement = f"Lückentext zu „{topic}“: Ergänze die fehlenden Begriffe und begründe jeweils in einem Satz.\n" + (
+    statement = f'Fill in the blanks on "{topic}" and justify each term in one sentence.\n' + (
         "\n".join(f"{i}. {text}" for i, (text, _) in enumerate(clozes, 1))
     )
     return {
-        "title": f"Verständnis: {topic}",
+        "title": f"Understanding: {topic}",
         "statement": statement,
         "hints": [
-            f"Richtung: Alle Lücken stehen auf der Folie „{topic}“ – was ist dort die Kernaussage?",
-            "Methode: Die gesuchten Begriffe beginnen mit " + ", ".join(f"„{w[0]}…“" for w in answers) + ".",
-            f"Erster Schritt: Die erste Lücke ist „{answers[0]}“." if answers else "Erster Schritt: –",
+            f'Direction: all blanks are on the slide "{topic}" – what is its key statement?',
+            "Method: the missing terms start with " + ", ".join(f'"{w[0]}…"' for w in answers) + ".",
+            f'First step: the first blank is "{answers[0]}".' if answers else "First step: –",
         ],
         "solution": "\n".join(f"{i}. {w} – {line}" for i, (w, line) in enumerate(zip(answers, lines, strict=False), 1)),
         "difficulty": 1,
@@ -125,8 +149,8 @@ async def create_exercise(
     if llm.enabled():
         content, sources, _ = await generate_exercise(ctx, difficulty)
     elif difficulty <= 2 and ctx.slides:
-        idf = await course_idf(db, course.id)
-        content = offline_concept_exercise(topic, ctx.slides[0].text, [ctx.slides[0].source("S1")], idf)
+        idf, terms = await course_idf(db, course.id), await course_terms(db, course.id)
+        content = offline_concept_exercise(topic, ctx.slides[0].text, [ctx.slides[0].source("S1")], idf, terms)
         sources = content.pop("sources")
     else:
         content, sources = offline_exercise(ctx, difficulty)
@@ -164,15 +188,14 @@ async def get_attempt(db: AsyncSession, exercise: Exercise, user_id: int) -> Exe
 class Grade(BaseModel):
     correct: bool
     score: float = Field(description="0.0 to 1.0")
-    feedback: str = Field(description="Encouraging feedback in German; points at gaps without revealing the solution")
+    feedback: str = Field(description="Encouraging feedback in English; points at gaps without revealing the solution")
 
 
 async def grade_answer(exercise: Exercise, answer: str) -> dict:
     result = await llm.structured(
-        "Du bewertest die Antwort eines Studierenden anhand der Musterlösung. Sei fair, erkenne gleichwertige "
-        "Lösungswege an. Im Feedback benennst du, welcher Teil fehlt oder falsch ist, verrätst aber nicht die "
-        "Lösung.",
-        f"AUFGABE:\n{exercise.statement}\n\nMUSTERLÖSUNG:\n{exercise.solution}\n\nANTWORT:\n{answer}",
+        "You grade a student's answer against the model solution. Be fair and accept equivalent approaches. "
+        "In the feedback, name which part is missing or wrong, but do not reveal the solution.",
+        f"TASK:\n{exercise.statement}\n\nMODEL SOLUTION:\n{exercise.solution}\n\nANSWER:\n{answer}",
         Grade,
         effort="low",
     )
@@ -187,7 +210,7 @@ _CLOZE_KEY = re.compile(r"^\d+\. (.+?) – ", re.M)
 def lexical_grade(solution: str, answer: str) -> dict:
     """Offline grading: share of the solution's key terms (and numbers) present in the answer.
 
-    Cloze solutions ("1. Begriff – Satz") are graded on the missing terms only.
+    Cloze solutions ("1. term – sentence") are graded on the missing terms only.
     """
     cloze = _CLOZE_KEY.findall(solution)
     key = {t for w in cloze for t in tokenize(w)} or {t for t in tokenize(solution) if len(t) >= 4 or t.isdigit()}
@@ -197,7 +220,7 @@ def lexical_grade(solution: str, answer: str) -> dict:
         return {
             "correct": False,
             "score": 0.0,
-            "feedback": "Keine automatische Bewertung möglich.",
+            "feedback": "No automatic grading possible.",
             "method": "lexical",
         }
     score = len(key & given) / len(key)
@@ -205,10 +228,10 @@ def lexical_grade(solution: str, answer: str) -> dict:
         score = min(1.0, score + 0.15)
     correct = score >= 0.5
     feedback = (
-        "Sehr gut, die zentralen Punkte sind drin."
+        "Very good, the key points are there."
         if correct
-        else f"Da fehlt noch einiges: {len(key & given)} von {len(key)} Schlüsselbegriffen sind drin. "
-        "Nimm den nächsten Tipp oder schau in die Quelle."
+        else f"Something is still missing: {len(key & given)} of {len(key)} key terms are there. "
+        "Take the next hint or look at the source."
     )
     return {"correct": correct, "score": round(score, 2), "feedback": feedback, "method": "lexical"}
 

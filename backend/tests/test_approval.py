@@ -1,4 +1,4 @@
-async def make_draft(client, student, prof, course_id, text="Warum funktioniert Dijkstra nicht mit negativen Kanten?"):
+async def make_draft(client, student, prof, course_id, text="Why does Dijkstra not work with negative edges?"):
     q = (
         await client.post(
             f"/api/courses/{course_id}/questions", headers=student, json={"text": text, "with_answer": False}
@@ -39,8 +39,8 @@ async def test_publish_flow_notifies_and_resolves(client, student, student2, pro
     other = (
         await client.get(f"/api/courses/{course_id}/notifications", params={"unread_only": True}, headers=student2)
     ).json()
-    assert any("Zu deiner Frage" in n["text"] and n["material_id"] == draft["id"] for n in mine)
-    assert any("freigegeben" in n["text"] and "Zu deiner Frage" not in n["text"] for n in other)
+    assert any("For your problem" in n["text"] and n["material_id"] == draft["id"] for n in mine)
+    assert any("published" in n["text"] and "For your problem" not in n["text"] for n in other)
 
     await client.post(f"/api/courses/{course_id}/notifications/read", headers=student)
     assert (
@@ -53,7 +53,7 @@ async def test_publish_flow_notifies_and_resolves(client, student, student2, pro
 
 
 async def test_reject_and_unpublish(client, student, prof, course_id):
-    _, draft = await make_draft(client, student, prof, course_id, "Wie funktioniert Mergesort genau?")
+    _, draft = await make_draft(client, student, prof, course_id, "How exactly does Mergesort work?")
     rejected = (await client.post(f"/api/materials/{draft['id']}/reject", headers=prof)).json()
     assert rejected["status"] == "rejected"
     assert (await client.get(f"/api/materials/{draft['id']}", headers=student)).status_code == 404

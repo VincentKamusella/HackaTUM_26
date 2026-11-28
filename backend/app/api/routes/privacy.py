@@ -1,22 +1,24 @@
-"""DSGVO: data export (Art. 15/20) and account deletion (Art. 17)."""
+"""GDPR: data export (Art. 15/20) and account deletion (Art. 17)."""
 
 from fastapi import APIRouter
 from sqlalchemy import delete, select, update
 
 from app.api.deps import DB, CurrentUser
 from app.models import (
+    ClusterComment,
     ConfusionSignal,
     Enrollment,
+    ExamAttempt,
     Exercise,
     ExerciseAttempt,
     FlashcardReview,
     Notification,
     Question,
+    StudentProblem,
     StudyGroupOptIn,
     TopicLevel,
     TutorMessage,
     User,
-    Vote,
 )
 
 router = APIRouter(prefix="/auth/me", tags=["privacy"])
@@ -44,10 +46,24 @@ async def export_my_data(user: CurrentUser, db: DB):
             "document_id",
             "page",
             "urgency",
-            "is_marker",
+            "staff_reply",
             "created_at",
         ),
-        "votes": _rows(await all_of(Vote, Vote.user_id == user.id), "question_id"),
+        "problem_board_comments": _rows(
+            await all_of(ClusterComment, ClusterComment.author_id == user.id), "cluster_id", "text", "created_at"
+        ),
+        "tracked_problems": _rows(
+            await all_of(StudentProblem, StudentProblem.user_id == user.id),
+            "course_id",
+            "topic",
+            "kind",
+            "description",
+            "status",
+            "last_seen",
+        ),
+        "exam_attempts": _rows(
+            await all_of(ExamAttempt, ExamAttempt.user_id == user.id), "task_id", "answers", "score", "created_at"
+        ),
         "tutor_messages": _rows(
             await all_of(TutorMessage, TutorMessage.user_id == user.id),
             "course_id",
@@ -84,9 +100,10 @@ async def export_my_data(user: CurrentUser, db: DB):
 
 @router.delete("", status_code=204)
 async def delete_my_account(user: CurrentUser, db: DB):
-    """Delete the account. Questions stay as anonymous course statistics without any link to the person."""
+    """Delete the account. Questions and comments stay as anonymous course statistics without any link."""
     await db.execute(update(Question).where(Question.author_id == user.id).values(author_id=None))
+    await db.execute(update(ClusterComment).where(ClusterComment.author_id == user.id).values(author_id=None))
     await db.execute(update(ConfusionSignal).where(ConfusionSignal.user_id == user.id).values(user_id=None))
     await db.execute(delete(Exercise).where(Exercise.created_for == user.id))
-    await db.execute(delete(User).where(User.id == user.id))  # cascades: votes, chats, attempts, levels, ...
+    await db.execute(delete(User).where(User.id == user.id))  # cascades: chats, attempts, problems, levels, ...
     await db.commit()

@@ -12,6 +12,7 @@ from app.core.events import hub
 from app.core.ratelimit import rate_limit
 from app.models import (
     Cluster,
+    ClusterComment,
     Course,
     Document,
     Enrollment,
@@ -34,11 +35,11 @@ router = APIRouter(tags=["materials"])
 async def _material(db, user, material_id: int, *, staff: bool = False) -> Material:
     material = await db.get(Material, material_id)
     if not material:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Material nicht gefunden")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Material not found")
     await course_access(db, user, material.course_id, staff=staff)
     role = await get_course_role(db, user, material.course_id)
     if material.status != MaterialStatus.published and not is_staff_role(role):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Material nicht gefunden")  # drafts are invisible
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Material not found")  # drafts are invisible
     return material
 
 
@@ -51,7 +52,7 @@ async def _material(db, user, material_id: int, *, staff: bool = False) -> Mater
 async def generate_for_cluster(cluster_id: int, body: GenerateIn, user: CurrentUser, db: DB):
     cluster = await db.get(Cluster, cluster_id)
     if not cluster:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Cluster nicht gefunden")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Problem cluster not found")
     course = await course_access(db, user, cluster.course_id, staff=True)
     material = await generate_material(db, course, body.kind, cluster=cluster, created_by=user.id)
     await hub.broadcast(course.id, "material.updated", {"id": material.id}, staff_only=True)
@@ -69,7 +70,7 @@ class ExamIn(BaseModel):
     dependencies=[rate_limit("generate", 10)],
 )
 async def generate_mock_exam(course_id: int, user: CurrentUser, db: DB, body: ExamIn | None = None):
-    """Probeklausur with coverage matrix (learning objectives × Bloom levels)."""
+    """Mock exam with coverage matrix (learning objectives × Bloom levels)."""
     course = await course_access(db, user, course_id, staff=True)
     material = await generate_exam(db, course, duration=(body or ExamIn()).duration_minutes, created_by=user.id)
     await hub.broadcast(course_id, "material.updated", {"id": material.id}, staff_only=True)
@@ -83,7 +84,7 @@ async def generate_mock_exam(course_id: int, user: CurrentUser, db: DB, body: Ex
     dependencies=[rate_limit("generate", 10)],
 )
 async def generate_tutorial_sheet(course_id: int, user: CurrentUser, db: DB):
-    """Tutoriumsblatt + run sheet from this week's top problem clusters."""
+    """Tutorial sheet + run sheet from this week's top problem clusters."""
     course = await course_access(db, user, course_id, staff=True)
     material = await generate_tutorial(db, course, created_by=user.id)
     await hub.broadcast(course_id, "material.updated", {"id": material.id}, staff_only=True)
@@ -112,12 +113,12 @@ class VariantsIn(BaseModel):
     dependencies=[rate_limit("generate", 10)],
 )
 async def generate_task_variants(course_id: int, body: VariantsIn, user: CurrentUser, db: DB):
-    """Aufgaben-Varianten: several versions of one task with solution and grading scheme."""
+    """Task variants: several versions of one task with solution and grading scheme."""
     course = await course_access(db, user, course_id, staff=True)
     try:
         material = await generate_variants(db, course, body.chunk_id, body.count, created_by=user.id)
     except LookupError as exc:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Aufgabe nicht gefunden") from exc
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Task not found") from exc
     await hub.broadcast(course_id, "material.updated", {"id": material.id}, staff_only=True)
     return material
 
@@ -181,17 +182,25 @@ async def export_pptx(material_id: int, db: DB, user: Annotated[User, Depends(us
 
 
 async def _notify_students(db, material: Material, lecturer: User) -> int:
-    """Notify every student; those who asked in the cluster get a personal message."""
+    """Notify every student; those who asked or commented in the cluster get a personal message."""
     askers: dict[int, str] = {}
     if material.cluster_id:
         rows = await db.execute(
             select(Question.author_id, Question.text).where(
-                Question.cluster_id == material.cluster_id,
-                Question.is_marker.is_(False),
-                Question.author_id.is_not(None),
+                Question.cluster_id == material.cluster_id, Question.author_id.is_not(None)
             )
         )
-        for author_id, text in rows.all():
+        rows = [*rows.all()]
+        rows += (
+            await db.execute(
+                select(ClusterComment.author_id, ClusterComment.text).where(
+                    ClusterComment.cluster_id == material.cluster_id,
+                    ClusterComment.author_id.is_not(None),
+                    ClusterComment.is_staff.is_(False),
+                )
+            )
+        ).all()
+        for author_id, text in rows:
             askers.setdefault(author_id, text)
     students = (
         await db.scalars(
@@ -201,17 +210,17 @@ async def _notify_students(db, material: Material, lecturer: User) -> int:
         )
     ).all()
     kind = {
-        "slide": "eine neue Erklär-Folie",
-        "exercise": "eine neue Übungsaufgabe",
-        "faq": "einen FAQ-Eintrag",
-        "exam": "eine Probeklausur",
-        "tutorial": "ein Tutoriumsblatt",
-    }.get(material.kind, "neues Material")
+        "slide": "a new explanatory slide",
+        "exercise": "a new exercise",
+        "faq": "an FAQ entry",
+        "exam": "a mock exam",
+        "tutorial": "a tutorial sheet",
+    }.get(material.kind, "new material")
     for student_id in students:
         if student_id in askers:
-            text = f"Zu deiner Frage „{askers[student_id][:80]}“ hat {lecturer.display_name} {kind} freigegeben."
+            text = f'For your problem "{askers[student_id][:80]}", {lecturer.display_name} published {kind}.'
         else:
-            text = f"{lecturer.display_name} hat {kind} freigegeben: {material.title}"
+            text = f"{lecturer.display_name} published {kind}: {material.title}"
         db.add(Notification(user_id=student_id, course_id=material.course_id, text=text, material_id=material.id))
     return len(students)
 

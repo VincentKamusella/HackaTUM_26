@@ -31,7 +31,7 @@ async def flashcards_due(course_id: int, user: CurrentUser, db: DB, limit: int =
 async def review(card_id: int, body: ReviewIn, user: CurrentUser, db: DB):
     card = await db.get(Flashcard, card_id)
     if not card:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Karte nicht gefunden")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Card not found")
     await course_access(db, user, card.course_id)
     r = await review_card(db, card, user.id, body.grade)
     return {

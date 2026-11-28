@@ -4,9 +4,10 @@ from app.services.exercise_service import level_delta, lexical_grade, make_cloze
 
 
 def test_cloze_prefers_technical_terms():
-    idf = {"relax": 3.0, "kant": 2.0, "negativ": 2.5, "zykl": 3.5}
-    text, word = make_cloze("Erkennt negative Zyklen: Wenn sich noch etwas verbessert", idf)
-    assert word == "Zyklen" and "_____" in text
+    idf = {"relax": 3.0, "edg": 2.0, "negativ": 2.5, "cycl": 3.5, "improv": 4.0}
+    text, word = make_cloze("Detects negative cycles: if something still improves", idf)
+    assert word == "cycles" and "_____" in text  # "improves" occurs once only, "something" is generic
+    assert make_cloze("Detects negative cycles", idf, {"negativ"})[1] == "negative"  # heading vocabulary wins
 
 
 def test_level_delta_rules():
@@ -15,16 +16,16 @@ def test_level_delta_rules():
 
 
 def test_lexical_grade_cloze_uses_blanks_only():
-    solution = "1. Relaxiere – Relaxiere alle Kanten\n2. Zyklen – Erkennt negative Zyklen"
-    assert lexical_grade(solution, "relaxiere und zyklen")["correct"] is True
-    assert lexical_grade(solution, "keine Ahnung")["correct"] is False
+    solution = "1. Relax – Relax all edges\n2. cycles – Detects negative cycles"
+    assert lexical_grade(solution, "relax and cycles")["correct"] is True
+    assert lexical_grade(solution, "no idea")["correct"] is False
 
 
 async def test_topics_have_exam_relevance(client, student, course_id):
     topics = (await client.get(f"/api/courses/{course_id}/exercises/topics", headers=student)).json()
     names = {t["name"]: t for t in topics}
-    assert "Lernziele" not in names  # overview slides are not practice topics
-    assert names["Master-Theorem"]["exam_relevance"] > names["Top-down: Memoization"]["exam_relevance"]
+    assert "Learning goals" not in names  # overview slides are not practice topics
+    assert names["Master theorem"]["exam_relevance"] > names["Top-down: memoization"]["exam_relevance"]
     assert all(t["level"] == 2.0 for t in topics)
 
 
@@ -38,7 +39,7 @@ async def test_hints_are_graduated_and_solution_gated(client, student, course_id
     for expected in (1, 2, 3):
         state = (await client.post(f"/api/exercises/{ex['id']}/hint", headers=student)).json()
         assert len(state["hints"]) == expected
-    assert state["hints"][0].startswith("Richtung") and state["hints"][2].startswith("Erster Schritt")
+    assert state["hints"][0].startswith("Direction") and state["hints"][2].startswith("First step")
 
     state = (await client.post(f"/api/exercises/{ex['id']}/solution", headers=student)).json()
     assert state["solution"] and state["level"] == 1.5  # needed everything -> easier next time
@@ -48,7 +49,7 @@ async def test_correct_answer_raises_level_once(client, student2, course_id):
     ex = (
         await client.post(f"/api/courses/{course_id}/exercises", headers=student2, json={"topic": "Bellman-Ford"})
     ).json()
-    answer = {"answer": "Relaxiere, Kantengewichten, Zyklen"}
+    answer = {"answer": "Relax all edges, negative edge weights, negative cycles"}
     first = (await client.post(f"/api/exercises/{ex['id']}/check", headers=student2, json=answer)).json()
     assert first["correct"] is True and first["level"] == 2.75 and first["solution"]
     again = (await client.post(f"/api/exercises/{ex['id']}/check", headers=student2, json=answer)).json()
@@ -68,10 +69,10 @@ async def test_exercises_are_private(client, student, student2, course_id):
 
 async def test_claude_exercise_path(client, student, course_id, monkeypatch):
     async def fake_structured(system, prompt, schema, **kwargs):
-        assert schema is ExerciseDraft and "Schwierigkeit" in prompt
+        assert schema is ExerciseDraft and "difficulty" in prompt
         return ExerciseDraft(
             title="t",
-            statement="Neue Aufgabe",
+            statement="New task",
             hints=["a", "b", "c"],
             solution="s",
             difficulty=9,
@@ -83,4 +84,4 @@ async def test_claude_exercise_path(client, student, course_id, monkeypatch):
     monkeypatch.setattr(exercise_service.llm, "enabled", lambda: True)
     monkeypatch.setattr("app.services.agent_service.llm.structured", fake_structured)
     ex = (await client.post(f"/api/courses/{course_id}/exercises", headers=student, json={"topic": "Mergesort"})).json()
-    assert ex["statement"] == "Neue Aufgabe" and ex["difficulty"] == 5  # clamped
+    assert ex["statement"] == "New task" and ex["difficulty"] == 5  # clamped

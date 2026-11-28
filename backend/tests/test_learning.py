@@ -14,14 +14,14 @@ def test_sm2_schedule():
 
 def test_heuristic_edges_follow_term_mentions():
     topics = [
-        {"name": "Dynamische Programmierung", "document_id": 1},
-        {"name": "Dijkstra-Algorithmus", "document_id": 2},
+        {"name": "Dynamic programming", "document_id": 1},
+        {"name": "Dijkstra's algorithm", "document_id": 2},
         {"name": "Bellman-Ford", "document_id": 2},
     ]
     texts = [
         "",
-        "Greedy mit Prioritätswarteschlange",
-        "Bellman-Ford ist selbst ein dynamische Programmierung Algorithmus",
+        "Greedy with a priority queue",
+        "Bellman-Ford is itself a dynamic programming algorithm",
     ]
     edges = heuristic_edges(topics, texts)
     assert (0, 2) in edges and (1, 2) in edges

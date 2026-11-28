@@ -24,10 +24,10 @@ class PhotoAnalysis(BaseModel):
 
 async def analyze_photo(exercise: Exercise, image: bytes, media_type: str) -> PhotoAnalysis | None:
     return await llm.structured(
-        "Du bist Tutor:in. Analysiere die fotografierte handschriftliche Lösung. Finde den ERSTEN fehlerhaften "
-        "Schritt und beschreibe den Fehler, ohne das richtige Ergebnis oder die Musterlösung zu verraten. "
-        "Gib einen Hinweis, wie der Studierende den Fehler selbst findet. Antworte auf Deutsch.",
-        f"AUFGABE:\n{exercise.statement}\n\nMUSTERLÖSUNG (nur für dich, nicht verraten):\n{exercise.solution}",
+        "You are a tutor. Analyse the photographed handwritten solution. Find the FIRST wrong step and "
+        "describe the mistake without revealing the correct result or the model solution. "
+        "Give a hint on how the student can find the mistake themselves. Answer in English.",
+        f"TASK:\n{exercise.statement}\n\nMODEL SOLUTION (for you only, do not reveal):\n{exercise.solution}",
         PhotoAnalysis,
         effort="medium",
         images=[

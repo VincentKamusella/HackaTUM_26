@@ -32,7 +32,7 @@ async def misconceptions(db: AsyncSession, course_id: int, days: int = 14) -> li
             {
                 "topic": cluster.title,
                 "text": cluster.misconception,
-                "evidence": f"{cluster.size} Fragen",
+                "evidence": f"{cluster.size} {'question' if cluster.size == 1 else 'questions'}",
                 "source": "cluster",
             }
         )
@@ -56,8 +56,9 @@ async def misconceptions(db: AsyncSession, course_id: int, days: int = 14) -> li
             items.append(
                 {
                     "topic": topic,
-                    "text": f"{failed} von {attempts} Übungsversuchen ohne eigene Lösung, Ø {avg_hints or 0:.1f} Tipps",
-                    "evidence": "Übungsmodus",
+                    "text": f"{failed} of {attempts} practice attempts without an own solution, "
+                    f"avg. {avg_hints or 0:.1f} hints",
+                    "evidence": "practice mode",
                     "source": "exercises",
                 }
             )
@@ -76,7 +77,7 @@ async def misconceptions(db: AsyncSession, course_id: int, days: int = 14) -> li
         for m in meta.get("misconceptions", []):
             counts[m] = counts.get(m, 0) + 1
     items += [
-        {"topic": "Feynman-Modus", "text": text, "evidence": f"{n}× erkannt", "source": "feynman"}
+        {"topic": "Feynman mode", "text": text, "evidence": f"detected {n}×", "source": "feynman"}
         for text, n in sorted(counts.items(), key=lambda kv: -kv[1])[:5]
     ]
     return items
@@ -128,23 +129,23 @@ def digest_html(d: dict) -> str:
     def items(rows: list[str]) -> str:
         return "<ul>" + "".join(f"<li>{r}</li>" for r in rows) + "</ul>" if rows else "<p>–</p>"
 
-    return f"""<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Wochen-Digest</title></head>
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Weekly digest</title></head>
 <body style="font-family:system-ui,sans-serif;max-width:640px;margin:auto;color:#1b1e2b">
-<h1 style="color:#3b5bdb">LernLoop Wochen-Digest</h1>
-<p><strong>{e(d["course"])}</strong> · {e(d["period_start"])} bis {e(d["period_end"])}</p>
-<p>{d["new_questions"]} neue Fragen und Markierungen · {d["tutor_requests"]} Tutor-Anfragen ·
-{d["minutes_saved"]} Minuten durch Agenten gespart</p>
-<h2>Top-Probleme der Woche</h2>
+<h1 style="color:#3b5bdb">LernLoop weekly digest</h1>
+<p><strong>{e(d["course"])}</strong> · {e(d["period_start"])} to {e(d["period_end"])}</p>
+<p>{d["new_questions"]} new private questions · {d["tutor_requests"]} tutor requests ·
+{d["minutes_saved"]} minutes saved by agents</p>
+<h2>Top problems of the week</h2>
 {
         items(
             [
-                f"{e(p['title'])} ({p['size']} {'Eintrag' if p['size'] == 1 else 'Einträge'}, "
-                f"Klausurrelevanz {round(p['exam_relevance'] * 100)} %)"
+                f"{e(p['title'])} ({p['size']} {'question' if p['size'] == 1 else 'questions'}, "
+                f"exam relevance {round(p['exam_relevance'] * 100)} %)"
                 for p in d["top_problems"]
             ]
         )
     }
-<h2>Typische Denkfehler</h2>
+<h2>Typical misconceptions</h2>
 {
         items(
             [
@@ -153,9 +154,9 @@ def digest_html(d: dict) -> str:
             ]
         )
     }
-<h2>Wartet auf Ihre Freigabe ({len(d["pending"])})</h2>
+<h2>Waiting for your approval ({len(d["pending"])})</h2>
 {items([e(m["title"]) for m in d["pending"]])}
-<h2>Diese Woche freigegeben</h2>
+<h2>Published this week</h2>
 {items([e(m["title"]) for m in d["published"]])}
 </body></html>"""
 
@@ -166,10 +167,10 @@ def send_digest(to: str, d: dict) -> bool:
     if not s.smtp_host:
         return False
     msg = EmailMessage()
-    msg["Subject"] = f"LernLoop Wochen-Digest: {d['course']}"
+    msg["Subject"] = f"LernLoop weekly digest: {d['course']}"
     msg["From"] = s.smtp_from
     msg["To"] = to
-    msg.set_content("Bitte HTML-Ansicht verwenden.")
+    msg.set_content("Please use the HTML view.")
     msg.add_alternative(digest_html(d), subtype="html")
     with smtplib.SMTP(s.smtp_host, s.smtp_port, timeout=15) as smtp:
         if s.smtp_user:

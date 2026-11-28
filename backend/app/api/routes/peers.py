@@ -16,20 +16,18 @@ router = APIRouter(tags=["peers"])
 
 @router.post("/exercises/{exercise_id}/photo", dependencies=[rate_limit("photo", 5)])
 async def photo_feedback(exercise_id: int, user: CurrentUser, db: DB, file: Annotated[UploadFile, File()]):
-    """Fehleranalyse per Foto: first wrong step of a handwritten solution, without revealing the solution."""
+    """Photo error analysis: first wrong step of a handwritten solution, without revealing the solution."""
     exercise = await _exercise(db, user, exercise_id)
     if file.content_type not in ALLOWED_IMAGE_TYPES:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Bitte ein Foto (JPEG, PNG, WebP) hochladen")
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Please upload a photo (JPEG, PNG, WebP)")
     data = await file.read()
     if len(data) > MAX_IMAGE_BYTES:
-        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "Foto zu groß (max. 5 MB)")
+        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "Photo too large (max. 5 MB)")
     if not llm.enabled():
-        raise HTTPException(
-            status.HTTP_503_SERVICE_UNAVAILABLE, "Die Fotoanalyse braucht Claude: ANTHROPIC_API_KEY setzen"
-        )
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Photo analysis needs Claude: set ANTHROPIC_API_KEY")
     result = await analyze_photo(exercise, data, file.content_type)
     if result is None:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Analyse fehlgeschlagen, bitte erneut versuchen")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Analysis failed, please try again")
     return result
 
 

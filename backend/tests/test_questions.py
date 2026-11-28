@@ -5,86 +5,70 @@ async def post_question(client, headers, course_id, **body):
     return await client.post(f"/api/courses/{course_id}/questions", headers=headers, json=body)
 
 
-async def slides_doc(client, headers, course_id, title_part="Dynamische"):
-    docs = (await client.get(f"/api/courses/{course_id}/documents", headers=headers)).json()
-    return next(d for d in docs if title_part in d["title"] and d["kind"] == "slides")
-
-
-async def test_question_is_anonymous_and_answered(client, student, student2, course_id):
-    res = await post_question(client, student, course_id, text="Warum braucht Dijkstra nichtnegative Kanten?")
+async def test_question_is_private_and_answered(client, student, student2, prof, course_id):
+    res = await post_question(client, student, course_id, text="Why does Dijkstra need nonnegative edges?")
     assert res.status_code == 201
     q = res.json()
     assert "author_id" not in q and q["is_mine"] is True
     assert q["tutor_answer"]["covered"] is True
-    assert q["tutor_answer"]["sources"][0]["label"] == "Folie 4, Vorlesung 6"
+    assert q["tutor_answer"]["sources"][0]["label"] == "Slide 4, Lecture 6"
 
     others = (await client.get(f"/api/courses/{course_id}/questions", headers=student2)).json()
-    seen = next(o for o in others if o["id"] == q["id"])
-    assert seen["is_mine"] is False
+    assert all(o["id"] != q["id"] for o in others)  # private: other students never see it
+    assert (await client.delete(f"/api/questions/{q['id']}", headers=student2)).status_code == 404
+
+    inbox = (await client.get(f"/api/courses/{course_id}/questions", headers=prof)).json()
+    seen = next(o for o in inbox if o["id"] == q["id"])
+    assert seen["is_mine"] is False and "author" not in str(seen.keys())
 
 
-async def test_vote_toggle_and_sort(client, student, student2, prof, course_id):
-    q1 = (
-        await post_question(
-            client, student, course_id, text="Wie stelle ich die Rekurrenz beim Rucksack auf?", with_answer=False
-        )
-    ).json()
-    await post_question(client, student, course_id, text="Was ist ein Entscheidungsbaum?", with_answer=False)
-    for headers in (student2, prof):
-        res = await client.post(f"/api/questions/{q1['id']}/vote", headers=headers)
-        assert res.json()["has_voted"] is True
-    top = (await client.get(f"/api/courses/{course_id}/questions", params={"sort": "top"}, headers=student)).json()
-    assert top[0]["id"] == q1["id"] and top[0]["votes"] == 2
+async def test_staff_reply_notifies_only_the_author(client, student, student2, prof, course_id):
+    q = (await post_question(client, student, course_id, text="Is Quicksort stable or not?", with_answer=False)).json()
+    assert (
+        await client.post(f"/api/questions/{q['id']}/reply", headers=student2, json={"text": "no"})
+    ).status_code == 404
+    assert (
+        await client.post(f"/api/questions/{q['id']}/reply", headers=student, json={"text": "self answer"})
+    ).status_code == 403
 
-    res = await client.post(f"/api/questions/{q1['id']}/vote", headers=student2)  # toggle off
-    assert res.json()["votes"] == 1 and res.json()["has_voted"] is False
+    res = await client.post(
+        f"/api/questions/{q['id']}/reply", headers=prof, json={"text": "No – partitioning swaps equal keys."}
+    )
+    assert res.status_code == 200
+    assert res.json()["status"] == "answered" and res.json()["staff_reply"].startswith("No")
+
+    mine = (await client.get(f"/api/courses/{course_id}/questions", headers=student)).json()
+    assert next(o for o in mine if o["id"] == q["id"])["staff_reply"]
+    notes = (await client.get(f"/api/courses/{course_id}/notifications", headers=student)).json()
+    assert any(n["question_id"] == q["id"] for n in notes)
+    other = (await client.get(f"/api/courses/{course_id}/notifications", headers=student2)).json()
+    assert all(n["question_id"] != q["id"] for n in other)
 
 
-async def test_similar_questions_suggested(client, student, student2, course_id):
+async def test_related_problems_suggested(client, student, student2, course_id):
     await post_question(
-        client, student, course_id, text="Wann nehme ich Memoization und wann Bottom-up?", with_answer=False
+        client, student, course_id, text="When do I use memoization and when bottom-up?", with_answer=False
     )
     res = await client.get(
-        f"/api/courses/{course_id}/questions/similar",
-        params={"text": "Unterschied Memoization vs Bottom-up Tabelle?"},
+        f"/api/courses/{course_id}/questions/related",
+        params={"text": "Memoization vs bottom-up table, which one?"},
         headers=student2,
     )
-    assert any("Memoization" in s["text"] for s in res.json())
+    related = res.json()
+    assert related and related[0]["size"] >= 1 and "comment_count" in related[0]
     res = await client.get(
-        f"/api/courses/{course_id}/questions/similar", params={"text": "Wie backe ich Brot im Ofen?"}, headers=student2
+        f"/api/courses/{course_id}/questions/related", params={"text": "How do I bake bread?"}, headers=student2
     )
     assert res.json() == []
 
 
-async def test_marker_on_slide(client, student, course_id):
-    doc = await slides_doc(client, student, course_id)
-    res = await post_question(client, student, course_id, is_marker=True, document_id=doc["id"], page=8)
-    assert res.status_code == 201
-    marker = res.json()
-    assert marker["text"] == "Hier verstehe ich nichts: 0/1-Rucksackproblem"
-    assert marker["source_label"] == "Folie 8, Vorlesung 5"
-    assert marker["tutor_answer"] is None
-
-    default = (await client.get(f"/api/courses/{course_id}/questions", headers=student)).json()
-    assert all(not q["is_marker"] for q in default)
-    on_page = (
-        await client.get(
-            f"/api/courses/{course_id}/questions",
-            params={"document_id": doc["id"], "page": 8, "include_markers": True},
-            headers=student,
-        )
-    ).json()
-    assert any(q["id"] == marker["id"] for q in on_page)
-
-
 async def test_validation(client, student, course_id):
-    assert (await post_question(client, student, course_id, text="hä")).status_code == 422
-    assert (await post_question(client, student, course_id, is_marker=True)).status_code == 400
+    assert (await post_question(client, student, course_id, text="huh")).status_code == 422
+    assert (await post_question(client, student, course_id, text="valid text", context="slide")).status_code == 422
 
 
-async def test_delete_permissions_and_status(client, student, student2, prof, course_id):
-    q = (await post_question(client, student, course_id, text="Ist Quicksort stabil?", with_answer=False)).json()
-    assert (await client.delete(f"/api/questions/{q['id']}", headers=student2)).status_code == 403
+async def test_delete_permissions_and_status(client, student, prof, course_id):
+    q = (await post_question(client, student, course_id, text="Is Mergesort in-place?", with_answer=False)).json()
     assert (
         await client.patch(f"/api/questions/{q['id']}", params={"status": "answered"}, headers=student)
     ).status_code == 403

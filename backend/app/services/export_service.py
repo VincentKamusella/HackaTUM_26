@@ -64,12 +64,12 @@ def material_to_pptx(material: Material, course: Course, template: Document | No
         prs.slide_width, prs.slide_height = Inches(13.333), Inches(7.5)
     accent = _rgb((course.style_profile or {}).get("accent_color"))
     c = material.content
-    sources = "Quellen: " + "; ".join(s["label"] for s in material.sources) if material.sources else ""
+    sources = "Sources: " + "; ".join(s["label"] for s in material.sources) if material.sources else ""
 
     if material.kind == "slide":
         lines = list(c.get("bullets", []))
         if c.get("example"):
-            lines.append(f"Beispiel: {c['example']}")
+            lines.append(f"Example: {c['example']}")
         _add_slide(
             prs,
             c.get("title", material.title),
@@ -83,9 +83,9 @@ def material_to_pptx(material: Material, course: Course, template: Document | No
             prs, c.get("title", material.title), c.get("statement", "").splitlines(), sources, accent, from_template
         )
         _add_slide(
-            prs, "Tipps", [f"Tipp {i}: {h}" for i, h in enumerate(c.get("hints", []), 1)], "", accent, from_template
+            prs, "Hints", [f"Hint {i}: {h}" for i, h in enumerate(c.get("hints", []), 1)], "", accent, from_template
         )
-        _add_slide(prs, "Lösung", c.get("solution", "").splitlines(), "", accent, from_template)
+        _add_slide(prs, "Solution", c.get("solution", "").splitlines(), "", accent, from_template)
     elif material.kind == "faq":
         _add_slide(
             prs, c.get("question", material.title), c.get("answer", "").splitlines(), sources, accent, from_template
@@ -94,7 +94,7 @@ def material_to_pptx(material: Material, course: Course, template: Document | No
         for task in c.get("tasks", []):
             _add_slide(
                 prs,
-                f"{task.get('title', 'Aufgabe')} ({task.get('points', '?')} P.)",
+                f"{task.get('title', 'Task')} ({task.get('points', '?')} pts)",
                 task.get("statement", "").splitlines(),
                 task.get("solution", ""),
                 accent,

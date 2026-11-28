@@ -23,7 +23,7 @@ def rate_limit(bucket: str, limit: int, window_seconds: int = 60):
             retry = int(window_seconds - (now - hits[0])) + 1
             raise HTTPException(
                 status.HTTP_429_TOO_MANY_REQUESTS,
-                f"Zu viele Anfragen – bitte in {retry} s erneut versuchen",
+                f"Too many requests – please try again in {retry} s",
                 headers={"Retry-After": str(retry)},
             )
         hits.append(now)

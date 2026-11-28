@@ -20,7 +20,7 @@ async def get_current_user(db: DB, creds: Annotated[HTTPAuthorizationCredentials
     user_id = decode_token(creds.credentials) if creds else None
     user = await db.get(User, user_id) if user_id else None
     if not user:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Nicht angemeldet")
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not signed in")
     return user
 
 
@@ -41,10 +41,10 @@ async def course_access(db: AsyncSession, user: User, course_id: int, *, staff: 
     """Return the course if the user is enrolled (and staff, if required). 404/403 otherwise."""
     course = await db.get(Course, course_id)
     if not course:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Kurs nicht gefunden")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Course not found")
     role = await get_course_role(db, user, course_id)
     if role is None:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Nicht in diesem Kurs eingeschrieben")
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Not enrolled in this course")
     if staff and not is_staff_role(role):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Nur für Lehrende und Tutoren")
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only for lecturers and tutors")
     return course

@@ -13,7 +13,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 async def login(body: LoginIn, db: DB):
     user = await db.scalar(select(User).where(User.username == body.username.strip().lower()))
     if not user or not verify_password(body.password, user.password_hash):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Benutzername oder Passwort falsch")
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Wrong username or password")
     return TokenOut(token=create_token(user.id), user=UserOut.model_validate(user))
 
 
@@ -21,7 +21,7 @@ async def login(body: LoginIn, db: DB):
 async def register(body: RegisterIn, db: DB):
     username = body.username.strip().lower()
     if await db.scalar(select(User.id).where(User.username == username)):
-        raise HTTPException(status.HTTP_409_CONFLICT, "Benutzername bereits vergeben")
+        raise HTTPException(status.HTTP_409_CONFLICT, "Username already taken")
     user = User(
         username=username,
         display_name=body.display_name.strip(),

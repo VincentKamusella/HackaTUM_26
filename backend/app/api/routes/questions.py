@@ -1,23 +1,26 @@
+"""Private questions to the teaching team.
+
+A student's question is visible to the student and (anonymously) to staff, never to other
+students. Staff reply directly; every question also feeds the anonymous problem clusters.
+"""
+
+from datetime import UTC, datetime
+
 from fastapi import APIRouter, HTTPException, Query, status
-from sqlalchemy import and_, func, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import DB, CurrentUser, course_access, get_course_role, is_staff_role
 from app.core.events import hub
 from app.core.ratelimit import rate_limit
-from app.models import Chunk, Document, Question, User, Vote
-from app.schemas import QuestionIn, QuestionOut, SimilarQuestion
+from app.models import Cluster, ClusterComment, Document, Notification, Question, User
+from app.schemas import QuestionIn, QuestionOut, RelatedProblem, StaffReplyIn
 from app.services.clustering_service import assign_question, question_embedding
 from app.services.rag_service import answer_question, source_label
 
 router = APIRouter(tags=["questions"])
 
-SIMILAR_THRESHOLD = 0.45
-MARKER_TEXT = "Hier verstehe ich nichts"
-
-
-def _vote_count():
-    return select(func.count(Vote.id)).where(Vote.question_id == Question.id).correlate(Question).scalar_subquery()
+RELATED_THRESHOLD = 0.45
 
 
 async def _labels(db: AsyncSession, questions: list[Question]) -> dict[int, str]:
@@ -35,19 +38,6 @@ async def _labels(db: AsyncSession, questions: list[Question]) -> dict[int, str]
 
 
 async def serialize(db: AsyncSession, user: User, questions: list[Question]) -> list[QuestionOut]:
-    if not questions:
-        return []
-    ids = [q.id for q in questions]
-    counts = dict(
-        (
-            await db.execute(
-                select(Vote.question_id, func.count(Vote.id))
-                .where(Vote.question_id.in_(ids))
-                .group_by(Vote.question_id)
-            )
-        ).all()
-    )
-    mine = set(await db.scalars(select(Vote.question_id).where(Vote.question_id.in_(ids), Vote.user_id == user.id)))
     labels = await _labels(db, questions)
     return [
         QuestionOut(
@@ -58,27 +48,28 @@ async def serialize(db: AsyncSession, user: User, questions: list[Question]) -> 
             page=q.page,
             source_label=labels.get(q.id),
             urgency=q.urgency,
-            is_marker=q.is_marker,
             status=q.status,
             cluster_id=q.cluster_id,
-            votes=counts.get(q.id, 0),
-            has_voted=q.id in mine,
             is_mine=q.author_id == user.id,
             tutor_answer=q.tutor_answer,
+            staff_reply=q.staff_reply,
+            replied_at=q.replied_at,
             created_at=q.created_at,
         )
         for q in questions
     ]
 
 
-async def _page_heading(db: AsyncSession, document_id: int, page: int) -> str:
-    heading = await db.scalar(
-        select(Chunk.heading)
-        .where(Chunk.document_id == document_id, Chunk.page == page)
-        .order_by(Chunk.chunk_index)
-        .limit(1)
-    )
-    return heading or ""
+async def _question(db: AsyncSession, user: User, question_id: int) -> tuple[Question, bool]:
+    """The question plus whether the user is staff. Students may only access their own questions."""
+    question = await db.get(Question, question_id)
+    if not question:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Question not found")
+    await course_access(db, user, question.course_id)
+    staff = is_staff_role(await get_course_role(db, user, question.course_id))
+    if not staff and question.author_id != user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Question not found")
+    return question, staff
 
 
 @router.post(
@@ -89,54 +80,30 @@ async def _page_heading(db: AsyncSession, document_id: int, page: int) -> str:
 )
 async def create_question(course_id: int, body: QuestionIn, user: CurrentUser, db: DB):
     course = await course_access(db, user, course_id)
-    heading = ""
     if body.document_id:
         document = await db.get(Document, body.document_id)
         if not document or document.course_id != course_id:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "Dokument nicht gefunden")
-        heading = await _page_heading(db, body.document_id, body.page or 1)
-
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Document not found")
     text = body.text.strip()
-    if body.is_marker:
-        if not body.document_id:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Markierungen brauchen eine Folie")
-        text = text if text else f"{MARKER_TEXT}: {heading}"
-        embed_text = heading
-    else:
-        if len(text) < 5:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Bitte formuliere die Frage etwas genauer")
-        embed_text = text
-    embedding = await question_embedding(db, course_id, embed_text, document_id=body.document_id, page=body.page)
-
     question = Question(
         course_id=course_id,
         author_id=user.id,
         text=text,
-        context="slide" if body.document_id else body.context,
+        context=body.context,
         document_id=body.document_id,
         page=body.page if body.document_id else None,
         urgency=body.urgency,
-        is_marker=body.is_marker,
-        embedding=embedding,
+        embedding=await question_embedding(db, course_id, text, document_id=body.document_id, page=body.page),
     )
-    if body.with_answer and not body.is_marker:
+    if body.with_answer:
         result = await answer_question(db, course, text)
         question.tutor_answer = {k: result[k] for k in ("answer", "sources", "covered", "homework_mode", "engine")}
     db.add(question)
     await db.commit()
     cluster = await assign_question(db, question)
     out = (await serialize(db, user, [question]))[0]
-    await hub.broadcast(
-        course_id,
-        "question.created",
-        {
-            "id": question.id,
-            "is_marker": question.is_marker,
-            "document_id": question.document_id,
-            "page": question.page,
-        },
-    )
-    await hub.broadcast(course_id, "cluster.updated", {"id": cluster.id}, staff_only=True)
+    await hub.broadcast(course_id, "question.created", {"id": question.id}, staff_only=True)
+    await hub.broadcast(course_id, "cluster.updated", {"id": cluster.id})
     return out
 
 
@@ -145,83 +112,83 @@ async def list_questions(
     course_id: int,
     user: CurrentUser,
     db: DB,
-    sort: str = Query(default="top", pattern="^(top|new)$"),
-    document_id: int | None = None,
-    page: int | None = None,
-    mine: bool = False,
-    include_markers: bool = False,
+    status_: str | None = Query(default=None, alias="status", pattern="^(open|answered)$"),
     cluster_id: int | None = None,
     limit: int = 100,
 ):
+    """Students get their own questions; staff get the anonymous inbox of the whole course."""
     await course_access(db, user, course_id)
+    staff = is_staff_role(await get_course_role(db, user, course_id))
     stmt = select(Question).where(Question.course_id == course_id)
-    if not include_markers:
-        stmt = stmt.where(Question.is_marker.is_(False))
-    if document_id is not None:
-        stmt = stmt.where(Question.document_id == document_id)
-    if page is not None:
-        stmt = stmt.where(Question.page == page)
-    if mine:
+    if not staff:
         stmt = stmt.where(Question.author_id == user.id)
+    if status_:
+        stmt = stmt.where(Question.status == status_)
     if cluster_id is not None:
         stmt = stmt.where(Question.cluster_id == cluster_id)
-    order = (_vote_count().desc(), Question.id.desc()) if sort == "top" else (Question.id.desc(),)
-    questions = (await db.scalars(stmt.order_by(*order).limit(min(limit, 500)))).all()
+    order = (Question.urgency == "high").desc() if staff else Question.id.desc()
+    questions = (await db.scalars(stmt.order_by(order, Question.id.desc()).limit(min(limit, 500)))).all()
     return await serialize(db, user, list(questions))
 
 
-@router.get("/courses/{course_id}/questions/similar", response_model=list[SimilarQuestion])
-async def similar_questions(course_id: int, user: CurrentUser, db: DB, text: str = Query(min_length=5)):
-    """Suggest existing questions to upvote instead of asking a duplicate."""
+@router.get("/courses/{course_id}/questions/related", response_model=list[RelatedProblem])
+async def related_problems(course_id: int, user: CurrentUser, db: DB, text: str = Query(min_length=5)):
+    """While typing: open problem clusters on the same topic, so students can join the discussion."""
     await course_access(db, user, course_id)
-    distance = Question.embedding.cosine_distance(await question_embedding(db, course_id, text))
+    distance = Cluster.centroid.cosine_distance(await question_embedding(db, course_id, text))
+    comments = (
+        select(func.count(ClusterComment.id))
+        .where(ClusterComment.cluster_id == Cluster.id)
+        .correlate(Cluster)
+        .scalar_subquery()
+    )
     rows = (
         await db.execute(
-            select(Question, distance.label("d"))
-            .where(Question.course_id == course_id, Question.is_marker.is_(False))
+            select(Cluster, comments.label("comments"), distance.label("d"))
+            .where(Cluster.course_id == course_id, Cluster.status == "open")
             .order_by(distance)
-            .limit(5)
+            .limit(3)
         )
     ).all()
-    candidates = [(q, 1 - float(d)) for q, d in rows if 1 - float(d) >= SIMILAR_THRESHOLD]
-    serialized = {o.id: o for o in await serialize(db, user, [q for q, _ in candidates])}
     return [
-        SimilarQuestion(
-            id=q.id,
-            text=q.text,
-            votes=serialized[q.id].votes,
-            score=round(score, 3),
-            has_voted=serialized[q.id].has_voted,
-        )
-        for q, score in candidates
+        RelatedProblem(id=c.id, title=c.title, size=c.size, comment_count=n, score=round(1 - float(d), 3))
+        for c, n, d in rows
+        if 1 - float(d) >= RELATED_THRESHOLD
     ]
 
 
-@router.post("/questions/{question_id}/vote", response_model=QuestionOut)
-async def toggle_vote(question_id: int, user: CurrentUser, db: DB):
-    question = await db.get(Question, question_id)
-    if not question:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Frage nicht gefunden")
-    await course_access(db, user, question.course_id)
-    existing = await db.scalar(select(Vote).where(and_(Vote.question_id == question_id, Vote.user_id == user.id)))
-    if existing:
-        await db.delete(existing)
-    else:
-        db.add(Vote(question_id=question_id, user_id=user.id))
+@router.post("/questions/{question_id}/reply", response_model=QuestionOut)
+async def reply(question_id: int, body: StaffReplyIn, user: CurrentUser, db: DB):
+    """Staff answer a private question; only the (unknown) author is notified."""
+    question, staff = await _question(db, user, question_id)
+    if not staff:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the teaching team can reply")
+    question.staff_reply = body.text.strip()
+    question.replied_by = user.id
+    question.replied_at = datetime.now(UTC)
+    question.status = "answered"
+    if question.author_id:
+        db.add(
+            Notification(
+                user_id=question.author_id,
+                course_id=question.course_id,
+                question_id=question.id,
+                text=f"The teaching team answered your question: {question.text[:80]}",
+            )
+        )
     await db.commit()
-    out = (await serialize(db, user, [question]))[0]
-    await hub.broadcast(question.course_id, "question.voted", {"id": question.id, "votes": out.votes})
-    return out
+    if question.author_id:
+        await hub.broadcast(question.course_id, "question.answered", {"id": question.id}, user_id=question.author_id)
+    return (await serialize(db, user, [question]))[0]
 
 
 @router.patch("/questions/{question_id}", response_model=QuestionOut)
 async def set_status(
     question_id: int, user: CurrentUser, db: DB, status_: str = Query(alias="status", pattern="^(open|answered)$")
 ):
-    question = await db.get(Question, question_id)
-    if not question:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Frage nicht gefunden")
-    await course_access(db, user, question.course_id, staff=True)
+    question, staff = await _question(db, user, question_id)
+    if not staff:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the teaching team can change the status")
     question.status = status_
     await db.commit()
     return (await serialize(db, user, [question]))[0]
@@ -229,12 +196,8 @@ async def set_status(
 
 @router.delete("/questions/{question_id}", status_code=204)
 async def delete_question(question_id: int, user: CurrentUser, db: DB):
-    question = await db.get(Question, question_id)
-    if not question:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Frage nicht gefunden")
-    role = await get_course_role(db, user, question.course_id)
-    if question.author_id != user.id and not (role and is_staff_role(role)):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Nur eigene Fragen löschen")
+    question, _ = await _question(db, user, question_id)
+    course_id = question.course_id
     await db.delete(question)
     await db.commit()
-    await hub.broadcast(question.course_id, "question.deleted", {"id": question_id})
+    await hub.broadcast(course_id, "question.deleted", {"id": question_id}, staff_only=True)

@@ -13,15 +13,15 @@ async def say(client, headers, course_id, session, text):
 async def test_feynman_finds_gaps_and_progresses(client, student, course_id):
     started = await start(client, student, course_id, "feynman")
     session = started["session"]
-    assert "erklären" in started["message"]["content"]
+    assert "explain" in started["message"]["content"]
 
-    first = await say(client, student, course_id, session, "Bellman-Ford relaxiert alle Kanten |V| − 1 mal.")
+    first = await say(client, student, course_id, session, "Bellman-Ford relaxes all edges |V| − 1 times.")
     assert first["meta"]["progress"] < 1 and "?" in first["content"]  # asks about something missing
 
     full = (
-        "Es funktioniert auch mit negativen Kantengewichten. Es erkennt negative Zyklen, wenn sich in Runde |V| "
-        "noch etwas verbessert. Die Laufzeit ist O(|V|·|E|). Bellman-Ford ist selbst ein DP-Algorithmus mit "
-        "kürzester Weg mit höchstens k Kanten."
+        "It also works with negative edge weights. It detects negative cycles if something still improves in "
+        "round |V|. The running time is O(|V|·|E|). Bellman-Ford is itself a DP algorithm with the "
+        "shortest path with at most k edges."
     )
     second = await say(client, student, course_id, session, full)
     assert second["meta"]["progress"] > first["meta"]["progress"]
@@ -32,18 +32,18 @@ async def test_feynman_finds_gaps_and_progresses(client, student, course_id):
 
 
 async def test_oral_exam_flow_and_grade(client, student, course_id):
-    started = await start(client, student, course_id, "oral", "Master-Theorem")
+    started = await start(client, student, course_id, "oral", "Master theorem")
     session = started["session"]
-    assert started["message"]["content"].startswith("Guten Tag")
+    assert started["message"]["content"].startswith("Good morning")
     finished = False
     turns = 0
     while not finished:
-        msg = await say(client, student, course_id, session, "T(n) = a·T(n/b) + f(n), vergleiche f(n) mit n^(log_b a)")
+        msg = await say(client, student, course_id, session, "T(n) = a·T(n/b) + f(n), compare f(n) with n^(log_b a)")
         finished = msg["meta"]["finished"]
         turns += 1
         assert turns <= 4
-    after = await say(client, student, course_id, session, "noch was?")
-    assert "beendet" in after["content"]
+    after = await say(client, student, course_id, session, "anything else?")
+    assert "already over" in after["content"]
     summary = (await client.get(f"/api/courses/{course_id}/dialog/{session}/summary", headers=student)).json()
     assert summary["questions"] == turns and summary["grade_estimate"]
 

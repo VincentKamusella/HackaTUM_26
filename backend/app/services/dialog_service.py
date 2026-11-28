@@ -17,7 +17,7 @@ from app.services.embedding_service import tokenize
 from app.services.exercise_service import lexical_grade
 
 MAX_ORAL_QUESTIONS = 4
-GRADE_SCALE = ((0.85, "1,3"), (0.7, "2,0"), (0.55, "2,7"), (0.4, "3,7"), (0.0, "5,0"))  # rough German grade
+GRADE_SCALE = ((0.85, "1.3"), (0.7, "2.0"), (0.55, "2.7"), (0.4, "3.7"), (0.0, "5.0"))  # rough German grade scale
 
 
 def key_points(slide_text: str) -> list[str]:
@@ -38,7 +38,7 @@ class FeynmanTurn(BaseModel):
 
 class OralGrade(BaseModel):
     score: float = Field(description="0.0 to 1.0 for the last answer")
-    feedback: str = Field(description="Short examiner feedback on the last answer, German")
+    feedback: str = Field(description="Short examiner feedback on the last answer, English")
     next_question: str = Field(description="Next oral exam question in the examiner's style, empty if finished")
 
 
@@ -46,12 +46,12 @@ async def _setup(db: AsyncSession, course: Course, topic: str) -> dict:
     ctx = await build_context(db, course, None, topic)
     slide = ctx.slides[0] if ctx.slides else None
     points = key_points(slide.text) if slide else []
-    questions = [f"Erklären Sie bitte: {topic}. Worum geht es dabei im Kern?"]
-    questions += [f"Erläutern Sie folgende Aussage aus der Vorlesung: „{p}“ – warum gilt das?" for p in points[1:3]]
+    questions = [f"Please explain: {topic}. What is it about at its core?"]
+    questions += [f'Explain the following statement from the lecture: "{p}" – why does it hold?' for p in points[1:3]]
     if ctx.tasks:
         task_lines, _ = split_task(ctx.tasks[0])
         if task_lines:
-            questions.append(f"Wie würden Sie diese Klausuraufgabe angehen? {task_lines[-1]}")
+            questions.append(f"How would you approach this exam task? {task_lines[-1]}")
     return {
         "topic": topic,
         "points": points,
@@ -98,11 +98,11 @@ async def start(db: AsyncSession, course: Course, user_id: int, mode: str, topic
     setup = await _setup(db, course, topic)
     if mode == "feynman":
         text = (
-            f"Hey, ich sitz grad vor „{topic}“ und check gar nichts 😅 "
-            "Kannst du mir das mal so erklären, als hätte ich die Vorlesung verpasst?"
+            f'Hey, I am sitting in front of "{topic}" and I don\'t get it at all 😅 '
+            "Can you explain it to me as if I had missed the lecture?"
         )
     else:
-        text = f"Guten Tag. Wir beginnen mit dem Thema „{topic}“. {setup['questions'][0]}"
+        text = f'Good morning. We start with the topic "{topic}". {setup["questions"][0]}'
     msg = _add(db, course.id, user_id, session, mode, "assistant", text, setup["sources"], {"setup": setup, "turn": 0})
     await db.commit()
     return session, msg
@@ -127,12 +127,12 @@ async def _feynman_turn(db, course, user_id, session, setup, history, text) -> T
     points = setup["points"]
     convo = "\n".join(f"{m.role}: {m.content}" for m in history[-8:]) + f"\nuser: {text}"
     result = await llm.structured(
-        "Du spielst im Feynman-Modus einen verwirrten, aber neugierigen Kommilitonen. Der Studierende erklärt dir "
-        "ein Thema. Stelle genau eine ehrliche Rückfrage zu dem wichtigsten Punkt, der noch fehlt oder unklar/falsch "
-        "ist. Erkläre selbst nichts und verrate keine Lösung. Locker, kurz, auf Deutsch.",
-        f"THEMA: {setup['topic']}\nKERNPUNKTE (Index: Text):\n"
+        "In Feynman mode you play a confused but curious fellow student. The student explains a topic to you. "
+        "Ask exactly one honest follow-up question about the most important point that is still missing, unclear "
+        "or wrong. Do not explain anything yourself and do not reveal any solution. Casual, short, in English.",
+        f"TOPIC: {setup['topic']}\nKEY POINTS (index: text):\n"
         + "\n".join(f"{i}: {p}" for i, p in enumerate(points))
-        + f"\n\nFOLIE:\n{setup['slide_text']}\n\nGESPRÄCH:\n{convo}",
+        + f"\n\nSLIDE:\n{setup['slide_text']}\n\nCONVERSATION:\n{convo}",
         FeynmanTurn,
         effort="low",
     )
@@ -146,12 +146,10 @@ async def _feynman_turn(db, course, user_id, session, setup, history, text) -> T
         missing = [p for i, p in enumerate(points) if i not in covered]
         misconceptions = []
         if not missing:
-            reply_text = "Ahh, jetzt hab ich's! Du hast alle wichtigen Punkte erklärt. Danke! 🙌"
+            reply_text = "Ahh, now I get it! You explained all the important points. Thanks! 🙌"
         else:
             concept = missing[0].split(":")[0].split("–")[0].strip()
-            reply_text = (
-                f"Okay, das hab ich so halb verstanden. Aber was ist mit „{concept}“? Wie hängt das damit zusammen?"
-            )
+            reply_text = f'Okay, I half understood that. But what about "{concept}"? How does that fit in?'
     progress = round(len(covered) / len(points), 2) if points else 0.0
     return _add(
         db,
@@ -175,18 +173,18 @@ async def _oral_turn(db, course, user_id, session, setup, history, text) -> Tuto
             session,
             "oral",
             "assistant",
-            "Die Prüfung ist bereits beendet.",
+            "The exam is already over.",
             meta={"finished": True},
         )
     question = setup["questions"][answered]
     expected = setup["expected"][answered] if answered < len(setup["expected"]) else setup["slide_text"]
     has_next = answered + 1 < len(setup["questions"])
     result = await llm.structured(
-        "Du bist Prüfer:in in einer mündlichen Prüfung im Stil der Lehrperson. Bewerte die letzte Antwort fair "
-        "anhand der Vorlesungsinhalte, gib kurzes Feedback und stelle dann die nächste Frage (oder keine, wenn "
-        "die Prüfung vorbei ist). Auf Deutsch, Sie-Form.",
-        f"THEMA: {setup['topic']}\nFRAGE: {question}\nERWARTUNG (Vorlesung): {expected}\nANTWORT: {text}\n"
-        f"NÄCHSTE GEPLANTE FRAGE: {setup['questions'][answered + 1] if has_next else '(keine – Prüfung endet)'}",
+        "You are the examiner in an oral exam in the lecturer's style. Grade the last answer fairly based on the "
+        "lecture content, give short feedback and then ask the next question (or none if the exam is over). "
+        "In English, polite and formal.",
+        f"TOPIC: {setup['topic']}\nQUESTION: {question}\nEXPECTED (lecture): {expected}\nANSWER: {text}\n"
+        f"NEXT PLANNED QUESTION: {setup['questions'][answered + 1] if has_next else '(none – the exam ends)'}",
         OralGrade,
         effort="low",
     )
@@ -196,9 +194,9 @@ async def _oral_turn(db, course, user_id, session, setup, history, text) -> Tuto
     else:
         grade = lexical_grade(expected, text)
         score = grade["score"]
-        feedback = "Gut, das trifft den Kern." if grade["correct"] else "Da fehlen mir noch zentrale Punkte."
+        feedback = "Good, that hits the core." if grade["correct"] else "I am still missing central points."
         next_question = setup["questions"][answered + 1] if has_next else ""
-    content = f"{feedback} {next_question}".strip() if next_question else f"{feedback} Damit sind wir am Ende."
+    content = f"{feedback} {next_question}".strip() if next_question else f"{feedback} That brings us to the end."
     return _add(
         db,
         course.id,

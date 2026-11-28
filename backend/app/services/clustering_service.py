@@ -12,7 +12,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.models import Chunk, Cluster, Course, Document, Question, Vote
+from app.models import Chunk, Cluster, ClusterComment, Course, Document, Question
 from app.services import llm
 from app.services.embedding_service import embed, keywords, tokenize
 from app.services.rag_service import best_topic_hit, course_idf, relevant_hits, retrieve, source_label
@@ -84,7 +84,7 @@ async def _exam_relevance(db: AsyncSession, course_id: int, centroid: list[float
 
 
 async def _learning_goals(db: AsyncSession, document_id: int | None) -> list[str]:
-    """Goal lines from the "Lernziele"/"Learning goals" slide of the lecture the cluster maps to."""
+    """Goal lines from the "Learning goals" slide of the lecture the cluster maps to."""
     if not document_id:
         return []
     texts = (
@@ -107,6 +107,9 @@ class ClusterLabel(BaseModel):
 
 async def _label(db: AsyncSession, course: Course, cluster: Cluster, members: list[Question]) -> None:
     texts = [q.text for q in members]
+    texts += (
+        await db.scalars(select(ClusterComment.text).where(ClusterComment.cluster_id == cluster.id).limit(10))
+    ).all()
     heading = ""
     if cluster.document_id and cluster.page:
         heading = (
@@ -119,12 +122,12 @@ async def _label(db: AsyncSession, course: Course, cluster: Cluster, members: li
         )
     goals = await _learning_goals(db, cluster.document_id)
     result = await llm.structured(
-        "Du analysierst anonyme Studierendenfragen für Lehrende. Fasse das gemeinsame Verständnisproblem präzise "
-        "zusammen. Antworte auf Deutsch.",
-        f"Kurs: {course.title}\nZugeordnete Folie: {heading}\n"
-        "Lernziele der Vorlesung:\n"
+        "You analyse anonymous student questions and comments for the teaching team. Summarise the shared "
+        "comprehension problem precisely. Answer in English.",
+        f"Course: {course.title}\nMapped slide: {heading}\n"
+        "Learning goals of the lecture:\n"
         + "\n".join(f"- {g}" for g in goals)
-        + "\n\nFragen:\n"
+        + "\n\nQuestions and comments:\n"
         + "\n".join(f"- {t}" for t in texts[:25]),
         ClusterLabel,
         effort="low",
@@ -135,12 +138,11 @@ async def _label(db: AsyncSession, course: Course, cluster: Cluster, members: li
         cluster.learning_objective = result.learning_objective
         cluster.misconception = result.misconception
     else:
-        real = [q.text for q in members if not q.is_marker] or texts
-        terms = keywords(real, top=3)
-        cluster.title = (heading or " · ".join(terms) or real[0][:60])[:250]
-        n_markers = sum(q.is_marker for q in members)
-        cluster.summary = f"{len(members) - n_markers} Fragen, {n_markers} Markierungen. Beispiel: „{real[0][:140]}“"
-        topic = {t for t in tokenize(" ".join(real) + " " + heading) if len(t) >= 5}
+        terms = keywords(texts, top=3)
+        cluster.title = (heading or " · ".join(terms) or texts[0][:60])[:250]
+        n = len(members)
+        cluster.summary = f'{n} {"student question" if n == 1 else "student questions"}, e.g. "{texts[0][:140]}"'
+        topic = {t for t in tokenize(" ".join(texts) + " " + heading) if len(t) >= 5}
         scored = sorted(goals, key=lambda g: -len(topic & set(tokenize(g))))
         cluster.learning_objective = scored[0] if scored and topic & set(tokenize(scored[0])) else heading
     cluster.labeled_size = len(members)
@@ -168,10 +170,12 @@ async def refresh_cluster(db: AsyncSession, course: Course, cluster: Cluster, *,
         doc = await db.get(Document, cluster.document_id)
         cluster.chapter = doc.title if doc else ""
 
-    votes = await db.scalar(select(func.count(Vote.id)).where(Vote.question_id.in_([q.id for q in members]))) or 0
+    comments = (
+        await db.scalar(select(func.count(ClusterComment.id)).where(ClusterComment.cluster_id == cluster.id)) or 0
+    )
     cluster.exam_relevance = await _exam_relevance(db, course.id, cluster.centroid)
     urgency = float(np.mean([URGENCY_WEIGHT.get(q.urgency, 1.0) for q in members]))
-    weight = sum(0.5 if q.is_marker else 1.0 for q in members) + votes
+    weight = len(members) + 0.5 * comments
     cluster.priority = round(weight * urgency * (0.6 + cluster.exam_relevance), 2)
 
     if force_label or not cluster.title or (cluster.size in RELABEL_SIZES and cluster.size != cluster.labeled_size):
@@ -223,7 +227,10 @@ def agglomerate(vectors: np.ndarray, threshold: float) -> list[list[int]]:
 
 
 async def recluster(db: AsyncSession, course: Course) -> int:
-    """Rebuild all open clusters from scratch. Addressed clusters keep their questions."""
+    """Rebuild all open clusters from scratch. Addressed clusters keep their questions.
+
+    Comment threads move to the new cluster that holds most of their old cluster's questions.
+    """
     questions = list(
         (
             await db.scalars(
@@ -233,28 +240,40 @@ async def recluster(db: AsyncSession, course: Course) -> int:
             )
         ).all()
     )
-    await db.execute(update(Question).where(Question.id.in_([q.id for q in questions])).values(cluster_id=None))
     old = (await db.scalars(select(Cluster).where(Cluster.course_id == course.id, Cluster.status == "open"))).all()
-    for cluster in old:
-        await db.delete(cluster)
+    old_of = {q.id: q.cluster_id for q in questions}
+    await db.execute(update(Question).where(Question.id.in_(list(old_of))).values(cluster_id=None))
     await db.flush()
-    if not questions:
-        await db.commit()
-        return 0
 
-    vectors = np.asarray([q.embedding for q in questions], dtype=np.float32)
-    groups = agglomerate(vectors, get_settings().cluster_threshold)
-    for group in groups:
-        cluster = Cluster(course_id=course.id, title="", centroid=_normalize(vectors[group].mean(axis=0)))
-        db.add(cluster)
+    new_clusters = []
+    new_of_old: dict[int, list[int]] = {}
+    if questions:
+        vectors = np.asarray([q.embedding for q in questions], dtype=np.float32)
+        for group in agglomerate(vectors, get_settings().cluster_threshold):
+            cluster = Cluster(course_id=course.id, title="", centroid=_normalize(vectors[group].mean(axis=0)))
+            db.add(cluster)
+            await db.flush()
+            for idx in group:
+                questions[idx].cluster_id = cluster.id
+                if old_of.get(questions[idx].id):
+                    new_of_old.setdefault(old_of[questions[idx].id], []).append(cluster.id)
+            new_clusters.append(cluster)
         await db.flush()
-        for idx in group:
-            questions[idx].cluster_id = cluster.id
-        await db.flush()
+
+    for cluster in old:
+        targets = new_of_old.get(cluster.id)
+        if targets:
+            target = max(set(targets), key=targets.count)
+            await db.execute(
+                update(ClusterComment).where(ClusterComment.cluster_id == cluster.id).values(cluster_id=target)
+            )
+        await db.delete(cluster)  # remaining comments (no questions left) go with it
+    await db.flush()
+    for cluster in new_clusters:
         await refresh_cluster(db, course, cluster, force_label=True)
     await db.commit()
-    log.info("Reclustered %d questions into %d clusters", len(questions), len(groups))
-    return len(groups)
+    log.info("Reclustered %d questions into %d clusters", len(questions), len(new_clusters))
+    return len(new_clusters)
 
 
 def cluster_reference(cluster: Cluster, doc: Document | None) -> str | None:

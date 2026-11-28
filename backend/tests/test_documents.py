@@ -7,12 +7,12 @@ from app.services.document_processor import Page, strip_repeated_lines
 def test_strip_repeated_lines_removes_footer():
     topics = ["Mergesort", "Quicksort", "Heapsort", "Radixsort", "Bucketsort"]
     pages = [
-        Page(i, topic, f"{topic}\nWie funktioniert {topic}?\nLaufzeit von {topic}\nADS · Folie {i}/5")
+        Page(i, topic, f"{topic}\nHow does {topic} work?\nRunning time of {topic}\nADS · Slide {i}/5")
         for i, topic in enumerate(topics, start=1)
     ]
     cleaned = strip_repeated_lines(pages)
-    assert all("Folie" not in p.text for p in cleaned)
-    assert cleaned[0].text == "Mergesort\nWie funktioniert Mergesort?\nLaufzeit von Mergesort"
+    assert all("Slide" not in p.text for p in cleaned)
+    assert cleaned[0].text == "Mergesort\nHow does Mergesort work?\nRunning time of Mergesort"
     assert cleaned[0].heading == "Mergesort"
 
 
@@ -26,13 +26,13 @@ async def test_seeded_documents_are_ready(client, student, course_id):
 
 async def test_document_detail_keeps_page_references(client, student, course_id):
     docs = (await client.get(f"/api/courses/{course_id}/documents", headers=student)).json()
-    dp = next(d for d in docs if "Dynamische" in d["title"] and d["kind"] == "slides")
+    dp = next(d for d in docs if "Dynamic" in d["title"] and d["kind"] == "slides")
     detail = (await client.get(f"/api/documents/{dp['id']}", headers=student)).json()
     assert detail["renderable"] is True
     pages = {p["page"]: p for p in detail["pages"]}
-    assert pages[8]["heading"] == "0/1-Rucksackproblem"
+    assert pages[8]["heading"] == "0/1 knapsack problem"
     assert "OPT(i, w)" in pages[8]["text"]
-    assert "Folie 8/12" not in pages[8]["text"]  # running footer stripped
+    assert "Slide 8/12" not in pages[8]["text"]  # running footer stripped
 
 
 async def test_upload_pdf_and_render_page(client, prof, course_id):
@@ -40,8 +40,8 @@ async def test_upload_pdf_and_render_page(client, prof, course_id):
     res = await client.post(
         f"/api/courses/{course_id}/documents",
         headers=prof,
-        files={"file": ("graphen.pdf", data, "application/pdf")},
-        data={"title": "Graphen (PDF)", "kind": "slides", "lecture_number": "6"},
+        files={"file": ("graphs.pdf", data, "application/pdf")},
+        data={"title": "Graphs (PDF)", "kind": "slides", "lecture_number": "6"},
     )
     assert res.status_code == 201, res.text
     doc = res.json()
@@ -57,7 +57,7 @@ async def test_upload_pdf_and_render_page(client, prof, course_id):
 
 
 async def test_upload_markdown_pages(client, prof, course_id):
-    text = "# Hashing\nHashfunktionen verteilen Schlüssel.\n---\n# Kollisionen\nVerkettung oder offene Adressierung."
+    text = "# Hashing\nHash functions spread keys.\n---\n# Collisions\nChaining or open addressing."
     res = await client.post(
         f"/api/courses/{course_id}/documents",
         headers=prof,
@@ -66,7 +66,7 @@ async def test_upload_markdown_pages(client, prof, course_id):
     )
     doc = res.json()
     detail = (await client.get(f"/api/documents/{doc['id']}", headers=prof)).json()
-    assert [p["heading"] for p in detail["pages"]] == ["Hashing", "Kollisionen"]
+    assert [p["heading"] for p in detail["pages"]] == ["Hashing", "Collisions"]
     await client.delete(f"/api/documents/{doc['id']}", headers=prof)
 
 
@@ -74,7 +74,7 @@ async def test_corrupt_pdf_marked_failed(client, prof, course_id):
     res = await client.post(
         f"/api/courses/{course_id}/documents",
         headers=prof,
-        files={"file": ("kaputt.pdf", b"not a pdf", "application/pdf")},
+        files={"file": ("broken.pdf", b"not a pdf", "application/pdf")},
         data={"kind": "other"},
     )
     assert res.status_code == 201 and res.json()["status"] == "failed"
@@ -101,7 +101,7 @@ async def test_student_cannot_upload_and_bad_format_rejected(client, student, pr
 async def test_style_profile_learned(client, prof, course_id):
     course = (await client.get(f"/api/courses/{course_id}", headers=prof)).json()
     style = course["style_profile"]
-    assert style["language"] == "de"
-    assert "O-Notation" in style["notation"]
+    assert style["language"] == "en"
+    assert "O notation" in style["notation"]
     assert style["template_document_id"] is not None  # the PPTX lecture acts as slide template
-    assert "Folie" not in style["key_terms"]
+    assert "slide" not in style["key_terms"]

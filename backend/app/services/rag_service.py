@@ -18,22 +18,21 @@ from app.services import llm
 from app.services.embedding_service import embed, tokenize
 
 EXPLANATION_STYLES = {
-    "standard": "Erkläre klar und präzise auf dem Niveau der Vorlesung.",
-    "simple": "Erkläre in leichter Sprache: kurze Sätze, keine Fachbegriffe ohne Erklärung.",
-    "analogy": "Erkläre mit einer anschaulichen Analogie aus dem Alltag und verknüpfe sie dann mit dem Fachbegriff.",
-    "stepwise": "Erkläre Schritt für Schritt mit einem kleinen, durchgerechneten Beispiel.",
-    "translate": "Antworte in der gewünschten Muttersprache des Studierenden, Fachbegriffe zusätzlich auf Deutsch.",
+    "standard": "Explain clearly and precisely at the level of the lecture.",
+    "simple": "Explain in plain language: short sentences, no technical term without an explanation.",
+    "example": "Explain step by step with a small worked example in the lecture's notation.",
+    "deeper": "Give a more detailed explanation that connects the topic to the rest of the lecture.",
 }
 
 
 def source_label(kind: str, page: int, lecture_number: int | None, title: str, heading: str = "") -> str:
-    """Human-readable reference, e.g. "Folie 23, Vorlesung 5", "Aufzeichnung VL 5, ab 12:40", "Altklausur, S. 2"."""
+    """Human-readable reference, e.g. "Slide 23, Lecture 5", "Recording L5, from 12:40", "Old exam, p. 2"."""
     if kind == "recording":
-        where = heading if heading.startswith("ab ") else f"Abschnitt {page}"
-        return f"Aufzeichnung VL {lecture_number}, {where}" if lecture_number else f"{title}, {where}"
+        where = heading if heading.startswith("from ") else f"part {page}"
+        return f"Recording L{lecture_number}, {where}" if lecture_number else f"{title}, {where}"
     if kind == "slides":
-        return f"Folie {page}, Vorlesung {lecture_number}" if lecture_number else f"Folie {page}, {title}"
-    return f"{title}, S. {page}"
+        return f"Slide {page}, Lecture {lecture_number}" if lecture_number else f"Slide {page}, {title}"
+    return f"{title}, p. {page}"
 
 
 @dataclass
@@ -100,6 +99,25 @@ async def course_idf(db: AsyncSession, course_id: int) -> dict[str, float]:
     return idf
 
 
+_terms_cache: dict[int, tuple[int, set[str]]] = {}
+
+
+async def course_terms(db: AsyncSession, course_id: int) -> set[str]:
+    """Technical vocabulary of a course: tokens of slide/script headings (cached until the chunk count changes)."""
+    n_chunks = await db.scalar(select(func.count(Chunk.id)).where(Chunk.course_id == course_id)) or 0
+    cached = _terms_cache.get(course_id)
+    if cached and cached[0] == n_chunks:
+        return cached[1]
+    headings = await db.scalars(
+        select(Chunk.heading)
+        .join(Document, Document.id == Chunk.document_id)
+        .where(Chunk.course_id == course_id, Document.kind.in_(["slides", "script"]))
+    )
+    terms = {t for h in headings.all() for t in tokenize(h) if len(t) >= 4}
+    _terms_cache[course_id] = (n_chunks, terms)
+    return terms
+
+
 def idf_of(idf: dict[str, float], token: str) -> float:
     """Unknown tokens get the maximum IDF (they never occur in the course)."""
     return idf.get(token, max(idf.values(), default=1.0) + 0.5)
@@ -143,10 +161,25 @@ def term_coverage(query: str, hits: list["Hit"], idf: dict[str, float]) -> float
 
 
 def _token_covered(token: str, hit_tokens: set[str]) -> bool:
-    """Exact match, or compound match for longer words ("nichtnegativ" ~ "negativ", "Rucksack" ~ "Rucksackproblem")."""
+    """Exact match, or compound match for longer words ("nonnegative" ~ "negative", "knapsack" ~ "knapsacks")."""
     if token in hit_tokens:
         return True
     return len(token) >= 5 and any(len(h) >= 5 and (h in token or token in h) for h in hit_tokens)
+
+
+def expand_query(query: str, idf: dict[str, float]) -> str:
+    """Add course terms contained in unknown query words ("nonnegative" -> "negative", "knapsacks" -> "knapsack").
+
+    Feature hashing cannot match a word the course never uses; its known part still carries the meaning.
+    """
+    extra = []
+    for token in set(tokenize(query)):
+        if token in idf or len(token) < 6:
+            continue
+        parts = [t for t in idf if len(t) >= 5 and t in token]
+        if parts:
+            extra.append(max(parts, key=len))
+    return f"{query} {' '.join(extra)}" if extra else query
 
 
 async def retrieve(
@@ -161,6 +194,7 @@ async def retrieve(
     settings = get_settings()
     k = k or settings.retrieval_top_k
     idf = await course_idf(db, course_id)
+    query = expand_query(query, idf)
     weights = {t: idf_of(idf, t) for t in tokenize(query)}
     distance = Chunk.embedding.cosine_distance(embed(query, weights))
     stmt = (
@@ -223,7 +257,7 @@ def relevant_hits(query: str, hits: list[Hit], idf: dict[str, float]) -> list[Hi
     return kept
 
 
-_HOMEWORK_WORDS = re.compile(r"\b(aufgabe|blatt|übung|uebung|hausaufgabe|abgabe|exercise|task)\b", re.I)
+_HOMEWORK_WORDS = re.compile(r"\b(exercise|sheet|homework|assignment|submission|task)\b", re.I)
 
 
 def is_homework_question(question: str, hits: list[Hit]) -> bool:
@@ -254,26 +288,22 @@ def _context_block(hits: list[Hit]) -> str:
     return "\n\n".join(f"[S{i}] ({h.label} – {h.heading})\n{h.text}" for i, h in enumerate(hits, start=1))
 
 
-def _system_prompt(course: Course, homework: bool, style: str, language: str | None) -> str:
+def _system_prompt(course: Course, homework: bool, style: str) -> str:
     profile = course.style_profile or {}
-    lang = "Deutsch" if profile.get("language", "de") == "de" else "Englisch"
     rules = [
-        f"Du bist der KI-Tutor des Kurses „{course.title}“. Antworte auf {lang}, "
-        "außer der Erklärstil verlangt eine andere Sprache.",
-        "Nutze ausschließlich die nummerierten Quellen [S1], [S2], … aus dem Kursmaterial. Kein Allgemeinwissen.",
-        "Belege jede fachliche Aussage mit der Quelle in eckigen Klammern, z. B. [S2].",
-        "Wenn die Quellen die Frage nicht beantworten: setze covered=false und sage ehrlich, dass das Kursmaterial "
-        "das nicht abdeckt. Rate nicht.",
-        "Führe zum Selbstverstehen: erkläre das Prinzip, rechne Aufgaben nicht komplett vor.",
-        f"Erklärstil: {EXPLANATION_STYLES.get(style, EXPLANATION_STYLES['standard'])}",
-        f"Verwende die Notation der Vorlesung ({', '.join(profile.get('notation', [])) or 'wie in den Quellen'}).",
+        f'You are the AI tutor of the course "{course.title}". Answer in English.',
+        "Use only the numbered sources [S1], [S2], … from the course material. No general knowledge.",
+        "Back every technical statement with its source in square brackets, e.g. [S2].",
+        "If the sources do not answer the question: set covered=false and say honestly that the course material "
+        "does not cover it. Do not guess.",
+        "Guide towards understanding: explain the principle, do not solve tasks completely.",
+        f"Explanation style: {EXPLANATION_STYLES.get(style, EXPLANATION_STYLES['standard'])}",
+        f"Use the lecture's notation ({', '.join(profile.get('notation', [])) or 'as in the sources'}).",
     ]
-    if language and style == "translate":
-        rules.append(f"Zielsprache: {language}.")
     if homework:
         rules.append(
-            "HAUSAUFGABEN-MODUS: Die Frage betrifft eine aktuell bewertete Aufgabe. Gib nur Hinweise "
-            "(Richtung, relevante Methode, wo in den Folien nachlesen), niemals die Lösung oder Zwischenergebnisse."
+            "HOMEWORK MODE: the question concerns a currently graded assignment. Only give hints "
+            "(direction, relevant method, where to read in the slides), never the solution or intermediate results."
         )
     return "\n".join(f"- {r}" for r in rules)
 
@@ -281,9 +311,9 @@ def _system_prompt(course: Course, homework: bool, style: str, language: str | N
 async def _verify(hits: list[Hit], answer: str) -> dict:
     """Second agent: check the answer against the sources before it is shown."""
     result = await llm.structured(
-        "Du bist ein strenger Faktenprüfer. Prüfe, ob jede Aussage der Antwort durch die Quellen gedeckt ist. "
-        "Allgemeine Überleitungen und Fragen an den Studierenden sind erlaubt.",
-        f"QUELLEN:\n{_context_block(hits)}\n\nANTWORT:\n{answer}",
+        "You are a strict fact checker. Check whether every statement of the answer is backed by the sources. "
+        "General transitions and questions to the student are allowed.",
+        f"SOURCES:\n{_context_block(hits)}\n\nANSWER:\n{answer}",
         Verification,
         effort="low",
     )
@@ -329,18 +359,18 @@ def offline_answer(question: str, hits: list[Hit], homework: bool) -> str:
     parts = []
     if homework:
         parts.append(
-            "**Hausaufgaben-Modus:** Diese Frage betrifft eine bewertete Aufgabe, deshalb bekommst du nur "
-            "Hinweise, wo du im Material nachlesen solltest."
+            "**Homework mode:** this question concerns a graded assignment, so you only get "
+            "hints on where to read up in the material."
         )
         for i, hit in enumerate(hits, start=1):
             if not hit.is_homework:
-                parts.append(f"- Schau dir {hit.label} („{hit.heading}“) an [S{i}].")
+                parts.append(f'- Have a look at {hit.label} ("{hit.heading}") [S{i}].')
         parts.append(
-            "**Tipp:** Überlege zuerst, welche Methode aus diesen Folien zur Aufgabe passt, "
-            "und formuliere dann den ersten Schritt selbst."
+            "**Tip:** first think about which method from these slides fits the task, "
+            "then write down the first step yourself."
         )
         return "\n".join(parts)
-    parts.append("Das steht dazu im Kursmaterial:")
+    parts.append("This is what the course material says:")
     for i, hit in enumerate(hits[:3], start=1):
         parts.append(f"**{hit.label} – {hit.heading}**")
         parts.extend(f"- {line} [S{i}]" for line in _best_lines(hit, query_tokens))
@@ -348,8 +378,8 @@ def offline_answer(question: str, hits: list[Hit], homework: bool) -> str:
 
 
 NOT_COVERED = (
-    "Dazu finde ich nichts im Kursmaterial. Ich möchte nicht raten. "
-    "Du kannst die Frage anonym an die Lehrenden weitergeben, dann fließt sie ins Dashboard ein."
+    "I cannot find anything about this in the course material, and I do not want to guess. "
+    "You can send the question privately to the teaching team."
 )
 
 
@@ -360,7 +390,6 @@ async def answer_question(
     *,
     history: list[tuple[str, str]] | None = None,
     style: str = "standard",
-    language: str | None = None,
 ) -> dict:
     idf = await course_idf(db, course.id)
     hits = relevant_hits(question, await retrieve(db, course.id, question), idf)
@@ -383,11 +412,11 @@ async def answer_question(
 
     convo = "\n".join(f"{role}: {text}" for role, text in (history or [])[-6:])
     prompt = (
-        f"QUELLEN:\n{_context_block(hits)}\n\n"
-        + (f"BISHERIGER VERLAUF:\n{convo}\n\n" if convo else "")
-        + f"FRAGE DES STUDIERENDEN:\n{question}"
+        f"SOURCES:\n{_context_block(hits)}\n\n"
+        + (f"CONVERSATION SO FAR:\n{convo}\n\n" if convo else "")
+        + f"STUDENT QUESTION:\n{question}"
     )
-    result = await llm.structured(_system_prompt(course, homework, style, language), prompt, TutorAnswer)
+    result = await llm.structured(_system_prompt(course, homework, style), prompt, TutorAnswer)
 
     if result is not None:
         engine = "claude"

@@ -68,7 +68,7 @@ def extract_pptx(path: Path) -> list[Page]:
         if slide.has_notes_slide:
             notes = slide.notes_slide.notes_text_frame.text.strip()
             if notes:
-                parts.append(f"Notizen: {notes}")
+                parts.append(f"Notes: {notes}")
         body = "\n".join(parts)
         text = _clean(f"{title}\n{body}" if title else body)
         pages.append(Page(i, title or _first_line(text), text))
@@ -126,7 +126,7 @@ def _stamp(seconds: int) -> str:
 
 
 def extract_transcript(text: str, window: int = 120) -> list[Page] | None:
-    """Lecture recording transcript with [mm:ss] markers -> one page per ~2-minute segment ("ab 12:40")."""
+    """Lecture recording transcript with [mm:ss] markers -> one page per ~2-minute segment ("from 12:40")."""
     entries = []
     for line in text.splitlines():
         match = _TIMESTAMP.match(line)
@@ -140,10 +140,10 @@ def extract_transcript(text: str, window: int = 120) -> list[Page] | None:
     start, lines = entries[0][0], []
     for seconds, content in entries:
         if lines and seconds - start >= window:
-            pages.append(Page(len(pages) + 1, f"ab {_stamp(start)}", f"ab {_stamp(start)}\n" + "\n".join(lines)))
+            pages.append(Page(len(pages) + 1, f"from {_stamp(start)}", f"from {_stamp(start)}\n" + "\n".join(lines)))
             start, lines = seconds, []
         lines.append(f"[{_stamp(seconds)}] {content}")
-    pages.append(Page(len(pages) + 1, f"ab {_stamp(start)}", f"ab {_stamp(start)}\n" + "\n".join(lines)))
+    pages.append(Page(len(pages) + 1, f"from {_stamp(start)}", f"from {_stamp(start)}\n" + "\n".join(lines)))
     return pages
 
 
@@ -159,7 +159,7 @@ def extract(path: Path) -> list[Page]:
             return transcript
         pages = extract_text_file(path)
     else:
-        raise ValueError(f"Nicht unterstütztes Format: {suffix}")
+        raise ValueError(f"Unsupported format: {suffix}")
     return strip_repeated_lines(pages)
 
 
@@ -167,7 +167,7 @@ _TASK_START = re.compile(r"^(Aufgabe|Exercise|Task)\s+\d", re.IGNORECASE)
 
 
 def _split_tasks(page: Page) -> list[str] | None:
-    """Exercise sheets: one chunk per task ("Aufgabe 6.2: ..."), each prefixed with the page heading."""
+    """Exercise sheets: one chunk per task ("Exercise 6.2: ..."), each prefixed with the page heading."""
     lines = page.text.splitlines()
     starts = [i for i, ln in enumerate(lines) if _TASK_START.match(ln.strip())]
     if len(starts) < 2:
@@ -286,11 +286,11 @@ def extract_accent_color(path: Path, max_pages: int = 6) -> str | None:
 
 
 _NOTATION_PATTERNS = {
-    "O-Notation": r"\b[OΘΩ]\([^)]+\)",
-    "Summenzeichen": r"[∑Σ]",
-    "Rekurrenzen T(n)": r"\bT\(n\)",
-    "Pseudocode": r"\b(for|while|return|if)\b.*:",
-    "Mengen-Notation": r"[∈∪∩⊆]",
+    "O notation": r"\b[OΘΩ]\([^)]+\)",
+    "sum notation": r"[∑Σ]",
+    "recurrences T(n)": r"\bT\(n\)",
+    "pseudocode": r"\b(for|while|return|if)\b.*:",
+    "set notation": r"[∈∪∩⊆]",
 }
 
 
@@ -313,7 +313,7 @@ def analyze_style(pages: list[Page]) -> dict:
         "notation": notation,
         "example_headings": headings,
         "key_terms": keywords([p.text for p in pages], top=12),
-        "addresses_students_as": "wir" if re.search(r"\bwir\b", text, re.I) else "neutral",
+        "addresses_students_as": "we" if re.search(r"\b(wir|we)\b", text, re.I) else "neutral",
         "uses_examples": bool(re.search(r"\bBeispiel\b|\bexample\b", text, re.I)),
     }
 

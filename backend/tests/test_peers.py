@@ -45,7 +45,7 @@ async def test_photo_analysis_with_claude(client, student, course_id, monkeypatc
         f"/api/exercises/{ex}/photo", headers=student, files={"file": ("s.png", io.BytesIO(png_bytes()), "image/png")}
     )
     assert res.status_code == 200 and res.json()["first_error_step"] == 2
-    assert seen["image"] == "image/png" and "ohne das richtige Ergebnis" in seen["system"]
+    assert seen["image"] == "image/png" and "without revealing the correct result" in seen["system"]
 
 
 async def test_study_group_opt_in_and_matching(client, student, student2, course_id):

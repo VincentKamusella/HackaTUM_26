@@ -10,7 +10,7 @@ async def test_misconceptions_from_failed_exercises(client, student, student2, p
     assert (await client.get(f"/api/courses/{course_id}/misconceptions", headers=student)).status_code == 403
     items = (await client.get(f"/api/courses/{course_id}/misconceptions", headers=prof)).json()
     merge = next(i for i in items if i["topic"] == "Mergesort")
-    assert merge["source"] == "exercises" and "ohne eigene Lösung" in merge["text"]
+    assert merge["source"] == "exercises" and "without an own solution" in merge["text"]
 
 
 async def test_digest_json_html_and_send_without_smtp(client, prof, course_id):
@@ -19,7 +19,7 @@ async def test_digest_json_html_and_send_without_smtp(client, prof, course_id):
 
     token = prof["Authorization"].split()[1]
     page = await client.get(f"/api/courses/{course_id}/digest.html", params={"token": token})
-    assert page.status_code == 200 and "Wochen-Digest" in page.text and "<script" not in page.text
+    assert page.status_code == 200 and "weekly digest" in page.text and "<script" not in page.text
 
     res = await client.post(f"/api/courses/{course_id}/digest/send", headers=prof, json={"to": "prof@example.org"})
     assert res.status_code == 501

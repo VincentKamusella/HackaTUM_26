@@ -21,7 +21,7 @@ from app.models import (
 from app.services import llm
 from app.services.embedding_service import tokenize
 from app.services.exercise_service import course_topics, make_cloze
-from app.services.rag_service import course_idf, is_overview
+from app.services.rag_service import course_idf, course_terms, is_overview
 
 # --- flashcards ---------------------------------------------------------------------
 
@@ -31,7 +31,7 @@ async def build_flashcards(db: AsyncSession, document: Document) -> int:
     if document.kind not in ("slides", "script") or document.is_homework:
         return 0
     await db.execute(delete(Flashcard).where(Flashcard.document_id == document.id))
-    idf = await course_idf(db, document.course_id)
+    idf, terms = await course_idf(db, document.course_id), await course_terms(db, document.course_id)
     chunks = (
         await db.scalars(
             select(Chunk).where(Chunk.document_id == document.id, Chunk.chunk_index == 0).order_by(Chunk.page)
@@ -42,7 +42,7 @@ async def build_flashcards(db: AsyncSession, document: Document) -> int:
         if is_overview(document.kind, chunk.page, chunk.heading):
             continue
         for line in [ln.strip(" -•") for ln in chunk.text.splitlines()[1:] if len(ln.strip()) > 20][:3]:
-            cloze = make_cloze(line, idf)
+            cloze = make_cloze(line, idf, terms)
             if not cloze:
                 continue
             front, answer = cloze
@@ -172,8 +172,8 @@ async def build_knowledge_map(db: AsyncSession, course: Course) -> list[Topic]:
         )
     edges = heuristic_edges(topics, texts)
     result = await llm.structured(
-        "Bestimme fachliche Voraussetzungen zwischen Themen einer Vorlesung (welches Thema muss man verstanden "
-        "haben, um ein anderes zu verstehen). Nur direkte, wichtige Abhängigkeiten.",
+        "Determine the prerequisites between topics of a lecture (which topic must be understood "
+        "to understand another one). Only direct, important dependencies.",
         "\n".join(f"{i}: {t['name']} ({t['chapter']})" for i, t in enumerate(topics)),
         PrerequisiteEdges,
         effort="low",
