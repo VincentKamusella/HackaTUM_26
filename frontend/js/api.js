@@ -1,0 +1,49 @@
+// Thin REST/WebSocket client shared by all pages.
+const API_BASE = "/api";
+
+function getToken() {
+  try { return localStorage.getItem("token"); } catch { return null; }
+}
+
+async function api(path, { method = "GET", body, form, raw } = {}) {
+  const headers = {};
+  const token = getToken();
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+  let payload;
+  if (form) {
+    payload = form;
+  } else if (body !== undefined) {
+    headers["Content-Type"] = "application/json";
+    payload = JSON.stringify(body);
+  }
+  const res = await fetch(API_BASE + path, { method, headers, body: payload });
+  if (res.status === 401 && !path.startsWith("/auth/login")) {
+    try { localStorage.removeItem("token"); } catch {}
+    window.location.href = "/index.html";
+    throw new Error("Nicht angemeldet");
+  }
+  if (!res.ok) {
+    let detail = res.statusText;
+    try { detail = (await res.json()).detail || detail; } catch {}
+    throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+  }
+  if (raw) return res;
+  if (res.status === 204) return null;
+  return res.json();
+}
+
+function connectSocket(courseId, onMessage) {
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  let ws;
+  let closed = false;
+  const open = () => {
+    ws = new WebSocket(`${proto}://${location.host}/ws/courses/${courseId}?token=${getToken()}`);
+    ws.onmessage = (ev) => { try { onMessage(JSON.parse(ev.data)); } catch {} };
+    ws.onclose = () => { if (!closed) setTimeout(open, 2000); };
+  };
+  open();
+  return {
+    send: (msg) => ws && ws.readyState === 1 && ws.send(JSON.stringify(msg)),
+    close: () => { closed = true; ws && ws.close(); },
+  };
+}

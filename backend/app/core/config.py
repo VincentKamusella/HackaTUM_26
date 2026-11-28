@@ -1,0 +1,36 @@
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    app_name: str = "LernLoop"
+    database_url: str = "postgresql+asyncpg://lernloop:lernloop@localhost:5433/lernloop"
+    storage_dir: str = "./storage"
+    secret_key: str = "change-me-in-production"
+    token_ttl_hours: int = 24 * 7
+    cors_origins: list[str] = ["http://localhost:8080", "http://127.0.0.1:8080"]
+
+    # AI
+    anthropic_api_key: str = ""
+    llm_model: str = "claude-opus-5-5"
+    llm_effort: str = "medium"
+    embedding_dim: int = 384
+
+    # RAG thresholds (cosine similarity, hashing embeddings)
+    retrieval_top_k: int = 5
+    retrieval_min_score: float = 0.12
+    cluster_threshold: float = 0.35
+
+    seed_demo: bool = True
+
+    @property
+    def llm_enabled(self) -> bool:
+        return bool(self.anthropic_api_key)
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

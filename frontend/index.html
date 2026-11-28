@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LernLoop</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <main class="center-page">
+    <section class="card login-card">
+      <h1 class="brand">Lern<span>Loop</span></h1>
+      <p class="muted">Fragen sammeln, verstehen, Material erzeugen. Der geschlossene Lernkreislauf für die Uni.</p>
+      <p id="health" class="muted small">Verbinde mit Backend…</p>
+    </section>
+  </main>
+  <script src="/js/api.js"></script>
+  <script>
+    api("/health").then(h => {
+      document.getElementById("health").textContent =
+        `Backend ok · KI-Modus: ${h.llm_mode === "claude" ? "Claude (" + h.model + ")" : "Offline (ohne API-Key)"}`;
+    }).catch(e => { document.getElementById("health").textContent = "Backend nicht erreichbar: " + e.message; });
+  </script>
+</body>
+</html>
