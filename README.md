@@ -338,3 +338,7 @@ Später:
 - Welcher Beispielkurs und welche Materialien für die Demo?
 - Tech-Stack und KI-Modell?
 - Fokus im Pitch: Lehrende entlasten oder Studierende besser lernen lassen?
+
+## 14. Umsetzungsstand
+
+Implementiert als **LernLoop** (Arbeitstitel). Start mit `docker compose up --build -d`, dann http://localhost:8080 (Demo-Zugänge `prof`, `anna`, `ben`, `chris`, Passwort `demo`). Aktueller Stand, Demo-Skript und Architekturübersicht: [STATE.md](STATE.md).

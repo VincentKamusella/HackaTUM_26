@@ -1,41 +1,85 @@
 # Project State
 
-Living status of the hackathon build. Updated after every iteration.
+Working name: **LernLoop**. Status of the hackathon build; the idea and architecture are in [README.md](README.md).
+Last updated after iteration 22. Nothing has been pushed yet.
 
 ## How to run
 
 ```bash
-cp .env.example .env          # optional: add ANTHROPIC_API_KEY for Claude mode
-docker compose up --build -d
+cp .env.example .env            # optional: ANTHROPIC_API_KEY=... enables Claude mode
+docker compose up --build -d    # dev: docker-compose.override.yml adds live code mounts + auto-reload
 ```
 
-| Service  | URL                              |
-|----------|----------------------------------|
-| Frontend | http://localhost:8080            |
-| Backend  | http://localhost:8000/api/health |
-| API docs | http://localhost:8000/docs       |
+For a production-like run without the dev override: `docker compose -f docker-compose.yml up --build -d`.
+
+| Service  | URL                                |
+|----------|------------------------------------|
+| App      | http://localhost:8080              |
+| API      | http://localhost:8000/api/health   |
+| API docs | http://localhost:8000/docs         |
 | Postgres | localhost:5433 (lernloop/lernloop) |
 
-Tests: `docker compose exec backend pytest -q`
+On the first start the database is seeded. Run `docker compose down -v` to wipe it and re-seed.
 
-## Iterations (README §9.7)
+**Demo accounts** (password `demo`): `prof` (lecturer), `tutor`, `anna`, `ben`, `chris` (students).
+**Course:** `IN0007 Algorithmen und Datenstrukturen`, join code `ADS2026`.
 
-| # | Component | Status |
+**Seeded material** (written for this project, no third-party copyright):
+- PDF lectures *Sortieren* (VL 3) and *Dynamische Programmierung* (VL 5)
+- PPTX lecture *Kürzeste Wege* (VL 6), which also serves as the slide template
+- old exam with solutions
+- graded exercise sheet (homework mode)
+- lecture transcript (VL 5)
+- 9 questions and 6 slide markers from the last week
+
+## AI modes
+
+The health endpoint and the login page show which mode is active.
+
+| | Claude mode (`ANTHROPIC_API_KEY` set) | Offline mode (no key, the current local setup) |
+|---|---|---|
+| Model | `claude-opus-5-5`, structured outputs, server-side refusal fallback | deterministic, no network |
+| Tutor | grounded answer + verifier agent | extractive answer from the slides + lexical verifier |
+| Clusters | AI title, summary, learning goal, misconception | slide heading, keywords, lecture goal |
+| Material | slide/exercise/exam in the lecturer's style | assembled from slides and old exam |
+| Dialogs, grading | in-character Claude | key-point and term coverage |
+| Photo analysis | Claude vision | unavailable (503 with explanation) |
+
+Every Claude call goes through `backend/app/services/llm.py`. It returns `None` on any failure (no key, API error, refusal), so each feature falls back to its offline path instead of breaking. Embeddings are always local: feature hashing into pgvector.
+
+## Demo script (README §11)
+
+1. **Upload** (`prof` → Knowledge Base): upload a PDF or PPTX. Pages are extracted and the learned style is shown (language, density, notation, accent color).
+2. **Similar questions:** as `anna`, `ben` and `chris`, ask in the *Fragen* tab:
+   - "Wann nehme ich Memoization und wann bottom-up?"
+   - "Was ist der Unterschied zwischen Memoization und Bottom-up?"
+   - "Ist top-down mit Memo schneller als die Tabelle bottom-up?"
+   While typing, similar questions are suggested for upvoting.
+3. **Tutor with sources:** each answer cites slides ("Folie 6, Vorlesung 5"; click opens the slide) and carries a "✓ geprüft" badge. "Wie funktioniert ein Transformer?" gets an honest "nicht im Kursmaterial".
+4. **Dashboard** (`prof`): the new cluster "Top-down: Memoization" appears live. Open it, click *✨ Erklär-Folie erzeugen*, edit, then *✓ Freigeben*. The students get a live notification.
+5. **Practice:** *Üben* tab: exercise with graduated hints. *Erklären & Prüfen*: oral exam by voice (Chrome/Edge).
+
+Extras for the pitch:
+- *Live* tab plus "😵 Ich bin raus"
+- *Probeklausur* with coverage matrix
+- *Lernplan* (knowledge map, flashcards, countdown)
+- LTI launch from Moodle
+
+## Iterations
+
+All MVP priorities from README §9.7 are done, plus the "Kann" items and most ideas from README §6.
+
+| # | Iteration | Status |
 |---|-----------|--------|
-| 1 | Infrastructure (FastAPI, frontend, Docker) | done |
-| 2 | Database (courses, questions, documents) | done |
-| 3 | Document ingestion (PDF/PPTX) | done |
-| 4 | AI tutor (RAG + sources + verifier) | done |
-| 5 | Student feedback (questions, upvotes) | done |
-| 6 | Lecturer dashboard (clustering) | done |
-| 7 | Material generation (explanatory slide) | done |
-| 8 | Approval workflow | done |
-| 9 | Exercise mode (graduated hints) | done |
-
-### Beyond the MVP (README §6, §10 "Kann")
-
-| # | Feature | Status |
-|---|---------|--------|
+| 1 | Infrastructure: FastAPI, static frontend, Docker Compose | done |
+| 2 | Database, auth, courses, demo seed | done |
+| 3 | Document ingestion (PDF/PPTX/TXT), embeddings, style profile | done |
+| 4 | AI tutor: RAG, slide citations, verifier, homework mode | done |
+| 5 | Anonymous questions, upvotes, slide markers, WebSockets | done |
+| 6 | Clustering and lecturer dashboard (heatmap, timeline) | done |
+| 7 | Material agent (slide/exercise/FAQ) and PPTX export | done |
+| 8 | Approval workflow and notifications | done |
+| 9 | Exercise mode: adaptive difficulty, graduated hints | done |
 | 10 | Voice mode (Sprechstunde, dictation, read-aloud) | done |
 | 11 | Live confusion signal ("Ich bin raus") | done |
 | 12 | Mock exam with coverage matrix, tutorial generator | done |
@@ -45,61 +89,123 @@ Tests: `docker compose exec backend pytest -q`
 | 16 | Photo error analysis, study-group matching | done |
 | 17 | Task variants (Aufgaben-Varianten) | done |
 | 18 | Recording transcripts ("Wo hat der Prof das gesagt?") | done |
-| 19 | Privacy (data export, account deletion) and accessibility | done |
-| 20 | LMS integration (LTI 1.1 launch for Moodle/ILIAS) | done |
+| 19 | Privacy (export, deletion) and accessibility | done |
+| 20 | LMS integration (LTI 1.1 for Moodle/ILIAS) | done |
 | 21 | Hardening: rate limits, hermetic tests | done |
+| 22 | Documentation: this file, demo script | done |
 
-## Current state
+## Features by role
 
-- Docker Compose with `db` (pgvector/pg16), `backend` (FastAPI, Python 3.12), `frontend` (nginx, static vanilla JS, proxies `/api` and `/ws`).
-- `GET /api/health` reports the AI mode: `claude` when `ANTHROPIC_API_KEY` is set, else `offline`.
-- Full schema in `backend/app/models/__init__.py` (users, courses, enrollments, documents, chunks with pgvector, questions, votes, clusters, materials, notifications, tutor messages, exercises, topic levels, topics, confusion signals, flashcards). Created via `create_all` on startup.
-- Auth: bcrypt + JWT bearer tokens (`/api/auth/login|register|me`). Course roles via enrollments (student / tutor / lecturer), join by course code.
-- Demo seed on first start: users `prof`, `tutor`, `anna`, `ben`, `chris` (password `demo`), course `IN0007 Algorithmen und Datenstrukturen` (join code `ADS2026`).
-- Frontend: login page with demo-user buttons, course list, join/create course.
-- Ingestion (`services/document_processor.py`): PDF (PyMuPDF), PPTX (python-pptx incl. speaker notes), TXT/MD. Page/slide numbers preserved per chunk; running headers/footers stripped; long pages split on paragraphs.
-- Embeddings (`services/embedding_service.py`): local feature-hashing (word/bigram/char-4-gram, 384 dims, DE/EN stopwords, light stemming). Offline and deterministic; stored in pgvector.
-- Style profile learned from slides (language, density, notation, key terms, PPTX template) and shown on the knowledge-base page.
-- PDF pages rendered to PNG on demand (`/api/documents/{id}/pages/{n}.png`), cached in storage.
-- Demo seed generates real files: 2 PDF lectures (Sortieren, Dynamische Programmierung), 1 PPTX lecture (Kürzeste Wege), Altklausur with solutions, graded exercise sheet (homework mode).
-- Frontend: `pages/course.html` knowledge base (upload, preview pages, homework toggle, delete, learned style).
-- LLM layer (`services/llm.py`): Claude `claude-opus-5-5` via official SDK, structured outputs (`beta.messages.parse`), server-side refusal fallback (`fallbacks="default"`), effort configurable. Returns `None` on any failure so every feature degrades to its offline path.
-- RAG tutor (`services/rag_service.py`): IDF-weighted query embedding + pgvector cosine, hybrid BM25 rerank, overview-slide penalty, IDF term-coverage gate for honest "nicht im Material". Answers cite `[S1]` with labels like "Folie 4, Vorlesung 6". Verifier agent (Claude) or lexical verifier (offline) checks every claim; Claude's corrected answer replaces unsupported ones.
-- Homework mode: graded assignments get hints only; the tutor points to the lecture slides the task needs instead of the task text.
-- Explanation styles: standard, simple, analogy, step-by-step, native language.
-- `GET /api/courses/{id}/search` ("Wo hat der Prof das gesagt?") jumps to slide/page.
-- Student UI `pages/student.html`: slide viewer (rendered PDF pages, PPTX as text, keyboard nav, search) and tutor chat (source chips open the cited slide, verification badge, "anonym an Lehrende senden" when not covered).
-- Questions (`api/routes/questions.py`): anonymous (author never serialized), upvote toggle, top/new/mine sorting, similar-question suggestions (upvote instead of duplicate), "Hier verstehe ich nichts" slide markers, immediate tutor answer attached to each question, staff can mark answered.
-- Real-time: WebSocket hub per course (`core/events.py`, `/ws/courses/{id}?token=`), events `question.created|voted|deleted`, `presence` for staff. Client→server message handlers pluggable via `ws.HANDLERS`.
-- Clustering (`services/clustering_service.py`): question embeddings are grounded in the course material (mixed with the attached/retrieved topic slide), so paraphrases about the same slide cluster even without shared words. Incremental assignment on every new question + on-demand average-linkage re-clustering. Each cluster maps to slide, chapter, learning goal (from the lecture's "Lernziele" slide), exam relevance (centroid vs. old-exam chunks) and priority (count + votes, urgency, exam relevance). Claude labels clusters (title, summary, learning goal, misconception) at sizes 2/3/5/8/...; offline uses slide heading + keywords.
-- Dashboard API + `pages/lecturer.html`: stat tiles, priority-ranked "Wo hängt der Kurs?", grouped-bar timeline (hover tooltip, table view), Verständnis-Heatmap per slide (markers + questions + live signals), cluster detail with all anonymous questions, mark addressed/reopen, live refresh via WebSocket.
-- Demo seed includes 9 questions with votes and 6 slide markers spread over the last week (memoization topic left free for the live demo).
-- Material agent (`services/agent_service.py`): from a cluster it gathers the questions, the mapped slide, related slides and old-exam tasks plus the style profile (language, Wir-Form, density, notation, typical titles, accent color) and drafts an explanatory slide, an exam-style exercise with 3 graduated hints, or a FAQ entry. Claude path uses structured outputs; offline drafts are assembled from the sources (hint 3 reveals only the start of the solution).
-- PPTX export (`services/export_service.py`) uses the lecturer's uploaded PPTX as template (layouts, fonts) or a 16:9 deck in the learned accent color; speaker notes carry the student questions and sources.
-- Lecturer UI: generate buttons in cluster detail, "Material & Freigaben" tab with slide preview in the lecturer's accent color, editor (title, bullets, example, notes, hints, solution), PPTX download.
-- Approval workflow: drafts are invisible to students (404). Publish/reject/unpublish by staff; publishing marks the cluster addressed and its questions answered, creates notifications (personal "Zu deiner Frage …" for askers) and pushes `material.published` live. Dashboard counts saved minutes.
-- Student UI: "Neues Material" feed (slide preview in lecturer accent color, exercises with hints/solution, FAQ, PPTX download), notification bell with live toast.
-- Backend linted/formatted with ruff (`backend/pyproject.toml`).
-- Exercise mode (`services/exercise_service.py`, tab "Üben"): practice topics = content slides with per-topic Klausurrelevanz (similarity to old-exam chunks) and the student's level. Difficulty follows an adaptive level (1–5): solved without hints → harder, solution needed → easier (applied once per exercise). Claude writes new exam-style tasks; offline: cloze on the slide's key terms (levels ≤2) or old-exam tasks (≥3). Graded homework is never a source. Hints 1–3 (Richtung, Methode, erster Schritt) are revealed one by one by the server; the solution is gated until all hints were used or an answer was checked. Grading by Claude (no solution leak) or term coverage offline.
-- Voice mode (`frontend/js/voice.js`, Web Speech API, no backend): mic dictation in tutor and exercises, 🔊 read-aloud per answer/exercise, hands-free "Sprechstunde" loop (listen → ask → speak → listen) that is interruptible (speech start or mic press cancels TTS). Needs Chrome/Edge for recognition.
-- Live signal (`services/live_service.py`, `/api/courses/{id}/live`, WS message `{"type":"confusion"}`): students press "😵 Ich bin raus" in the slide viewer (anonymous, 30 s cooldown, tied to the current slide). Lecturer "Live" tab: share of connected students confused in the last 2 min, per-minute chart, hottest slides of the last 10 min; signals also feed the heatmap.
-- Mock exam (`services/exam_service.py`, "📝 Probeklausur erzeugen"): tasks in the old exam's style and point scheme (Claude: new tasks weighted towards open problem clusters; offline: old-exam + non-graded exercise tasks). Each task is mapped to its lecture via retrieval, then to that lecture's best learning goal; Bloom level via operator verbs. Coverage matrix (learning goals × Bloom levels) flags uncovered goals.
-- Tutorial generator ("👥 Tutoriumsblatt der Woche"): one task per top open cluster (with misconception and tutor hints) plus a timed 90-minute run sheet.
-- Dialog modes (`services/dialog_service.py`, tab "Erklären & Prüfen"): Feynman mode – student explains, AI plays a confused peer asking about the most important missing key point, progress bar, final list of gaps/misconceptions with slide links. Oral exam – up to 4 examiner questions (slide + old-exam task), per-answer score and feedback, average and grade tendency. Both work with voice (mic + read-aloud). Claude in-character with structured outputs; offline via key-point coverage.
-- Local `backend/.venv` (gitignored) for IDE import resolution: `uv venv backend/.venv && uv pip install -r backend/requirements.txt`.
-- Learning tools (`services/learning_service.py`, tab "Lernplan"): cloze flashcards built automatically at ingestion from content slides, reviewed with SM-2 (again/hard/good/easy). Knowledge map: content slides as topics in lecture columns, prerequisite edges (consecutive slides + cross-lecture term mentions, or Claude), mastery from exercise level minus the student's own questions/markers; weak prerequisites of weak topics are flagged "Grundlage fehlt". Exam countdown: topics ranked by exam relevance × gap, weak foundations first, spread over the days until `course.exam_date` with reviews after 3 and 7 days and a mock exam on the last day.
-- Insights (`services/insights_service.py`, tab "Denkfehler & Digest"): misconceptions aggregated from Claude's cluster analysis, exercise topics where ≥50 % of attempts end without an own solution, and Feynman-mode findings. Weekly digest (top problems, misconceptions, pending approvals, published material, time saved) as JSON, email-ready HTML preview, and SMTP delivery when `SMTP_HOST` is configured (else 501).
-- Photo error analysis (`POST /api/exercises/{id}/photo`, "📷 Foto prüfen"): Claude vision transcribes the handwritten steps and names the first wrong step plus a hint, never the solution. Needs `ANTHROPIC_API_KEY` (offline: 503 with explanation).
-- Study groups (`/api/courses/{id}/study-groups`): explicit opt-in (privacy), matches opted-in peers by complementary topic mastery ("kann dir helfen bei" / "du kannst helfen bei"); opt-out removes visibility immediately.
-- Task variants (`services/variant_service.py`, "🔁 Varianten" in the materials tab): pick an old-exam/exercise task, get N variants with solution and grading scheme (Claude) or with perturbed data (distinct values, task numbers/labels/exponents untouched), original solution path and points split over sub-tasks (offline). Drafts go through the normal approval.
-- Recording transcripts: TXT/MD with `[mm:ss]`/`[hh:mm:ss]` markers are segmented into ~2-minute windows; search, tutor citations and sources read "Aufzeichnung VL 5, ab 6:20". Demo seed includes a self-written transcript of lecture 5.
-- Privacy (`/api/auth/me/export`, `DELETE /api/auth/me`, header menu "Meine Daten"): JSON export of everything stored about the user; account deletion keeps questions only as anonymous statistics (author link removed) and deletes chats, attempts, levels, votes, opt-ins.
-- Accessibility: header toggles for larger text (A+) and high contrast (◐), remembered per browser; visible keyboard focus; reduced motion honoured. Read-aloud and simple language come from the voice mode and tutor styles.
-- LMS integration (`api/routes/lti.py`): LTI 1.1 basic launch at `POST /api/lti/launch` (Moodle/ILIAS "External tool"). OAuth 1.0a HMAC-SHA1 signature check over the exact public URL (nginx forwards host:port and scheme), ±5 min timestamp window, nonce replay protection. Maps LMS user → LernLoop user (Instructor → lecturer, TA → tutor, else student) and `context_id` → course + enrollment, then signs the browser in via the URL fragment. Configure `LTI_CONSUMER_KEY` / `LTI_SHARED_SECRET` (+ `LTI_LAUNCH_URL` behind other proxies). LTI 1.3 would be the production successor.
-- Rate limits (`core/ratelimit.py`): per-user sliding window on LLM-backed endpoints (tutor 20/min, dialog 30/min, exercises 15/min, checks 20/min, photo 5/min, generation 10/min, questions 20/min) → 429 with Retry-After.
-- Tests: separate `lernloop_test` DB, recreated per run; hermetic against the local `.env` (`backend/tests/conftest.py`).
+### Students (`frontend/pages/student.html`)
 
-## Known limitations
+- **Folien**: rendered PDF pages, PPTX and transcripts as text, keyboard navigation, and semantic search ("Wo wurde das erklärt?") that also finds moments in lecture transcripts ("Aufzeichnung VL 5, ab 6:20"). Buttons for "😵 Ich bin raus", "🤔 Hier verstehe ich nichts" and asking about the current slide.
+- **KI-Tutor**:
+  - answers only from course material, with `[S1]` citations and source chips
+  - verifier badge; honest "nicht im Material" with an option to forward the question anonymously
+  - homework mode: hints only for graded tasks
+  - explanation styles: simple, analogy, step by step, native language
+  - voice "Sprechstunde" (interruptible), read-aloud
+- **Fragen**: anonymous questions with urgency, duplicate suggestions (upvote instead of re-asking), immediate tutor answer, live updates.
+- **Üben**:
+  - topics with Klausurrelevanz and the student's level, adaptive difficulty
+  - hints 1–3 revealed by the server one at a time; solution gated
+  - grading, dictation, "📷 Foto prüfen" (Claude vision)
+- **Erklären & Prüfen**: Feynman mode (confused peer, gap analysis) and oral exam simulator (scores, grade tendency), both with voice.
+- **Lernplan**:
+  - exam countdown plan with spaced reviews
+  - SM-2 flashcards built from the slides
+  - knowledge map with prerequisites and "Grundlage fehlt"
+  - opt-in study-group matching
+- **Neues Material**: approved material, notification bell with live toasts.
+- **Header**: larger text, high contrast, "Meine Daten" (JSON export, account deletion).
 
-- No `ANTHROPIC_API_KEY` configured locally, so the app runs in offline mode.
-- A local `.env` (gitignored) was created from `.env.example` with `LTI_SHARED_SECRET=demo-lti-secret` for the LTI demo.
+### Lecturers and tutors (`frontend/pages/lecturer.html`, `frontend/pages/course.html`)
+
+- **Dashboard**: stat tiles (including time saved), priority-ranked problem clusters (slide, exam relevance), questions per day, and a comprehension heatmap per slide.
+- **Problem-Cluster**: details with all anonymous questions, learning goal, misconception. Generate an explanatory slide, exercise or FAQ entry; mark a cluster as done; re-cluster.
+- **Live**: share of students currently lost, signals per minute, hottest slides.
+- **Denkfehler & Digest**: aggregated misconceptions and a weekly digest (HTML preview; SMTP if configured).
+- **Material & Freigaben**:
+  - drafts with preview in the lecturer's accent color and an editor
+  - publish, reject, unpublish
+  - PPTX export built on the lecturer's own template
+  - mock exam with a learning-goal × Bloom coverage matrix
+  - tutorial sheet with a run sheet
+  - task variants
+- **Knowledge Base**: upload PDF, PPTX, TXT or MD; page preview; homework toggle; learned style profile.
+
+### Platform
+
+- **Auth**: bcrypt + JWT. Course roles come from enrollments. Students never see question authors.
+- **Real time**: WebSocket hub per course (`/ws/courses/{id}`). Pushes new questions, votes, cluster changes, published material, presence and live signals.
+- **LTI 1.1 launch** (`POST /api/lti/launch`):
+  - OAuth1 HMAC-SHA1 signature over the exact URL, timestamp window, nonce replay check
+  - maps LMS user and course, then signs the browser in
+- **Rate limits**: per-user limits on LLM-backed endpoints; over the limit returns 429 with Retry-After.
+- **Privacy**: anonymous questions. Account deletion keeps questions only as unlinked statistics. Study-group matching is opt-in only.
+
+## Architecture map
+
+The system is a modular monolith (README §9).
+
+```text
+backend/app/
+  main.py                   app, lifespan (create_all + seed), routers
+  core/                     config, security (JWT), events (WebSocket hub), ratelimit
+  models/__init__.py        full SQLAlchemy schema (pgvector columns)
+  schemas/__init__.py       Pydantic request/response models
+  api/routes/               auth, courses, documents, tutor, questions, dashboard, materials,
+                            exercises, live, dialog, learning, peers, privacy, lti, ws, health
+  services/
+    llm.py                  Claude client (structured outputs, fallback to None)
+    embedding_service.py    local hashing embeddings, tokenizer, keywords
+    document_processor.py   PDF/PPTX/TXT/transcript extraction, chunking, style + accent color
+    rag_service.py          retrieval (IDF + BM25 rerank), tutor, verifier, homework mode
+    clustering_service.py   slide-grounded question clustering, priorities, exam relevance
+    agent_service.py        material agent (slide, exercise, FAQ), style brief
+    exam_service.py         mock exam, coverage matrix, tutorial sheet
+    variant_service.py      task variants
+    exercise_service.py     topics, adaptive levels, cloze, grading
+    dialog_service.py       Feynman mode, oral exam
+    learning_service.py     flashcards (SM-2), knowledge map, study plan
+    live_service.py         "Ich bin raus" signals
+    insights_service.py     misconceptions, weekly digest
+    peer_service.py         photo analysis, study groups
+    export_service.py       PPTX export
+  seed/                     demo content, PDF/PPTX generators, seeding
+backend/tests/              pytest suite (separate lernloop_test DB)
+frontend/                   index.html (login), pages/*.html, js/*.js, css/*.css, nginx.conf
+```
+
+## Quality
+
+- **Backend tests**: `docker compose exec backend pytest -q`
+  - 86 tests, all passing
+  - unit tests plus API integration tests against a real Postgres/pgvector
+  - the Claude paths are covered with a mocked LLM
+  - the tests ignore the local `.env` (always offline)
+- **Lint/format**: `cd backend && uvx ruff check . && uvx ruff format --check .` (config in `backend/pyproject.toml`). Both are clean.
+- **Browser end-to-end**: every user flow was checked in headless Chromium with screenshots. No console errors on a fresh seed. The flows checked were:
+  - tutor
+  - questions
+  - dashboard
+  - generate → publish → notify
+  - exercises
+  - voice controls
+  - live signal
+  - mock exam
+  - dialogs
+  - Lernplan
+  - LTI launch
+- **IDE support**: a local `backend/.venv` (gitignored) resolves imports: `uv venv backend/.venv && uv pip install -r backend/requirements.txt`.
+
+## Known limitations and next steps
+
+- **No API key yet**: there is no `ANTHROPIC_API_KEY` locally, so the app runs offline. With a key, every AI feature switches to Claude automatically. The Claude code paths are only tested with a mocked LLM; they have not run against the live API yet.
+- **Local `.env`**: it was created from `.env.example` with `LTI_SHARED_SECRET=demo-lti-secret` for the LTI demo. It is gitignored.
+- **Voice**: speech recognition needs Chrome or Edge (Web Speech API).
+- **Session token**: it is stored in `localStorage` and passed as `?token=` for images, downloads and WebSockets. That is fine for the hackathon; production should use httpOnly cookies.
+- **Single process**: the WebSocket hub and rate limiter run in memory, which is fine for the monolith. Scaling out needs Redis or Postgres pub/sub.
+- **Schema changes**: the schema is created with `create_all`, so there are no migrations. For production, add Alembic.
+- **LTI**: only 1.1. LTI 1.3 (OIDC + JWT) would be the production successor.
+- **Embeddings**: they are lexical (feature hashing, tuned with IDF, BM25 and slide grounding). A multilingual neural embedding model would improve recall on paraphrases with no shared words.
