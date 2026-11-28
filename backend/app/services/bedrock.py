@@ -14,6 +14,7 @@ import base64
 import copy
 import json
 import logging
+import os
 import re
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -50,6 +51,9 @@ _DROP_KEYS = {
 
 
 def has_credentials() -> bool:
+    """A Bedrock API key (bearer token) or any SigV4 credentials boto3 can find."""
+    if os.environ.get("AWS_BEARER_TOKEN_BEDROCK", "").strip():
+        return True  # boto3 uses it for bedrock-runtime, but get_credentials() does not report it
     try:
         return boto3.Session().get_credentials() is not None
     except BotoCoreError:
