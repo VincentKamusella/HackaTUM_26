@@ -14,6 +14,18 @@ os.environ["SEED_DEMO"] = "false"
 # Hermetic tests regardless of the local .env: deterministic offline mode, no mail, no LTI secret.
 os.environ["ANTHROPIC_API_KEY"] = ""
 os.environ["LLM_PROVIDER"] = "offline"  # never call a real model from tests, even with AWS credentials in .env
+for _var in (
+    "TUTOR_MODEL",
+    "ANALYST_MODEL",
+    "ASSISTANT_MODEL",
+    "RESEARCH_MODEL",
+    "DEFAULT_MODEL",
+    "OPENROUTER_API_KEY",
+    "AWS_BEARER_TOKEN_BEDROCK",
+    "AWS_ACCESS_KEY_ID",
+    "AWS_SECRET_ACCESS_KEY",
+):
+    os.environ.pop(_var, None)  # tests use the built-in model defaults and no real credentials
 os.environ["LTI_SHARED_SECRET"] = ""
 os.environ["SMTP_HOST"] = ""
 os.environ["STORAGE_DIR"] = "/tmp/lernloop-test-storage"

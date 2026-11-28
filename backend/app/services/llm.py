@@ -1,7 +1,8 @@
 """LLM access for every AI feature: provider choice, per-agent models and structured calls.
 
 Providers:
-- "bedrock": Amazon Bedrock via boto3 (see `bedrock.py`), with one model per agent role.
+- "bedrock": Amazon Bedrock via boto3 (see `bedrock.py`), with one model per agent role. A role whose model
+  is "openrouter:<model>" runs on OpenRouter instead (see `openrouter.py`).
 - "anthropic": the Claude API with `ANTHROPIC_API_KEY`, one model for everything.
 - None: offline. All AI features call `structured()` (or the harness loop) and fall back to deterministic
   offline logic when it returns None (no credentials, API error, refusal). This keeps the demo runnable
@@ -18,7 +19,7 @@ import anthropic
 from pydantic import BaseModel
 
 from app.core.config import get_settings
-from app.services import bedrock
+from app.services import bedrock, openrouter
 
 log = logging.getLogger(__name__)
 
@@ -44,12 +45,54 @@ def enabled() -> bool:
     return provider() is not None
 
 
+OPENROUTER = "openrouter:"
+
+
 def model_for(role: str) -> str:
     """The model an agent role runs on. The Claude API path uses one model for every role."""
     settings = get_settings()
     if provider() != "bedrock":
         return settings.llm_model
-    return getattr(settings, f"{role}_model", None) or settings.default_model
+    model = getattr(settings, f"{role}_model", None) or settings.default_model
+    if model.startswith(OPENROUTER) and not settings.openrouter_api_key:
+        log.warning("%s model %s needs OPENROUTER_API_KEY; using %s", role, model, settings.default_model)
+        return settings.default_model
+    return model
+
+
+async def complete[T: BaseModel](
+    role: str,
+    system: str,
+    prompt: str,
+    schema: type[T],
+    *,
+    effort: str | None = None,
+    max_tokens: int = 16000,
+    images: list[dict] | None = None,
+    tools: list | None = None,
+    on_tool=None,
+    max_steps: int = 0,
+    label: str = "",
+) -> T | None:
+    """Structured call (optionally a tool loop) on the role's Bedrock or OpenRouter model."""
+    model = model_for(role)
+    if model.startswith(OPENROUTER):
+        backend, message = openrouter.chat_structured, openrouter.user_message(prompt, images)
+        model = model.removeprefix(OPENROUTER)
+    else:
+        backend, message = bedrock.converse_structured, bedrock.user_message(prompt, images)
+    return await backend(
+        model,
+        system,
+        [message],
+        schema,
+        effort=effort,
+        max_tokens=max_tokens,
+        tools=tools,
+        on_tool=on_tool,
+        max_steps=max_steps,
+        label=label or role,
+    )
 
 
 def models() -> dict[str, str]:
@@ -104,13 +147,8 @@ async def structured[T: BaseModel](
         return None
     settings = get_settings()
     if provider() == "bedrock":
-        return await bedrock.converse_structured(
-            model_for(role),
-            system,
-            [bedrock.user_message(prompt, images)],
-            schema,
-            effort=effort or settings.llm_effort,
-            max_tokens=max_tokens,
+        return await complete(
+            role, system, prompt, schema, effort=effort or settings.llm_effort, max_tokens=max_tokens, images=images
         )
     content: list[dict] = [*(images or []), {"type": "text", "text": prompt}]
     try:

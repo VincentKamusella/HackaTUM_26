@@ -2,7 +2,7 @@
 
 Working name: **LernLoop**. The concept is in [README.md](README.md). This file describes what is built, how to run it and how to demo it.
 
-Last updated after iteration 30.
+Last updated after iteration 31.
 
 ## How to run
 
@@ -47,12 +47,16 @@ offline. `LLM_PROVIDER=bedrock|anthropic|offline` forces one.
 | Tutor agent (chatbot) | `TUTOR_MODEL` | `global.openai.gpt-6.2-sol` (GPT-6.2 Sol; from eu-west-1 only the global profile exists) |
 | Analysing agent and exam grader | `ANALYST_MODEL` | `eu.anthropic.claude-opus-5-5` (Claude Opus 5.5, EU profile) |
 | Teaching-assistant agent | `ASSISTANT_MODEL` | `eu.anthropic.claude-opus-5-5` |
-| Research agent | `RESEARCH_MODEL` | `eu.anthropic.claude-opus-5-5` |
+| Research agent | `RESEARCH_MODEL` | `openrouter:anthropic/claude-opus-5.5` (Claude Opus 5.5 via OpenRouter, needs `OPENROUTER_API_KEY`; without it the role falls back to `DEFAULT_MODEL`) |
 | Tutor verifier, study tools, photo analysis | `DEFAULT_MODEL` | `eu.anthropic.claude-opus-5-5` |
+
+Any `*_MODEL` can be set to `openrouter:<model id>` to run that agent on OpenRouter (`services/openrouter.py`, OpenAI-compatible Chat Completions with tools and strict `response_format`).
+
+**Hackathon account note.** The team's Bedrock key works only in `eu-west-1`, and the account policy `hackatum-student-bedrock-models` denies Opus, Sonnet and GPT-6.x. Among Claude/OpenAI models only `eu.anthropic.claude-haiku-5-5` is allowed. The local `.env` therefore runs the tutor, analysing and teaching-assistant agents on Haiku 5.5 and the research agent on OpenRouter.
 
 Credentials come from the default boto3 chain. Put them in `.env` so the backend container sees them:
 `AWS_BEARER_TOKEN_BEDROCK` (Bedrock API key) or `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` (`/ AWS_SESSION_TOKEN`).
-Then run `docker compose up -d --force-recreate backend`. Check the setup live with `docker compose exec backend python -m scripts.bedrock_smoke` (one call per agent model plus a tool call on the tutor model). Calls go through the Bedrock Converse API (`services/bedrock.py`):
+Then run `docker compose up -d --force-recreate backend`. Check the setup live with `docker compose exec backend python -m scripts.bedrock_smoke` (one call per agent model, Bedrock or OpenRouter, plus a tool call on the tutor model). Calls go through the Bedrock Converse API (`services/bedrock.py`):
 client-side tools for the agent loop, JSON-schema structured output (strict mode for OpenAI models; schema in the prompt
 if a model rejects it), Pydantic validation, and the offline policy on any error. The tutor's answers are checked
 by a different model (the verifier runs on `DEFAULT_MODEL`).
@@ -127,7 +131,8 @@ Offline, the diagnosis matches the typed steps against the typical mistakes stor
 | 27 | Documentation: README (adjusted concept, English) and this file | done |
 | 28 | Agent internals hidden: no staff view and no API for harness specs, traces or research notes | done |
 | 29 | Concept map down to atomic skills (DAG), focus-map UI, solution upload with error diagnosis and root-cause path, check questions close gaps, second course Thermodynamics I, research-bundle import (Claude), analysis agent with proposed map nodes, KaTeX formulas, "My focus" removed (app starts on the AI tutor) | done |
-| 30 | Amazon Bedrock backend: GPT-6.2 Sol for the tutor, Claude Opus 5.5 for the analysing, teaching-assistant and research agents | done |
+| 30 | Amazon Bedrock backend with per-agent models; Bedrock API key detection | done |
+| 31 | OpenRouter backend for single agents (`openrouter:` models); research agent on Claude Opus 5.5 via OpenRouter, other agents on Haiku 5.5 under the hackathon account policy | done |
 
 ## Features by role
 
@@ -224,6 +229,7 @@ backend/app/
   services/
     llm.py                  provider choice, per-agent models, single structured call (verifier, dialogs, photo, …)
     bedrock.py              Amazon Bedrock Converse API: tool loop, strict JSON schema, schema-in-prompt fallback
+    openrouter.py           OpenRouter Chat Completions: same contract, for roles set to openrouter:<model>
     embedding_service.py    local hashing embeddings, tokenizer (EN/DE), keywords
     document_processor.py   PDF/PPTX/TXT/transcript extraction, chunking, style + accent colour
     rag_service.py          retrieval (IDF, BM25 rerank, query expansion), coverage gate, lexical verification
@@ -247,7 +253,7 @@ frontend/
 - **Backend tests**: `docker compose exec backend pytest -q`.
   - 118 tests, all passing (13 for the concept map: spec validation, three learner paths, closing a gap, staff counts, offline 503s).
   - Unit and API tests against a real Postgres/pgvector.
-  - The model paths are covered with a simulated harness loop (`fake_claude` fixture). Two tests drive the real tool-use loops (Claude API and Bedrock Converse) against scripted fake clients; `test_bedrock.py` also covers per-agent routing, strict schemas and the output-format fallback.
+  - The model paths are covered with a simulated harness loop (`fake_claude` fixture). Two tests drive the real tool-use loops (Claude API and Bedrock Converse) against scripted fake clients; `test_bedrock.py` also covers per-agent routing, strict schemas, the output-format fallback and the OpenRouter tool loop (mocked HTTP).
   - The tests ignore the local `.env` and always run offline (`LLM_PROVIDER=offline`).
 - **Lint/format**: `cd backend && uvx ruff check . && uvx ruff format --check .`. Both are clean.
 - **Browser end-to-end**: headless Chromium on a freshly seeded database, with screenshots, no console errors. Flows checked:
@@ -263,8 +269,8 @@ frontend/
 ## Known limitations and next steps
 
 - **No live model run yet**:
-  - Locally everything runs offline until AWS credentials are in `.env`.
-  - With credentials, every agent switches to its Bedrock model automatically.
+  - Live-checked: the Bedrock key, Haiku 5.5 structured output and the tutor tool loop work (`scripts.bedrock_smoke`).
+  - The OpenRouter path is tested with mocked HTTP only until `OPENROUTER_API_KEY` is set.
   - The Bedrock and Claude API paths are tested only with simulated responses; they have not run against the live services. GPT-6.2 Sol's client-side tool calling on Converse is not confirmed by the AWS model card; if it fails, the tutor falls back to its offline policy (see the backend log).
 - **Gap detection offline** is heuristic: confusion words, repeated questions, key terms and numbers of the official solution. It can over- or under-report. Students can mark problems as solved or reopen them.
 - **Exam parsing** expects the "Task N: … (P points)" / "a) …" / "Solution a): …" layout of the seeded exam. Other layouts need Claude or a manual edit.

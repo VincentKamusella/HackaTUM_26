@@ -108,7 +108,7 @@ Browser ── nginx (static frontend, proxies /api and /ws) ── FastAPI ─�
                                                               │
                                                               ├── agents/      harness + tutor, research, analyst, assistant
                                                               ├── services/    retrieval, clustering, exam practice, generation, learning tools
-                                                              └── Amazon Bedrock (GPT-6.2 Sol, Claude Opus 5.5) or Claude API
+                                                              └── Amazon Bedrock / OpenRouter (per-agent models) or Claude API
                                                                   (optional; every agent has an offline policy)
 ```
 
@@ -119,7 +119,7 @@ Browser ── nginx (static frontend, proxies /api and /ws) ── FastAPI ─�
 - A coverage gate decides when the material does not cover a question.
 - Every chunk keeps its document, page or slide, and recording timestamp.
 
-**Models.** Each agent runs on its own model through Amazon Bedrock: the tutor (chatbot) on OpenAI GPT-6.2 Sol, and the analysing, teaching-assistant and research agents on Claude Opus 5.5. A different model checks the tutor's answers. The Claude API with a single model is the alternative.
+**Models.** Each agent runs on its own model, configured per agent: Amazon Bedrock (target: GPT-6.2 Sol for the tutor, Claude Opus 5.5 for the analysing and teaching-assistant agents; under the hackathon account policy currently Claude Haiku 5.5) and OpenRouter for the research agent (Claude Opus 5.5). The Claude API with a single model is the alternative.
 
 **Agent harness** (`backend/app/agents/harness.py`). With model access, an agent runs a tool-use loop with structured output (Bedrock Converse API or Claude Messages API). Without a key, or when the API fails, the agent's offline policy produces the same output type deterministically. Guardrails run in both cases, and each run is stored as a trace in the database. Agent internals (specs, traces, research notes) are not exposed in the UI or the API; staff only see the agents' results.
 

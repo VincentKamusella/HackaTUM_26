@@ -149,11 +149,15 @@ def _rejects_output_format(exc: ClientError) -> bool:
     )
 
 
-def _parse[T: BaseModel](message: dict, schema: type[T]) -> T:
-    text = "".join(block.get("text", "") for block in message.get("content", []))
+def parse_json[T: BaseModel](text: str, schema: type[T]) -> T:
+    """Validate a model's JSON reply (tolerates code fences and surrounding prose)."""
     text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip())
     start, end = text.find("{"), text.rfind("}")
     return schema.model_validate_json(text[start : end + 1] if start >= 0 else text)
+
+
+def _parse[T: BaseModel](message: dict, schema: type[T]) -> T:
+    return parse_json("".join(block.get("text", "") for block in message.get("content", [])), schema)
 
 
 async def converse_structured[T: BaseModel](

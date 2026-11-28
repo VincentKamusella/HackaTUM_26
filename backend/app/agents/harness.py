@@ -26,7 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.models import AgentRun, Course
-from app.services import bedrock, llm
+from app.services import llm
 
 log = logging.getLogger(__name__)
 
@@ -146,10 +146,10 @@ async def _model_loop[T: BaseModel](
             text, _ = await _tool_result(ctx, name, args)
             return text
 
-        return await bedrock.converse_structured(
-            llm.model_for(spec.name),
+        return await llm.complete(
+            spec.name,
             spec.system,
-            [bedrock.user_message(prompt)],
+            prompt,
             output,
             effort=spec.effort,
             tools=spec.tools,

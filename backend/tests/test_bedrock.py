@@ -1,7 +1,8 @@
-"""Amazon Bedrock backend: per-agent model routing, strict schemas and the Converse tool loop (no network)."""
+"""Model backends: per-agent routing, strict schemas, the Bedrock Converse and OpenRouter tool loops (no network)."""
 
 import json
 
+import httpx
 from botocore.exceptions import ClientError
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -12,7 +13,9 @@ from app.agents.tools import SEARCH_LECTURE
 from app.core.config import get_settings
 from app.database.connection import SessionLocal
 from app.models import Course
-from app.services import bedrock, llm
+from app.services import bedrock, llm, openrouter
+
+REAL_CLIENT = httpx.AsyncClient
 
 
 class Item(BaseModel):
@@ -57,7 +60,8 @@ def test_each_agent_has_its_own_bedrock_model(monkeypatch):
     settings = get_settings()
     assert llm.model_for("tutor") == settings.tutor_model == "global.openai.gpt-6.2-sol"
     assert llm.model_for("analyst") == llm.model_for("assistant") == "eu.anthropic.claude-opus-5-5"
-    assert llm.model_for("research") == settings.research_model
+    assert settings.research_model == "openrouter:anthropic/claude-opus-5.5"
+    assert llm.model_for("research") == settings.default_model  # no OPENROUTER_API_KEY in tests
     assert llm.model_for("something-else") == settings.default_model
 
 
@@ -140,3 +144,61 @@ async def test_harness_runs_tool_loop_on_the_agents_bedrock_model(monkeypatch):
         assert tool_result["toolUseId"] == "t1" and "[S1]" in tool_result["content"][0]["text"]
         assert ctx.steps[0]["tool"] == "search_lecture"
         await db.rollback()
+
+
+def openrouter_role(monkeypatch, role: str, replies: list) -> list:
+    """Route `role` to OpenRouter and answer its HTTP calls with scripted Chat Completions replies."""
+    use_bedrock(monkeypatch)
+    openrouter._prompt_schema_models.clear()
+    settings = get_settings()
+    monkeypatch.setattr(settings, "openrouter_api_key", "test-key")
+    monkeypatch.setattr(settings, f"{role}_model", "openrouter:anthropic/claude-opus-5.5")
+    requests = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        requests.append(json.loads(request.content))
+        status, body = replies[len(requests) - 1]
+        return httpx.Response(status, json=body)
+
+    monkeypatch.setattr(
+        openrouter.httpx, "AsyncClient", lambda **kw: REAL_CLIENT(transport=httpx.MockTransport(handle), **kw)
+    )
+    return requests
+
+
+def chat(content: str | None = None, tool_calls: list | None = None, finish: str = "stop") -> tuple[int, dict]:
+    message = {"role": "assistant", "content": content, **({"tool_calls": tool_calls} if tool_calls else {})}
+    return 200, {"choices": [{"message": message, "finish_reason": finish}]}
+
+
+async def test_research_agent_runs_tool_loop_on_openrouter(monkeypatch):
+    call = {"id": "c1", "type": "function", "function": {"name": "search_lecture", "arguments": '{"query": "pivot"}'}}
+    requests = openrouter_role(
+        monkeypatch, "research", [chat(tool_calls=[call], finish="tool_calls"), chat('{"text": "note", "items": []}')]
+    )
+    spec = AgentSpec("research", "Research", "test", "sys", [SEARCH_LECTURE], [], max_steps=2)
+
+    async def never(_):
+        raise AssertionError("offline policy must not run")
+
+    async with SessionLocal() as db:
+        ctx = RunContext(db=db, course=await db.scalar(select(Course).limit(1)))
+        result = await harness.run(spec, ctx, task="t", prompt="p", output=Out, offline=never)
+        assert result.engine == "llm" and result.output.text == "note"
+        first, second = requests
+        assert first["model"] == "anthropic/claude-opus-5.5" and first["messages"][0]["role"] == "system"
+        assert first["tools"][0]["function"]["name"] == "search_lecture"
+        assert first["response_format"]["json_schema"]["strict"] is True
+        tool_msg = second["messages"][-1]
+        assert tool_msg["role"] == "tool" and tool_msg["tool_call_id"] == "c1" and "[S1]" in tool_msg["content"]
+        await db.rollback()
+
+
+async def test_openrouter_falls_back_to_schema_in_prompt_and_reports_errors(monkeypatch):
+    rejected = (400, {"error": {"message": "response_format json_schema is not supported by this model"}})
+    requests = openrouter_role(monkeypatch, "research", [rejected, chat('Sure: {"text": "x"}')])
+    assert (await llm.structured("sys", "p", Out, role="research")).text == "x"
+    assert "response_format" not in requests[1] and "JSON schema" in requests[1]["messages"][0]["content"]
+
+    openrouter_role(monkeypatch, "research", [(401, {"error": {"message": "No auth credentials found"}})])
+    assert await llm.structured("sys", "p", Out, role="research") is None

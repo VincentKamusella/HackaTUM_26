@@ -28,8 +28,11 @@ class Settings(BaseSettings):
     tutor_model: str = "global.openai.gpt-6.2-sol"  # the student chatbot
     analyst_model: str = "eu.anthropic.claude-opus-5-5"  # analysing agent and exam grader
     assistant_model: str = "eu.anthropic.claude-opus-5-5"  # teaching-assistant agent
-    research_model: str = "eu.anthropic.claude-opus-5-5"  # research agent
+    research_model: str = "openrouter:anthropic/claude-opus-5.5"  # research agent (via OpenRouter)
     default_model: str = "eu.anthropic.claude-opus-5-5"  # verifier and study tools
+    # Any *_MODEL may instead be "openrouter:<model id>" (e.g. openrouter:anthropic/claude-opus-5.5);
+    # without OPENROUTER_API_KEY such a role falls back to DEFAULT_MODEL.
+    openrouter_api_key: str = ""
     embedding_dim: int = 384
     stt_model: str = "base"  # faster-whisper model for the mic buttons (tiny | base | small)
 
