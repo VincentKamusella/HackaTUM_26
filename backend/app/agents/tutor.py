@@ -243,7 +243,8 @@ async def _offline(ctx: RunContext, question: str, style: str, persona: str) -> 
         parts.append(f"**📌 Your focus:** {earlier} – let's make sure it sticks this time.")
     parts.append(PERSONAS[persona]["intro"])
 
-    shown = hits[:1] if style in ("simple", "deeper") else hits[:3]
+    lecture = [h for h in hits if h.kind not in ("exam", "exercise")] or hits  # task statements explain nothing
+    shown = lecture[:1] if style in ("simple", "deeper") else lecture[:3]
     for hit in shown:
         lines = _best_lines(hit, query_tokens, limit=2 if style == "simple" else 3)
         parts.append(f"**{hit.label}**" if hit.kind == "recording" else f"**{hit.label} – {hit.heading}**")

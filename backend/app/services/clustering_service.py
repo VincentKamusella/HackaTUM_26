@@ -67,7 +67,7 @@ async def _members(db: AsyncSession, cluster_id: int) -> list[Question]:
     return list((await db.scalars(select(Question).where(Question.cluster_id == cluster_id))).all())
 
 
-EXAM_SIMILARITY_FULL = 0.3  # centroid-to-exam-chunk similarity that counts as fully exam relevant
+EXAM_SIMILARITY_FULL = 0.45  # centroid-to-exam-chunk similarity that counts as fully exam relevant
 
 
 async def _exam_relevance(db: AsyncSession, course_id: int, centroid: list[float]) -> float:
@@ -172,10 +172,14 @@ async def refresh_cluster(db: AsyncSession, course: Course, cluster: Cluster, *,
     if attached:
         cluster.document_id, cluster.page = max(set(attached), key=attached.count)
     else:
-        hits = await retrieve(db, course.id, " ".join(q.text for q in members[:10]), k=4, kinds=["slides", "script"])
+        query = " ".join(q.text for q in members[:10])
+        hits = relevant_hits(  # out-of-scope questions stay unmapped instead of landing on a random slide
+            query,
+            await retrieve(db, course.id, query, k=4, kinds=["slides", "script"]),
+            await course_idf(db, course.id),
+        )
         topic = best_topic_hit(hits)
-        if topic:
-            cluster.document_id, cluster.page = topic.document_id, topic.page
+        cluster.document_id, cluster.page = (topic.document_id, topic.page) if topic else (None, None)
     if cluster.document_id:
         doc = await db.get(Document, cluster.document_id)
         cluster.chapter = doc.title if doc else ""

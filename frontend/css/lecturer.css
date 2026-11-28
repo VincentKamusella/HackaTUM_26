@@ -1,4 +1,4 @@
-/* Lecturer-specific styles: knowledge base, dashboard */
+/* Staff views: knowledge base, overview charts, clusters, inbox, live, agents */
 .page-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
 .page-thumb { margin: 0; }
 .page-thumb img { width: 100%; border-radius: 8px; border: 1px solid var(--border); display: block; }
@@ -61,7 +61,7 @@ table.data th, table.data td { text-align: left; padding: 4px 6px; border-bottom
 .cluster-title { font-weight: 700; }
 .priority-bar { height: 6px; border-radius: 3px; background: var(--surface-2); margin-top: 6px; overflow: hidden; }
 .priority-bar > span { display: block; height: 100%; border-radius: 3px; background: var(--primary); }
-.cluster-layout { display: grid; gap: 16px; grid-template-columns: 340px 1fr; align-items: start; }
+.cluster-layout { display: grid; gap: 16px; grid-template-columns: 360px minmax(0, 1fr); align-items: start; }
 @media (max-width: 860px) { .cluster-layout { grid-template-columns: 1fr; } }
 .cluster-item.active .cluster-title { color: var(--primary); }
 .kv { display: grid; grid-template-columns: 150px 1fr; gap: 6px 12px; font-size: 14px; margin: 12px 0; }
@@ -79,3 +79,32 @@ table.data th, table.data td { text-align: left; padding: 4px 6px; border-bottom
 table.coverage td.cell { text-align: center; min-width: 70px; }
 table.coverage tr.gap td:first-child { color: var(--warn); }
 .digest-frame { width: 100%; height: 420px; border: 1px solid var(--border); border-radius: 8px; background: #fff; }
+
+.cluster-item { padding: 12px !important; border-radius: 11px; border-bottom: none !important; margin-bottom: 4px; }
+.cluster-item:hover { background: var(--surface-2); }
+.cluster-item.active { background: var(--primary-soft); }
+.cluster-item.muted { opacity: .6; }
+.digest-frame { width: 100%; height: 440px; border: 1px solid var(--border); border-radius: 10px; background: #fff; }
+
+/* Student problem overview (anonymous) */
+.topic-row { display: grid; grid-template-columns: minmax(0, 1fr) 140px; gap: 6px 16px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+.topic-row:last-child { border-bottom: none; }
+.topic-row .examples { grid-column: 1 / -1; font-size: 13px; color: var(--muted); }
+.topic-row .examples li { margin: 2px 0; }
+.bar-cell { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; }
+.bar-cell .meter { flex: 1; }
+
+/* Inbox */
+.inbox-item { border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; margin-bottom: 10px; background: var(--surface); }
+.inbox-item.answered { opacity: .75; }
+.inbox-item textarea { min-height: 70px; margin-top: 8px; }
+
+/* Agents */
+.agent-card { border: 1px solid var(--border); border-radius: 14px; padding: 18px; background: var(--surface); box-shadow: var(--shadow-sm); }
+.agent-card h3 { display: flex; align-items: center; gap: 8px; }
+.agent-card .icon { color: var(--primary); }
+.agent-card ul { padding-left: 18px; margin: 6px 0; font-size: 13.5px; }
+.agent-card .label { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 700; margin-top: 10px; }
+.run-row td { vertical-align: top; }
+.run-steps { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+table.data th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }

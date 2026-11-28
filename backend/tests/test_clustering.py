@@ -114,3 +114,10 @@ async def test_assistant_labels_cluster(client, student, prof, course_id, fake_c
     cluster = (await client.get(f"/api/clusters/{q['cluster_id']}", headers=prof)).json()
     assert cluster["title"] == "Dijkstra & negative edges according to a student"  # anonymity guardrail
     assert cluster["misconception"] == "Dijkstra always works"
+
+
+async def test_out_of_scope_question_stays_unmapped(client, student, prof, course_id):
+    q = await ask(client, student, course_id, "How do I bake sourdough bread in the oven?")
+    cluster = (await client.get(f"/api/clusters/{q['cluster_id']}", headers=prof)).json()
+    assert cluster["reference"] is None and cluster["document_id"] is None  # not pinned to a random slide
+    assert "bread" in cluster["title"].lower() or "sourdough" in cluster["title"].lower()

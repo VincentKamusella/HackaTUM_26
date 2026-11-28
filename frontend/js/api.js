@@ -20,7 +20,7 @@ async function api(path, { method = "GET", body, form, raw } = {}) {
   if (res.status === 401 && !path.startsWith("/auth/login")) {
     try { localStorage.removeItem("token"); } catch {}
     window.location.href = "/index.html";
-    throw new Error("Nicht angemeldet");
+    throw new Error("Not signed in");
   }
   if (!res.ok) {
     let detail = res.statusText;

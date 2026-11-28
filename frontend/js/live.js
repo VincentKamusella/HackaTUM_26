@@ -1,4 +1,4 @@
-// Lecturer live view: "Ich bin raus" signals in real time.
+// Live view: "I'm lost" signals in real time.
 const Live = {
   course: null,
 
@@ -19,18 +19,18 @@ const Live = {
       <div class="gauge ${level}">
         <div class="gauge-value">${pct}<span>%</span></div>
         <div class="gauge-bar"><span style="width:${Math.max(2, pct)}%"></span></div>
-        <div class="small muted">${state.confused_now} ${state.confused_now === 1 ? "Person ist" : "Personen sind"} raus ·
-          ${Math.max(0, state.online - 1)} verbunden</div>
-        ${pct >= 30 ? `<p class="badge danger" style="margin-top:8px">⚠️ Viele kommen nicht mehr mit – kurz wiederholen?</p>` : ""}
+        <div class="small muted">${plural(state.confused_now, "person is", "people are")} lost ·
+          ${Math.max(0, state.online - 1)} connected</div>
+        ${pct >= 30 ? `<p class="badge danger" style="margin-top:8px">⚠️ Many can no longer follow – repeat briefly?</p>` : ""}
       </div>`;
     this.chart(state.per_minute);
     const hot = document.getElementById("live-hot");
     hot.innerHTML = state.hot_slides.length ? state.hot_slides.map((s) => `
       <figure class="page-thumb">
-        <img src="/api/documents/${s.document_id}/pages/${s.page}.png?token=${getToken()}" alt="Folie ${s.page}"
-             onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'page-text',textContent:'Folie ${s.page}'}))">
-        <figcaption class="small"><strong>${s.count}×</strong> Folie ${s.page}: ${esc(s.heading)}</figcaption>
-      </figure>`).join("") : `<p class="empty">Gerade keine Signale.</p>`;
+        <img src="/api/documents/${s.document_id}/pages/${s.page}.png?token=${getToken()}" alt="Slide ${s.page}"
+             onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'page-text',textContent:'Slide ${s.page}'}))">
+        <figcaption class="small"><strong>${s.count}×</strong> slide ${s.page}: ${esc(s.heading)}</figcaption>
+      </figure>`).join("") : `<p class="empty">No signals right now.</p>`;
   },
 
   chart(values) {
@@ -39,7 +39,7 @@ const Live = {
     const innerW = W - pad.l - pad.r, innerH = H - pad.t - pad.b;
     const slot = innerW / values.length, bw = Math.max(2, slot - 3);
     const y = (v) => pad.t + innerH - (v / max) * innerH;
-    let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Ich-bin-raus-Signale pro Minute">`;
+    let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="I'm lost signals per minute">`;
     [0, max / 2, max].forEach((t) => {
       svg += `<line class="gridline" x1="${pad.l}" x2="${W - pad.r}" y1="${y(t)}" y2="${y(t)}"/>
         <g class="axis"><text x="${pad.l - 5}" y="${y(t) + 4}" text-anchor="end">${t}</text></g>`;
@@ -48,10 +48,10 @@ const Live = {
       const x = pad.l + i * slot + 1.5;
       if (v > 0) {
         const top = y(v), r = Math.min(3, bw / 2, y(0) - top);
-        svg += `<path d="M${x},${y(0)} V${top + r} Q${x},${top} ${x + r},${top} H${x + bw - r} Q${x + bw},${top} ${x + bw},${top + r} V${y(0)} Z" fill="var(--series-1)"><title>vor ${values.length - i} Min.: ${v}</title></path>`;
+        svg += `<path d="M${x},${y(0)} V${top + r} Q${x},${top} ${x + r},${top} H${x + bw - r} Q${x + bw},${top} ${x + bw},${top + r} V${y(0)} Z" fill="var(--series-1)"><title>${values.length - i} min ago: ${v}</title></path>`;
       }
     });
-    svg += `<g class="axis"><text x="${pad.l}" y="${H - 4}">−30 Min.</text><text x="${W - pad.r}" y="${H - 4}" text-anchor="end">jetzt</text></g></svg>`;
+    svg += `<g class="axis"><text x="${pad.l}" y="${H - 4}">−30 min</text><text x="${W - pad.r}" y="${H - 4}" text-anchor="end">now</text></g></svg>`;
     document.getElementById("live-chart").innerHTML = svg;
   },
 };

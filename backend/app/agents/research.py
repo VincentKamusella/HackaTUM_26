@@ -24,8 +24,8 @@ from app.agents.tools import (
     sources,
 )
 from app.models import Course, ResearchNote
-from app.services.agent_service import split_task
 from app.services.embedding_service import embed, tokenize
+from app.services.exam_practice import parse_task
 from app.services.rag_service import course_idf, retrieve
 
 
@@ -189,7 +189,7 @@ async def _offline(ctx: RunContext, topic: str) -> ResearchDraft:
         support, refs = "", [ref[main.chunk_id]]
         best_overlap = 1
         for h in hits:
-            if h.chunk_id == main.chunk_id or h.kind in ("exam", "exercise"):
+            if h.chunk_id == main.chunk_id or h.kind in ("exam", "exercise") or h.is_overview:
                 continue
             for sentence in _transcript_sentences(h.text) if h.kind == "recording" else _lines(h.text):
                 overlap = len(line_terms & set(tokenize(sentence)))
@@ -208,19 +208,23 @@ async def _offline(ctx: RunContext, topic: str) -> ResearchDraft:
                 quotes.append(Quote(quote=sentence, source_ref=ref[h.chunk_id]))
 
     example = None
-    task = next((h for h in hits if h.kind == "exam" and len(terms & set(tokenize(h.text))) >= 1), None)
-    if task:
-        statement, solution = split_task(task)
-        steps = [s.split(":", 1)[-1].strip() for s in solution]
-        if statement and steps:
-            example = Example(problem="\n".join(statement[:3]), steps=steps[:4], source_refs=[ref[task.chunk_id]])
+    for task_hit in (h for h in hits if h.kind == "exam"):
+        task = parse_task(task_hit.heading, task_hit.text)
+        if not task:
+            continue
+        # the subtask that is about this topic, with its official solution
+        part = max(task["parts"], key=lambda p: len(terms & set(tokenize(p["text"] + " " + p["solution"]))))
+        if part["solution"] and terms & set(tokenize(part["text"] + " " + part["solution"])):
+            problem = f"{task['preamble']}\n{part['label']}) {part['text']}".strip()
+            example = Example(problem=problem, steps=[part["solution"]], source_refs=[ref[task_hit.chunk_id]])
+            break
 
     pitfalls = []
     mistakes = await retrieve(ctx.db, ctx.course.id, f"typical mistakes {topic}", k=3, kinds=["slides", "recording"])
     register(ctx, mistakes)
     hits = sources(ctx)
     ref = {h.chunk_id: f"S{i}" for i, h in enumerate(hits, 1)}
-    for h in hits:
+    for h in (h for h in hits if h.kind in ("slides", "script", "recording")):  # warnings come from the lecture
         for line in _lines(h.text) if h.kind != "recording" else _transcript_sentences(h.text):
             known = {p.text for p in pitfalls} | {q.quote for q in quotes}
             if PITFALL_WORDS.search(line) and terms & set(tokenize(line)) and len(pitfalls) < 3 and line not in known:

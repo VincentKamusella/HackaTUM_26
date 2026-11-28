@@ -1,21 +1,23 @@
-// Notification bell for students: "Der Prof hat neues Material zu deiner Frage freigegeben".
+// Notification bell: approved material and replies from the teaching team.
 const Notifications = {
   courseId: null,
-  onOpen: null,
+  handlers: {},
 
-  init(courseId, { onOpen } = {}) {
+  init(courseId, handlers = {}) {
     this.courseId = courseId;
-    this.onOpen = onOpen;
-    const slot = document.getElementById("notif-slot");
-    slot.innerHTML = `
+    this.handlers = handlers;
+    document.getElementById("notif-slot").innerHTML = `
       <span class="notif">
-        <button class="btn ghost small" id="notif-btn" aria-label="Benachrichtigungen">🔔 <span class="badge danger hidden" id="notif-count"></span></button>
-        <div class="notif-panel card hidden" id="notif-panel"></div>
+        <button class="btn secondary small" id="notif-btn" aria-label="Notifications">${icon("bell")}<span class="dot-count hidden" id="notif-count"></span></button>
+        <div class="card popover hidden" id="notif-panel"></div>
       </span>`;
     document.getElementById("notif-btn").onclick = () => this.toggle();
     document.getElementById("notif-panel").addEventListener("click", (ev) => {
-      const item = ev.target.closest("[data-material]");
-      if (item && this.onOpen) { this.onOpen(Number(item.dataset.material)); this.toggle(false); }
+      const item = ev.target.closest("[data-note]");
+      if (!item) return;
+      if (item.dataset.question) this.handlers.onQuestion?.(Number(item.dataset.question));
+      else if (item.dataset.material) this.handlers.onMaterial?.(Number(item.dataset.material));
+      this.toggle(false);
     });
     this.refresh();
   },
@@ -27,9 +29,9 @@ const Notifications = {
     count.textContent = unread;
     count.classList.toggle("hidden", !unread);
     document.getElementById("notif-panel").innerHTML = list.length ? `<ul class="list">${list.slice(0, 12).map((n) => `
-      <li data-material="${n.material_id ?? ""}" class="${n.read ? "muted" : ""}" style="cursor:pointer">
-        <div class="small">${esc(n.text)}</div><div class="small muted">${fmtDate(n.created_at)}</div></li>`).join("")}</ul>`
-      : `<p class="empty small">Keine Benachrichtigungen.</p>`;
+      <li data-note data-material="${n.material_id ?? ""}" data-question="${n.question_id ?? ""}" class="${n.read ? "muted" : ""}" style="cursor:pointer">
+        <div class="small">${n.question_id ? "💬 " : "✨ "}${esc(n.text)}</div><div class="tiny muted">${fmtDate(n.created_at)}</div></li>`).join("")}</ul>`
+      : `<p class="empty small">No notifications.</p>`;
   },
 
   async toggle(force) {

@@ -1,125 +1,171 @@
 <!doctype html>
-<html lang="de">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Dashboard · LernLoop</title>
+  <title>LernLoop</title>
   <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="/css/student.css">
   <link rel="stylesheet" href="/css/lecturer.css">
 </head>
-<body>
-  <header class="app-header"></header>
-  <main class="container">
-    <nav class="tabs" data-group="lecturer">
-      <button class="tab active" data-panel="panel-dashboard">Dashboard</button>
-      <button class="tab" data-panel="panel-clusters">Problem-Cluster</button>
-      <button class="tab" data-panel="panel-live">Live</button>
-      <button class="tab" data-panel="panel-insights">Denkfehler &amp; Digest</button>
-      <button class="tab" data-panel="panel-materials">Material &amp; Freigaben <span class="badge warn hidden" id="pending-count"></span></button>
-    </nav>
+<body class="app">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="scrim" id="scrim"></div>
+  <div class="main">
+    <header class="topbar">
+      <button class="btn ghost icon-only menu-btn" id="menu-btn" aria-label="Menu"><svg class="icon" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+      <div><h1 id="view-title"></h1><div class="subtitle" id="view-subtitle"></div></div>
+      <span class="spacer"></span>
+      <span class="badge" id="engine-badge"></span>
+    </header>
 
-    <section class="tab-panel active" id="panel-dashboard" data-group="lecturer">
-      <div class="grid grid-4" id="stats"></div>
-      <div class="grid grid-2" style="margin-top:16px;align-items:start">
-        <section class="card">
-          <div class="row between">
-            <h3>Wo hängt der Kurs gerade?</h3>
-            <button class="btn ghost small" id="recluster" title="Alle Fragen neu gruppieren">Neu clustern</button>
-          </div>
-          <ul class="list" id="top-clusters"></ul>
-        </section>
-        <section class="card viz-root">
-          <h3>Fragen pro Tag</h3>
-          <div class="legend" id="timeline-legend"></div>
-          <div id="timeline" class="chart"></div>
-          <details class="small"><summary class="muted">Als Tabelle</summary><div id="timeline-table"></div></details>
-        </section>
-      </div>
-      <section class="card viz-root" style="margin-top:16px">
-        <div class="row between">
-          <h3>Verständnis-Heatmap</h3>
-          <span class="small muted">Markierungen „Hier verstehe ich nichts“, Fragen und Live-Signale pro Folie</span>
+    <main class="content">
+      <!-- Overview -->
+      <section class="view" id="view-overview">
+        <div class="grid grid-6" id="stats"></div>
+        <div class="grid grid-2" style="margin-top:16px;align-items:start">
+          <section class="card viz-root">
+            <div class="card-head"><h3>Occurring student problems</h3><span class="small muted">anonymous · from the analysing agent</span></div>
+            <p class="hint-text">How many students currently have an open gap or misconception per topic. No names, ever.</p>
+            <div id="problem-overview"></div>
+          </section>
+          <section class="card">
+            <div class="card-head"><h3>Where is the course stuck?</h3>
+              <button class="btn ghost small" id="recluster" title="Regroup all questions">Re-cluster</button></div>
+            <p class="hint-text">Problem clusters from private questions and board comments, ranked by size, urgency and exam relevance.</p>
+            <ul class="list" id="top-clusters"></ul>
+          </section>
         </div>
-        <div id="heatmap"></div>
+        <div class="grid grid-2" style="margin-top:16px;align-items:start">
+          <section class="card viz-root">
+            <div class="card-head"><h3>Questions per day</h3></div>
+            <div class="legend" id="timeline-legend"></div>
+            <div id="timeline" class="chart"></div>
+            <details class="small"><summary class="muted">As a table</summary><div id="timeline-table"></div></details>
+          </section>
+          <section class="card viz-root">
+            <div class="card-head"><h3>Comprehension heatmap</h3><span class="small muted">per slide</span></div>
+            <p class="hint-text">Tracked problems, private questions and live "I'm lost" signals per slide.</p>
+            <div id="heatmap"></div>
+          </section>
+        </div>
       </section>
-    </section>
 
-    <section class="tab-panel" id="panel-clusters" data-group="lecturer">
-      <div class="cluster-layout">
-        <aside class="card"><ul class="list" id="cluster-list"></ul></aside>
-        <section class="card" id="cluster-detail"><p class="empty">Wähle ein Cluster.</p></section>
-      </div>
-    </section>
-    <section class="tab-panel" id="panel-live" data-group="lecturer">
-      <div class="grid grid-2" style="align-items:start">
-        <section class="card">
-          <h3>Verwirrung jetzt</h3>
-          <p class="small muted">„Ich bin raus“-Signale der letzten 2 Minuten, anteilig an den verbundenen Studierenden.</p>
-          <div id="live-gauge"></div>
-        </section>
-        <section class="card viz-root">
-          <h3>Signale pro Minute (30 Min.)</h3>
-          <div id="live-chart" class="chart"></div>
-        </section>
-      </div>
-      <section class="card" style="margin-top:16px">
-        <h3>Wo kippt es? (letzte 10 Min.)</h3>
-        <div id="live-hot" class="page-grid"></div>
+      <!-- Problem clusters -->
+      <section class="view" id="view-problems">
+        <div class="cluster-layout">
+          <aside class="card"><ul class="list" id="cluster-list"></ul></aside>
+          <section class="card" id="cluster-detail"><p class="empty">Choose a problem cluster.</p></section>
+        </div>
       </section>
-    </section>
 
-    <section class="tab-panel" id="panel-insights" data-group="lecturer">
-      <div class="grid grid-2" style="align-items:start">
-        <section class="card">
-          <h3>Typische Denkfehler (14 Tage)</h3>
-          <p class="small muted">Aggregiert aus Problem-Clustern, gescheiterten Übungsversuchen und dem Feynman-Modus.</p>
-          <ul class="list" id="misconceptions"></ul>
-        </section>
-        <section class="card">
-          <div class="row between">
-            <h3>Wöchentlicher Digest</h3>
-            <a class="btn secondary small" id="digest-open" target="_blank" rel="noopener">In neuem Tab</a>
+      <!-- Inbox of private questions -->
+      <section class="view" id="view-inbox">
+        <div class="card">
+          <div class="card-head">
+            <div class="segmented" id="inbox-filter">
+              <button data-value="open" class="active">Waiting</button>
+              <button data-value="answered">Answered</button>
+              <button data-value="">All</button>
+            </div>
+            <span class="small muted">Private questions – you never see who asked; only the asker sees your reply.</span>
           </div>
-          <iframe id="digest-frame" title="Digest-Vorschau" sandbox class="digest-frame"></iframe>
-          <form id="digest-form" class="row" style="margin-top:10px">
-            <input type="email" id="digest-to" placeholder="E-Mail-Adresse" required style="flex:1">
-            <button class="btn" type="submit">Per Mail senden</button>
-          </form>
-        </section>
-      </div>
-    </section>
+          <div id="inbox"></div>
+        </div>
+      </section>
 
-    <section class="tab-panel" id="panel-materials" data-group="lecturer">
-      <div class="cluster-layout">
-        <aside class="card">
-          <div class="row segmented" id="material-filter">
-            <button class="btn ghost small active" data-status="draft">Entwürfe</button>
-            <button class="btn ghost small" data-status="published">Freigegeben</button>
-            <button class="btn ghost small" data-status="rejected">Verworfen</button>
-          </div>
-          <div class="row" style="margin:10px 0">
-            <button class="btn secondary small" id="gen-exam">📝 Probeklausur erzeugen</button>
-            <button class="btn secondary small" id="gen-tutorial">👥 Tutoriumsblatt der Woche</button>
-          </div>
-          <form class="row" id="variant-form" style="margin-bottom:10px">
-            <select id="variant-task" style="flex:1" aria-label="Altaufgabe für Varianten"></select>
-            <button class="btn secondary small" type="submit">🔁 Varianten</button>
-          </form>
-          <ul class="list" id="material-list"></ul>
-        </aside>
-        <section class="card" id="material-editor"><p class="empty">Wähle ein Material oder erzeuge eins aus einem Problem-Cluster.</p></section>
-      </div>
-    </section>
-  </main>
+      <!-- Live -->
+      <section class="view" id="view-live">
+        <div class="grid grid-2" style="align-items:start">
+          <section class="card">
+            <h3>Confusion right now</h3>
+            <p class="hint-text">"I'm lost" signals of the last 2 minutes, relative to connected students.</p>
+            <div id="live-gauge"></div>
+          </section>
+          <section class="card viz-root">
+            <h3>Signals per minute (30 min)</h3>
+            <div id="live-chart" class="chart"></div>
+          </section>
+        </div>
+        <section class="card" style="margin-top:16px">
+          <h3>Where does it break? (last 10 min)</h3>
+          <div id="live-hot" class="page-grid"></div>
+        </section>
+      </section>
+
+      <!-- Insights -->
+      <section class="view" id="view-insights">
+        <div class="grid grid-2" style="align-items:start">
+          <section class="card">
+            <h3>Typical misconceptions (14 days)</h3>
+            <p class="hint-text">From problem clusters, the analysing agent, failed practice attempts and Feynman mode.</p>
+            <ul class="list" id="misconceptions"></ul>
+          </section>
+          <section class="card">
+            <div class="card-head"><h3>Weekly digest</h3>
+              <a class="btn secondary small" id="digest-open" target="_blank" rel="noopener">Open in new tab</a></div>
+            <iframe id="digest-frame" title="Digest preview" sandbox class="digest-frame"></iframe>
+            <form id="digest-form" class="row" style="margin-top:10px">
+              <input type="email" id="digest-to" placeholder="Email address" required style="flex:1">
+              <button class="btn" type="submit">Send by email</button>
+            </form>
+          </section>
+        </div>
+      </section>
+
+      <!-- Materials & approvals -->
+      <section class="view" id="view-materials">
+        <div class="cluster-layout">
+          <aside class="card">
+            <div class="segmented" id="material-filter">
+              <button data-value="draft" class="active">Drafts</button>
+              <button data-value="published">Published</button>
+              <button data-value="rejected">Rejected</button>
+            </div>
+            <div class="row" style="margin:12px 0">
+              <button class="btn secondary small" id="gen-exam">📝 Mock exam</button>
+              <button class="btn secondary small" id="gen-tutorial">👥 Tutorial sheet of the week</button>
+            </div>
+            <form class="row nowrap" id="variant-form" style="margin-bottom:10px">
+              <select id="variant-task" aria-label="Old exam task for variants"></select>
+              <button class="btn secondary small" type="submit">🔁 Variants</button>
+            </form>
+            <ul class="list" id="material-list"></ul>
+          </aside>
+          <section class="card" id="material-editor"><p class="empty">Choose material, or generate some from a problem cluster.</p></section>
+        </div>
+      </section>
+
+      <!-- Agents -->
+      <section class="view" id="view-agents">
+        <p class="hint-text" style="margin:0 0 14px">Every agent runs inside a harness: fixed role, whitelisted read-only tools, a step budget, guardrails that check its output before anyone sees it, an offline fallback, and a stored trace.</p>
+        <div class="grid grid-2" id="agent-cards"></div>
+        <section class="card" style="margin-top:16px">
+          <div class="card-head"><h3>Recent runs</h3>
+            <select id="run-filter" style="width:auto">
+              <option value="">All agents</option><option value="tutor">Tutor</option><option value="research">Research</option>
+              <option value="analyst">Analysing</option><option value="assistant">Teaching assistant</option>
+            </select></div>
+          <div style="overflow-x:auto"><table class="data" id="runs"></table></div>
+        </section>
+        <section class="card" style="margin-top:16px">
+          <div class="card-head"><h3>Research notes</h3><span class="small muted">lecture-faithful deep explanations the tutor uses for "Go deeper"</span></div>
+          <div class="row nowrap"><select id="research-topic"></select><button class="btn secondary" id="research-run">Run research agent</button></div>
+          <div id="research-note" style="margin-top:12px"></div>
+        </section>
+      </section>
+    </main>
+  </div>
   <div id="viz-tooltip" class="viz-tooltip hidden" role="tooltip"></div>
   <script src="/js/api.js"></script>
   <script src="/js/ui.js"></script>
   <script src="/js/auth.js"></script>
   <script src="/js/materials.js"></script>
-  <script src="/js/lecturer.js"></script>
   <script src="/js/review.js"></script>
   <script src="/js/live.js"></script>
   <script src="/js/insights.js"></script>
+  <script src="/js/agents.js"></script>
+  <script src="/js/lecturer.js"></script>
 </body>
 </html>

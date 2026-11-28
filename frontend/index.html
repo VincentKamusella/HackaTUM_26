@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="de">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -11,43 +11,41 @@
   <main class="center-page">
     <section class="card login-card" id="login-view">
       <h1 class="brand">Lern<span>Loop</span></h1>
-      <p class="muted">Fragen sammeln, verstehen, Material erzeugen. Der geschlossene Lernkreislauf für die Uni.</p>
+      <p class="muted" style="margin-top:6px">Your course's AI tutor that knows what you don't know yet – and tells your lecturer anonymously where the course is stuck.</p>
       <form id="login-form">
-        <label for="username">Benutzername</label>
+        <label for="username">Username</label>
         <input id="username" autocomplete="username" required>
-        <label for="password">Passwort</label>
+        <label for="password">Password</label>
         <input id="password" type="password" autocomplete="current-password" required>
-        <div class="row" style="margin-top:14px">
-          <button class="btn" type="submit">Anmelden</button>
-        </div>
+        <button class="btn" type="submit" style="width:100%;margin-top:16px">Sign in</button>
       </form>
-      <p class="small muted" style="margin-top:16px">Demo-Zugänge (Passwort <span class="mono">demo</span>):</p>
-      <div class="row" id="demo-users">
-        <button class="btn secondary small" data-user="prof">Prof</button>
-        <button class="btn secondary small" data-user="tutor">Tutor</button>
-        <button class="btn secondary small" data-user="anna">Anna</button>
-        <button class="btn secondary small" data-user="ben">Ben</button>
-        <button class="btn secondary small" data-user="chris">Chris</button>
+      <p class="small muted" style="margin:20px 0 8px">Demo accounts (password <span class="mono">demo</span>)</p>
+      <div class="demo-users" id="demo-users">
+        <button class="demo-user" data-user="anna"><strong>Anna</strong><small>Student</small></button>
+        <button class="demo-user" data-user="ben"><strong>Ben</strong><small>Student</small></button>
+        <button class="demo-user" data-user="chris"><strong>Chris</strong><small>Student</small></button>
+        <button class="demo-user" data-user="prof"><strong>Prof. Weber</strong><small>Lecturer</small></button>
+        <button class="demo-user" data-user="tutor"><strong>Tom</strong><small>Tutor</small></button>
       </div>
-      <p id="health" class="muted small" style="margin-top:16px"></p>
+      <p id="health" class="tiny muted" style="margin:16px 0 0"></p>
     </section>
 
     <section class="card login-card hidden" id="course-view">
       <div class="row between">
-        <h2>Meine Kurse</h2>
-        <button class="btn secondary small" id="logout">Abmelden</button>
+        <h2 style="margin:0">My courses</h2>
+        <button class="btn secondary small" id="logout">Sign out</button>
       </div>
-      <ul class="list" id="course-list"></ul>
-      <form id="join-form" class="row" style="margin-top:12px">
-        <input id="join-code" placeholder="Kurscode, z. B. ADS2026" style="flex:1">
-        <button class="btn secondary" type="submit">Beitreten</button>
+      <ul class="list" id="course-list" style="margin-top:8px"></ul>
+      <form id="join-form" class="row nowrap" style="margin-top:12px">
+        <input id="join-code" placeholder="Join code, e.g. ADS2026">
+        <button class="btn secondary" type="submit">Join</button>
       </form>
       <form id="create-form" class="hidden" style="margin-top:12px">
-        <label>Neuen Kurs anlegen</label>
-        <div class="row">
-          <input id="new-code" placeholder="Kürzel" style="width:110px" required>
-          <input id="new-title" placeholder="Titel" style="flex:1" required>
-          <button class="btn secondary" type="submit">Anlegen</button>
+        <label>Create a new course</label>
+        <div class="row nowrap">
+          <input id="new-code" placeholder="Code" style="width:110px" required>
+          <input id="new-title" placeholder="Title" required>
+          <button class="btn secondary" type="submit">Create</button>
         </div>
       </form>
     </section>
@@ -59,8 +57,8 @@
     const $ = (id) => document.getElementById(id);
 
     api("/health").then((h) => {
-      $("health").textContent = `KI-Modus: ${h.llm_mode === "claude" ? "Claude (" + h.model + ")" : "Offline (kein API-Key gesetzt)"}`;
-    }).catch((e) => { $("health").textContent = "Backend nicht erreichbar: " + e.message; });
+      $("health").textContent = `AI mode: ${h.llm_mode === "claude" ? "Claude (" + h.model + ")" : "offline (no API key set)"}`;
+    }).catch((e) => { $("health").textContent = "Backend not reachable: " + e.message; });
 
     async function doLogin(username, password) {
       try {
@@ -77,10 +75,10 @@
       $("course-view").classList.remove("hidden");
       $("create-form").classList.toggle("hidden", user.role !== "lecturer");
       $("course-list").innerHTML = courses.length ? courses.map((c) => `
-        <li class="row between">
-          <div><strong>${esc(c.title)}</strong><div class="small muted">${esc(c.code)} · ${esc(c.semester)} · Code ${esc(c.join_code)}</div></div>
-          <button class="btn small" data-course="${c.id}" data-role="${c.my_role}">Öffnen</button>
-        </li>`).join("") : `<li class="empty">Noch keinem Kurs beigetreten.</li>`;
+        <li class="row between nowrap">
+          <div><strong>${esc(c.title)}</strong><div class="small muted">${esc(c.code)} · ${esc(c.semester)} · join code ${esc(c.join_code)}</div></div>
+          <button class="btn small" data-course="${c.id}" data-role="${c.my_role}">Open</button>
+        </li>`).join("") : `<li class="empty">You have not joined a course yet.</li>`;
     }
 
     $("course-list").addEventListener("click", (ev) => {

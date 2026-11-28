@@ -13,7 +13,7 @@ from app.services.embedding_service import tokenize
 from app.services.rag_service import course_idf, course_terms, is_overview
 
 DEFAULT_LEVEL = 2.0
-EXAM_SIMILARITY_FULL = 0.3
+EXAM_SIMILARITY_FULL = 0.45
 
 
 async def course_topics(db: AsyncSession, course_id: int) -> list[dict]:

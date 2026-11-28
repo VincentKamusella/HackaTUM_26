@@ -1,208 +1,233 @@
 <!doctype html>
-<html lang="de">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Studieren · LernLoop</title>
+  <title>LernLoop</title>
   <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/css/style.css">
   <link rel="stylesheet" href="/css/student.css">
   <link rel="stylesheet" href="/css/lecturer.css">
 </head>
-<body>
-  <header class="app-header"></header>
-  <main class="container">
-    <nav class="tabs" data-group="student">
-      <button class="tab active" data-panel="panel-slides">Folien</button>
-      <button class="tab" data-panel="panel-tutor">KI-Tutor</button>
-      <button class="tab" data-panel="panel-questions">Fragen</button>
-      <button class="tab" data-panel="panel-exercises">Üben</button>
-      <button class="tab" data-panel="panel-dialog">Erklären &amp; Prüfen</button>
-      <button class="tab" data-panel="panel-learning">Lernplan</button>
-      <button class="tab" data-panel="panel-materials">Neues Material</button>
-    </nav>
+<body class="app">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="scrim" id="scrim"></div>
+  <div class="main">
+    <header class="topbar">
+      <button class="btn ghost icon-only menu-btn" id="menu-btn" aria-label="Menu"><svg class="icon" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+      <div><h1 id="view-title"></h1><div class="subtitle" id="view-subtitle"></div></div>
+      <span class="spacer"></span>
+      <span id="notif-slot"></span>
+    </header>
 
-    <!-- Slides -->
-    <section class="tab-panel active" id="panel-slides" data-group="student">
-      <div class="viewer-layout">
-        <aside class="card doc-list">
-          <h3>Materialien</h3>
-          <ul class="list" id="doc-list"></ul>
-          <label for="search">Wo wurde das erklärt?</label>
-          <input id="search" placeholder="z. B. Bellman-Ford">
-          <ul class="list small" id="search-results"></ul>
-        </aside>
-        <div class="card viewer">
-          <div class="row between">
-            <h3 id="viewer-title">Wähle ein Dokument</h3>
-            <div class="row">
-              <button class="btn secondary small" id="prev-page">←</button>
+    <main class="content">
+      <!-- Home: individual focus -->
+      <section class="view" id="view-home">
+        <div class="hero" id="hero"></div>
+        <div class="grid grid-2" style="align-items:start">
+          <section class="card">
+            <div class="card-head"><h3 class="section-title"><svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg>Your focus</h3>
+              <button class="btn ghost small" id="show-resolved">Show solved</button></div>
+            <p class="hint-text">What the analysing agent noticed you don't know yet – from your tutor questions and exam answers. Only you can see this.</p>
+            <div id="focus-problems"></div>
+          </section>
+          <section class="card">
+            <div class="card-head"><h3>Exam readiness</h3><a class="btn ghost small" href="#exam">Practise →</a></div>
+            <p class="hint-text">Real tasks from the old exam and the lecture topics each one needs.</p>
+            <div id="focus-readiness"></div>
+          </section>
+        </div>
+        <section class="card" style="margin-top:16px">
+          <div class="card-head"><h3>Next steps</h3></div>
+          <div class="row" id="next-steps"></div>
+        </section>
+        <section class="card" style="margin-top:16px">
+          <div class="card-head"><h3>New from your lecturer</h3></div>
+          <p class="hint-text">Reviewed and approved by the teaching team, created from the problems students reported.</p>
+          <div class="grid grid-2" id="material-feed" style="align-items:start"></div>
+        </section>
+      </section>
+
+      <!-- Tutor chat with slide side panel -->
+      <section class="view" id="view-chat">
+        <div class="chat-layout" id="chat-layout">
+          <section class="card chat-pane">
+            <div class="chat-head">
+              <div class="row">
+                <div class="segmented" id="persona" role="radiogroup" aria-label="Tutor mode">
+                  <button data-value="tutor" class="active" title="Explains the principle and checks your understanding">🎓 Tutor</button>
+                  <button data-value="friend" title="Relaxed, encouraging, simple words">🙂 Study buddy</button>
+                  <button data-value="strict" title="Exact definitions and notation">📐 Strict</button>
+                </div>
+                <span class="soon" title="More tutor modes are planned">More modes soon</span>
+              </div>
+              <div class="row">
+                <button class="btn ghost small" id="voice-mode">🗣️ Voice</button>
+                <button class="btn secondary small" id="slides-toggle"><svg class="icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v4"/><path d="M8 20h8"/></svg>Slides</button>
+                <button class="btn ghost small" id="tutor-clear" title="Clear conversation">Clear</button>
+              </div>
+            </div>
+            <div id="chat" class="chat" aria-live="polite"></div>
+            <div class="voice-status small muted hidden" id="voice-status"></div>
+            <form id="chat-form" class="composer">
+              <textarea id="chat-input" rows="1" placeholder="Ask anything about the lecture – general or about a slide…"></textarea>
+              <button type="button" class="btn secondary icon-only mic" id="chat-mic" title="Speak your question"><svg class="icon" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v4"/></svg></button>
+              <button class="btn" type="submit" id="chat-send">Send <svg class="icon" viewBox="0 0 24 24"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/></svg></button>
+            </form>
+          </section>
+          <aside class="card slide-panel hidden" id="slide-panel" aria-label="Lecture slides">
+            <div class="panel-head">
+              <select id="doc-select" aria-label="Document"></select>
+              <button class="btn ghost icon-only" id="slides-close" aria-label="Close slides"><svg class="icon" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+            </div>
+            <div class="panel-body">
+              <div id="viewer-page" class="viewer-page"></div>
+              <div style="margin-top:14px">
+                <input id="search" placeholder="Where was this explained? e.g. Bellman-Ford" aria-label="Search the lecture">
+                <ul class="list small search-results" id="search-results"></ul>
+              </div>
+            </div>
+            <div class="panel-foot">
+              <button class="btn secondary small" id="prev-page" aria-label="Previous page">←</button>
               <span id="page-indicator" class="small muted"></span>
-              <button class="btn secondary small" id="next-page">→</button>
+              <button class="btn secondary small" id="next-page" aria-label="Next page">→</button>
+              <span class="spacer"></span>
+              <button class="btn ghost small" id="lost-btn" title="During the lecture: tell the lecturer anonymously that you lost track">😵 I'm lost</button>
             </div>
-          </div>
-          <div id="viewer-page" class="viewer-page"></div>
-          <div class="row" style="margin-top:12px" id="viewer-actions"></div>
+          </aside>
         </div>
-      </div>
-    </section>
-
-    <!-- Tutor -->
-    <section class="tab-panel" id="panel-tutor" data-group="student">
-      <div class="card chat-card">
-        <div class="row between">
-          <div>
-            <h3>KI-Tutor</h3>
-            <p class="small muted">Antwortet nur aus dem Kursmaterial, mit Quelle. Ein zweiter Agent prüft jede Antwort.</p>
-          </div>
-          <div class="row">
-            <select id="tutor-style" title="Erklärstil" style="width:auto">
-              <option value="standard">Standard</option>
-              <option value="simple">Einfacher</option>
-              <option value="analogy">Mit Analogie</option>
-              <option value="stepwise">Schritt für Schritt</option>
-              <option value="translate">In meiner Sprache</option>
-            </select>
-            <input id="tutor-lang" placeholder="Sprache" class="hidden" style="width:120px">
-            <button class="btn ghost small" id="tutor-clear">Verlauf löschen</button>
-          </div>
-        </div>
-        <div id="chat" class="chat"></div>
-        <form id="chat-form" class="chat-form">
-          <textarea id="chat-input" rows="2" placeholder="Frag etwas zur Vorlesung…"></textarea>
-          <button class="btn" type="submit" id="chat-send">Senden</button>
-        </form>
-      </div>
-    </section>
-    <!-- Questions -->
-    <section class="tab-panel" id="panel-questions" data-group="student">
-      <div class="grid grid-2" style="align-items:start">
-        <div class="card">
-          <h3>Frage stellen</h3>
-          <p class="small muted">Anonym. Lehrende sehen nur gebündelte Themen, nie deinen Namen.</p>
-          <form id="q-form">
-            <div id="q-attach" class="badge primary hidden" style="margin-bottom:6px">📎 <span id="q-attach-label"></span>
-              <button type="button" class="btn ghost small" id="q-attach-clear">×</button></div>
-            <textarea id="q-text" placeholder="Was verstehst du nicht?" required></textarea>
-            <div class="row" style="margin-top:8px">
-              <select id="q-context" style="width:auto">
-                <option value="general">Allgemein</option>
-                <option value="lecture">Vorlesung</option>
-                <option value="exercise">Übung</option>
-              </select>
-              <select id="q-urgency" style="width:auto">
-                <option value="normal">normal</option>
-                <option value="high">dringend (Klausur!)</option>
-                <option value="low">nicht eilig</option>
-              </select>
-              <button class="btn" type="submit" id="q-submit">Anonym senden</button>
-            </div>
-          </form>
-          <div id="q-similar" style="margin-top:12px"></div>
-        </div>
-        <div class="card">
-          <div class="row between">
-            <h3>Fragen im Kurs</h3>
-            <div class="row segmented" id="q-sort">
-              <button class="btn ghost small active" data-sort="top">Top</button>
-              <button class="btn ghost small" data-sort="new">Neu</button>
-              <button class="btn ghost small" data-sort="mine">Meine</button>
-            </div>
-          </div>
-          <ul class="list" id="q-list"></ul>
-        </div>
-      </div>
-    </section>
-    <!-- Exercise mode -->
-    <section class="tab-panel" id="panel-exercises" data-group="student">
-      <div class="exercise-layout">
-        <aside class="card">
-          <h3>Thema wählen</h3>
-          <p class="small muted">K = Klausurrelevanz aus Altklausuren · Punkte = dein Niveau, die Schwierigkeit passt sich an.</p>
-          <div id="topic-list"></div>
-        </aside>
-        <section class="card" id="exercise-card">
-          <p class="empty">Wähle links ein Thema. Du bekommst eine klausurnahe Aufgabe mit gestuften Tipps statt fertiger Lösung.</p>
-        </section>
-      </div>
-    </section>
-
-    <!-- Feynman mode & oral exam -->
-    <section class="tab-panel" id="panel-dialog" data-group="student">
-      <div class="exercise-layout">
-        <aside class="card">
-          <div class="row segmented" id="dialog-mode">
-            <button class="btn ghost small active" data-mode="feynman">🧑‍🏫 Feynman-Modus</button>
-            <button class="btn ghost small" data-mode="oral">🎓 Mündliche Prüfung</button>
-          </div>
-          <p class="small muted" id="dialog-intro">Erklär das Thema einem verwirrten Kommilitonen. Er fragt nach, bis alle Kernpunkte sitzen – so findest du deine Wissenslücken.</p>
-          <label for="dialog-topic">Thema</label>
-          <select id="dialog-topic"></select>
-          <label><input type="checkbox" id="dialog-speak"> Antworten vorlesen</label>
-          <button class="btn" id="dialog-start" style="margin-top:10px">Starten</button>
-          <div id="dialog-summary" style="margin-top:14px"></div>
-        </aside>
-        <section class="card chat-card">
-          <div id="dialog-live" class="hidden">
-            <div class="gauge-bar hidden" id="dialog-progress"><span></span></div>
-          </div>
-          <div id="dialog-chat" class="chat"><p class="empty">Wähle Modus und Thema und starte.</p></div>
-          <form id="dialog-form" class="chat-form">
-            <textarea id="dialog-input" rows="2" placeholder="Deine Erklärung / Antwort…"></textarea>
-            <button type="button" class="btn secondary mic" id="dialog-mic" title="Sprechen">🎤</button>
-            <button class="btn" type="submit">Senden</button>
-            <button type="button" class="btn ghost" id="dialog-finish">Auswerten</button>
-          </form>
-        </section>
-      </div>
-    </section>
-
-    <!-- Study plan, knowledge map, flashcards -->
-    <section class="tab-panel" id="panel-learning" data-group="student">
-      <div class="grid grid-2" style="align-items:start">
-        <section class="card">
-          <h3>Klausur-Countdown</h3>
-          <div class="row" id="countdown"></div>
-          <p class="small muted">Adaptiv: Themen mit hoher Klausurrelevanz und Lücken zuerst, fehlende Grundlagen vorgezogen, Wiederholung nach 3 und 7 Tagen.</p>
-          <ul class="list" id="plan"></ul>
-        </section>
-        <section class="card">
-          <div class="row between"><h3>Karteikarten</h3><span class="small muted" id="card-stats"></span></div>
-          <p class="small muted">Automatisch aus den Folien erzeugt, Wiederholung mit Spaced Repetition (SM-2).</p>
-          <div id="card-area"></div>
-        </section>
-      </div>
-      <section class="card" style="margin-top:16px">
-        <h3>Lerngruppe finden</h3>
-        <p class="small muted">Freiwillig: Nur wer zustimmt, wird anderen mit Namen vorgeschlagen. Gematcht wird nach sich ergänzenden Stärken und Lücken.</p>
-        <div id="study-group"></div>
       </section>
-      <section class="card viz-root" style="margin-top:16px">
-        <div class="row between">
-          <h3>Wissenslandkarte</h3>
-          <span class="small muted">Farbe = wie gut du das Thema beherrschst · ⚠ = Grundlage fehlt · Klick öffnet die Folie</span>
-        </div>
-        <div id="kmap" class="kmap"></div>
-        <div class="heat-scale">kaum beherrscht
-          <span class="sw heat-cell" data-level="1" style="width:18px;height:10px"></span><span class="sw heat-cell" data-level="2" style="width:18px;height:10px"></span><span class="sw heat-cell" data-level="3" style="width:18px;height:10px"></span><span class="sw heat-cell" data-level="4" style="width:18px;height:10px"></span><span class="sw heat-cell" data-level="5" style="width:18px;height:10px"></span><span class="sw heat-cell" data-level="6" style="width:18px;height:10px"></span>
-          sicher</div>
-      </section>
-    </section>
 
-    <!-- Published material -->
-    <section class="tab-panel" id="panel-materials" data-group="student">
-      <p class="muted">Von den Lehrenden geprüft und freigegeben, entstanden aus euren Fragen.</p>
-      <div class="grid grid-2" id="material-feed" style="align-items:start"></div>
-    </section>
-  </main>
+      <!-- Exam practice -->
+      <section class="view" id="view-exam">
+        <div class="split">
+          <aside class="card">
+            <div class="segmented" id="exam-mode" style="margin-bottom:12px">
+              <button data-value="real" class="active">Real exam tasks</button>
+              <button data-value="topic">Practise a topic</button>
+            </div>
+            <div id="exam-list"></div>
+            <div id="topic-list" class="hidden"></div>
+          </aside>
+          <section id="exam-main">
+            <div class="card empty">Choose a task on the left. You answer subtask by subtask and get feedback like in a real correction.</div>
+          </section>
+        </div>
+      </section>
+
+      <!-- Problem board -->
+      <section class="view" id="view-board">
+        <div class="board">
+          <div class="stack">
+            <section class="card">
+              <div class="card-head"><h3>Ask the teaching team</h3></div>
+              <div class="privacy-note"><svg class="icon" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                <span>Private: only you and the teaching team see your question, and the team never sees your name. Similar questions are grouped anonymously on the board.</span></div>
+              <form id="q-form">
+                <textarea id="q-text" placeholder="What don't you understand?" required minlength="5"></textarea>
+                <div class="row" style="margin-top:8px">
+                  <select id="q-context" style="width:auto" aria-label="About">
+                    <option value="general">General</option><option value="lecture">Lecture</option>
+                    <option value="exercise">Exercise</option><option value="exam">Exam</option>
+                  </select>
+                  <select id="q-urgency" style="width:auto" aria-label="Urgency">
+                    <option value="normal">Normal</option><option value="high">Urgent (exam!)</option><option value="low">No rush</option>
+                  </select>
+                  <span class="spacer"></span>
+                  <button class="btn" type="submit" id="q-submit">Send privately</button>
+                </div>
+              </form>
+              <div id="q-related"></div>
+            </section>
+            <section class="card">
+              <div class="card-head"><h3>My questions</h3></div>
+              <div id="my-questions"></div>
+            </section>
+          </div>
+          <section class="card">
+            <div class="card-head"><h3>Problems in this course</h3><span class="small muted" id="board-count"></span></div>
+            <p class="hint-text">Anonymous topics many students struggle with. Open one to read the discussion and add your comment.</p>
+            <div class="grid" style="grid-template-columns:minmax(0,1fr)" id="board-body">
+              <div id="board-list"></div>
+              <div id="board-detail"></div>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <!-- Study tools -->
+      <section class="view" id="view-study">
+        <div class="segmented subnav" id="study-nav">
+          <button data-value="cards" class="active">Flashcards &amp; plan</button>
+          <button data-value="map">Knowledge map</button>
+          <button data-value="dialog">Explain &amp; get tested</button>
+          <button data-value="groups">Study groups</button>
+        </div>
+        <div data-study="cards" class="grid grid-2" style="align-items:start">
+          <section class="card">
+            <div class="card-head"><h3>Flashcards</h3><span class="small muted" id="card-stats"></span></div>
+            <p class="hint-text">Generated from the slides, repeated with spaced repetition (SM-2).</p>
+            <div id="card-area"></div>
+          </section>
+          <section class="card">
+            <div class="card-head"><h3>Exam countdown</h3></div>
+            <div class="row" id="countdown"></div>
+            <p class="hint-text" style="margin-top:8px">Adaptive: exam-relevant topics with gaps first, missing foundations earlier, reviews after 3 and 7 days.</p>
+            <ul class="list" id="plan"></ul>
+          </section>
+        </div>
+        <section data-study="map" class="card viz-root hidden">
+          <div class="card-head"><h3>Knowledge map</h3>
+            <span class="small muted">Colour = how well you master a topic · ⚠ = missing foundation · click opens the slide</span></div>
+          <div id="kmap" class="kmap"></div>
+          <div class="heat-scale">barely
+            <span class="sw heat-cell" data-level="1"></span><span class="sw heat-cell" data-level="2"></span><span class="sw heat-cell" data-level="3"></span><span class="sw heat-cell" data-level="4"></span><span class="sw heat-cell" data-level="5"></span><span class="sw heat-cell" data-level="6"></span>
+            confident</div>
+        </section>
+        <div data-study="dialog" class="dialog-layout hidden">
+          <aside class="card">
+            <div class="segmented" id="dialog-mode">
+              <button data-value="feynman" class="active">🧑‍🏫 Feynman mode</button>
+              <button data-value="oral">🎓 Oral exam</button>
+            </div>
+            <p class="small muted" id="dialog-intro" style="margin-top:10px">Explain the topic to a confused fellow student. They keep asking until all key points are covered – that is how you find your gaps.</p>
+            <label for="dialog-topic">Topic</label>
+            <select id="dialog-topic"></select>
+            <label class="check" style="margin-top:10px"><input type="checkbox" id="dialog-speak"> Read replies aloud</label>
+            <button class="btn" id="dialog-start" style="margin-top:12px;width:100%">Start</button>
+            <div id="dialog-summary" style="margin-top:14px"></div>
+          </aside>
+          <section class="card dialog-chat-card">
+            <div class="hidden" id="dialog-progress" title="Key points explained"><span></span></div>
+            <div id="dialog-chat" class="chat"><p class="empty">Choose a mode and a topic, then start.</p></div>
+            <form id="dialog-form" class="composer">
+              <textarea id="dialog-input" rows="1" placeholder="Your explanation / answer…"></textarea>
+              <button type="button" class="btn secondary icon-only mic" id="dialog-mic" title="Speak">🎤</button>
+              <button class="btn" type="submit">Send</button>
+              <button type="button" class="btn ghost" id="dialog-finish">Evaluate</button>
+            </form>
+          </section>
+        </div>
+        <section data-study="groups" class="card hidden">
+          <div class="card-head"><h3>Find a study group</h3></div>
+          <p class="hint-text">Voluntary: only people who opt in are suggested to others, by name. Matching pairs complementary strengths and gaps.</p>
+          <div id="study-group"></div>
+        </section>
+      </section>
+    </main>
+  </div>
+  <div id="viz-tooltip" class="viz-tooltip hidden" role="tooltip"></div>
   <script src="/js/api.js"></script>
   <script src="/js/ui.js"></script>
   <script src="/js/auth.js"></script>
   <script src="/js/voice.js"></script>
-  <script src="/js/tutor.js"></script>
-  <script src="/js/questions.js"></script>
   <script src="/js/materials.js"></script>
+  <script src="/js/slides.js"></script>
+  <script src="/js/tutor.js"></script>
+  <script src="/js/focus.js"></script>
+  <script src="/js/exam.js"></script>
   <script src="/js/exercises.js"></script>
+  <script src="/js/board.js"></script>
   <script src="/js/dialog.js"></script>
   <script src="/js/learning.js"></script>
   <script src="/js/notifications.js"></script>
