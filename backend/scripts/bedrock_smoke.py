@@ -1,4 +1,5 @@
-"""Live check of the Bedrock setup: one structured call per agent model, plus a tool call on the tutor model.
+"""Live check of the model setup: one structured call per agent model (Bedrock or OpenRouter), plus a tool call
+on the tutor model.
 
 Run inside the backend container after adding AWS credentials to .env:
     docker compose exec backend python -m scripts.bedrock_smoke
@@ -9,7 +10,7 @@ import logging
 
 from pydantic import BaseModel
 
-from app.services import bedrock, llm
+from app.services import llm
 
 
 class Echo(BaseModel):
@@ -43,10 +44,10 @@ async def main() -> None:
         calls.append((name, args))
         return "[S1] Slide 9, Lecture 5: Knapsack runs in O(n * W) time."
 
-    result = await bedrock.converse_structured(
-        llm.model_for("tutor"),
+    result = await llm.complete(
+        "tutor",
         "You are a tutor. Use the search tool, then answer from it.",
-        [bedrock.user_message("How fast is the knapsack algorithm?")],
+        "How fast is the knapsack algorithm?",
         Echo,
         tools=[FakeTool()],
         on_tool=on_tool,
