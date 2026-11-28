@@ -39,6 +39,7 @@ Tests: `docker compose exec backend pytest -q`
 | 10 | Voice mode (Sprechstunde, dictation, read-aloud) | done |
 | 11 | Live confusion signal ("Ich bin raus") | done |
 | 12 | Mock exam with coverage matrix, tutorial generator | done |
+| 13 | Feynman mode, oral exam simulator | done |
 
 ## Current state
 
@@ -76,6 +77,8 @@ Tests: `docker compose exec backend pytest -q`
 - Live signal (`services/live_service.py`, `/api/courses/{id}/live`, WS message `{"type":"confusion"}`): students press "😵 Ich bin raus" in the slide viewer (anonymous, 30 s cooldown, tied to the current slide). Lecturer "Live" tab: share of connected students confused in the last 2 min, per-minute chart, hottest slides of the last 10 min; signals also feed the heatmap.
 - Mock exam (`services/exam_service.py`, "📝 Probeklausur erzeugen"): tasks in the old exam's style and point scheme (Claude: new tasks weighted towards open problem clusters; offline: old-exam + non-graded exercise tasks). Each task is mapped to its lecture via retrieval, then to that lecture's best learning goal; Bloom level via operator verbs. Coverage matrix (learning goals × Bloom levels) flags uncovered goals.
 - Tutorial generator ("👥 Tutoriumsblatt der Woche"): one task per top open cluster (with misconception and tutor hints) plus a timed 90-minute run sheet.
+- Dialog modes (`services/dialog_service.py`, tab "Erklären & Prüfen"): Feynman mode – student explains, AI plays a confused peer asking about the most important missing key point, progress bar, final list of gaps/misconceptions with slide links. Oral exam – up to 4 examiner questions (slide + old-exam task), per-answer score and feedback, average and grade tendency. Both work with voice (mic + read-aloud). Claude in-character with structured outputs; offline via key-point coverage.
+- Local `backend/.venv` (gitignored) for IDE import resolution: `uv venv backend/.venv && uv pip install -r backend/requirements.txt`.
 - Tests: separate `lernloop_test` DB, recreated per run (`backend/tests/conftest.py`).
 
 ## Known limitations

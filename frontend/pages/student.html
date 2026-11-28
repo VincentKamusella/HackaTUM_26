@@ -16,6 +16,7 @@
       <button class="tab" data-panel="panel-tutor">KI-Tutor</button>
       <button class="tab" data-panel="panel-questions">Fragen</button>
       <button class="tab" data-panel="panel-exercises">Üben</button>
+      <button class="tab" data-panel="panel-dialog">Erklären &amp; Prüfen</button>
       <button class="tab" data-panel="panel-materials">Neues Material</button>
     </nav>
 
@@ -124,6 +125,36 @@
       </div>
     </section>
 
+    <!-- Feynman mode & oral exam -->
+    <section class="tab-panel" id="panel-dialog" data-group="student">
+      <div class="exercise-layout">
+        <aside class="card">
+          <div class="row segmented" id="dialog-mode">
+            <button class="btn ghost small active" data-mode="feynman">🧑‍🏫 Feynman-Modus</button>
+            <button class="btn ghost small" data-mode="oral">🎓 Mündliche Prüfung</button>
+          </div>
+          <p class="small muted" id="dialog-intro">Erklär das Thema einem verwirrten Kommilitonen. Er fragt nach, bis alle Kernpunkte sitzen – so findest du deine Wissenslücken.</p>
+          <label for="dialog-topic">Thema</label>
+          <select id="dialog-topic"></select>
+          <label><input type="checkbox" id="dialog-speak"> Antworten vorlesen</label>
+          <button class="btn" id="dialog-start" style="margin-top:10px">Starten</button>
+          <div id="dialog-summary" style="margin-top:14px"></div>
+        </aside>
+        <section class="card chat-card">
+          <div id="dialog-live" class="hidden">
+            <div class="gauge-bar hidden" id="dialog-progress"><span></span></div>
+          </div>
+          <div id="dialog-chat" class="chat"><p class="empty">Wähle Modus und Thema und starte.</p></div>
+          <form id="dialog-form" class="chat-form">
+            <textarea id="dialog-input" rows="2" placeholder="Deine Erklärung / Antwort…"></textarea>
+            <button type="button" class="btn secondary mic" id="dialog-mic" title="Sprechen">🎤</button>
+            <button class="btn" type="submit">Senden</button>
+            <button type="button" class="btn ghost" id="dialog-finish">Auswerten</button>
+          </form>
+        </section>
+      </div>
+    </section>
+
     <!-- Published material -->
     <section class="tab-panel" id="panel-materials" data-group="student">
       <p class="muted">Von den Lehrenden geprüft und freigegeben, entstanden aus euren Fragen.</p>
@@ -138,6 +169,7 @@
   <script src="/js/questions.js"></script>
   <script src="/js/materials.js"></script>
   <script src="/js/exercises.js"></script>
+  <script src="/js/dialog.js"></script>
   <script src="/js/notifications.js"></script>
   <script src="/js/student.js"></script>
 </body>

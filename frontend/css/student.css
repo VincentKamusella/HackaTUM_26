@@ -62,3 +62,5 @@
 .mic.listening { background: var(--danger); color: #fff; border-color: transparent; animation: pulse 1.2s infinite; }
 @keyframes pulse { 50% { box-shadow: 0 0 0 6px var(--danger-soft); } }
 .voice-status { padding: 6px 0; }
+#dialog-progress { margin: 0 0 8px; height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+#dialog-progress > span { display: block; height: 100%; background: var(--accent); transition: width .4s; width: 0; }

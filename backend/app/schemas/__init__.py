@@ -255,3 +255,13 @@ class ExerciseState(BaseModel):
     feedback: str
     level: float
     created_at: datetime
+
+
+# --- dialog modes -------------------------------------------------------------
+class DialogStart(BaseModel):
+    mode: str = Field(pattern="^(feynman|oral)$")
+    topic: str = Field(min_length=2, max_length=256)
+
+
+class DialogReply(BaseModel):
+    text: str = Field(min_length=1, max_length=6000)

@@ -124,6 +124,7 @@ async function search(q) {
   Questions.init(course.id);
   Exercises.init(course.id);
   setupExerciseVoice();
+  Dialog.init(course.id);
 
   connectSocket(course.id, (msg) => {
     if (msg.event.startsWith("question.") && document.getElementById("panel-questions").classList.contains("active")) {
