@@ -26,8 +26,11 @@ EXPLANATION_STYLES = {
 }
 
 
-def source_label(kind: str, page: int, lecture_number: int | None, title: str) -> str:
-    """Human-readable reference, e.g. "Folie 23, Vorlesung 5" or "Altklausur, S. 2"."""
+def source_label(kind: str, page: int, lecture_number: int | None, title: str, heading: str = "") -> str:
+    """Human-readable reference, e.g. "Folie 23, Vorlesung 5", "Aufzeichnung VL 5, ab 12:40", "Altklausur, S. 2"."""
+    if kind == "recording":
+        where = heading if heading.startswith("ab ") else f"Abschnitt {page}"
+        return f"Aufzeichnung VL {lecture_number}, {where}" if lecture_number else f"{title}, {where}"
     if kind == "slides":
         return f"Folie {page}, Vorlesung {lecture_number}" if lecture_number else f"Folie {page}, {title}"
     return f"{title}, S. {page}"
@@ -48,7 +51,7 @@ class Hit:
 
     @property
     def label(self) -> str:
-        return source_label(self.kind, self.page, self.lecture_number, self.document_title)
+        return source_label(self.kind, self.page, self.lecture_number, self.document_title, self.heading)
 
     @property
     def is_overview(self) -> bool:

@@ -331,3 +331,23 @@ DEMO_MARKERS = [
     ("chris", 3, 5, 3),
     ("anna", 6, 4, 2),
 ]
+
+
+RECORDING_DP = {
+    "title": "Aufzeichnung Vorlesung 5 (Transkript)",
+    "lecture": 5,
+    "text": """[00:00] Guten Morgen zusammen, heute geht es um dynamische Programmierung.
+[01:10] Wir starten mit Fibonacci. Die naive Rekursion berechnet fib von n minus zwei sehr oft, das explodiert exponentiell.
+[02:30] Die Idee ist ganz einfach: Wir merken uns jedes Teilergebnis und rechnen es nie zweimal aus.
+[04:05] Wann lohnt sich das? Wenn wir optimale Teilstruktur und überlappende Teilprobleme haben. Bei Mergesort überlappen die Teilprobleme nicht, deshalb hilft DP dort nichts.
+[06:20] Jetzt zur Frage, die jedes Jahr kommt: Memoization oder Bottom-up?
+[06:45] Memoization heißt: Sie schreiben die Rekursion ganz normal hin und legen davor einen Cache. Das ist top-down.
+[07:30] Bottom-up heißt: Sie füllen die Tabelle von den kleinsten Teilproblemen nach oben. Keine Rekursion, also kein Stack Overflow.
+[08:40] Asymptotisch sind beide gleich schnell. Memoization rechnet nur, was wirklich gebraucht wird. Bottom-up ist meist schneller in der Praxis und spart Speicher, wenn Sie nur die letzten Zeilen behalten.
+[10:15] In der Klausur dürfen Sie beides verwenden, aber die Berechnungsreihenfolge muss bei Bottom-up stimmen.
+[12:40] Kommen wir zum Rucksackproblem. OPT von i und w ist der beste Wert mit den ersten i Gegenständen und Kapazität w.
+[14:00] Die Laufzeit ist n mal W. Achtung: Das ist pseudopolynomiell, weil W als Zahl in die Laufzeit eingeht, nicht die Länge der Eingabe.
+[15:30] Deshalb ist der Rucksack trotzdem NP-schwer, obwohl die Tabelle so harmlos aussieht.
+[17:10] Zum Schluss: Greedy nach Wert pro Gewicht funktioniert beim 0/1-Rucksack nicht. Das sehen wir in der Übung.
+""",
+}

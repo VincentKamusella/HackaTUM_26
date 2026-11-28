@@ -44,6 +44,7 @@ Tests: `docker compose exec backend pytest -q`
 | 15 | Misconception detection, weekly digest | done |
 | 16 | Photo error analysis, study-group matching | done |
 | 17 | Task variants (Aufgaben-Varianten) | done |
+| 18 | Recording transcripts ("Wo hat der Prof das gesagt?") | done |
 
 ## Current state
 
@@ -88,6 +89,7 @@ Tests: `docker compose exec backend pytest -q`
 - Photo error analysis (`POST /api/exercises/{id}/photo`, "📷 Foto prüfen"): Claude vision transcribes the handwritten steps and names the first wrong step plus a hint, never the solution. Needs `ANTHROPIC_API_KEY` (offline: 503 with explanation).
 - Study groups (`/api/courses/{id}/study-groups`): explicit opt-in (privacy), matches opted-in peers by complementary topic mastery ("kann dir helfen bei" / "du kannst helfen bei"); opt-out removes visibility immediately.
 - Task variants (`services/variant_service.py`, "🔁 Varianten" in the materials tab): pick an old-exam/exercise task, get N variants with solution and grading scheme (Claude) or with perturbed data (distinct values, task numbers/labels/exponents untouched), original solution path and points split over sub-tasks (offline). Drafts go through the normal approval.
+- Recording transcripts: TXT/MD with `[mm:ss]`/`[hh:mm:ss]` markers are segmented into ~2-minute windows; search, tutor citations and sources read "Aufzeichnung VL 5, ab 6:20". Demo seed includes a self-written transcript of lecture 5.
 - Tests: separate `lernloop_test` DB, recreated per run (`backend/tests/conftest.py`).
 
 ## Known limitations

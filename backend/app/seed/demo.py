@@ -72,6 +72,9 @@ async def seed_documents(db: AsyncSession, course: Course, uploaded_by: int) -> 
         ("altklausur_wise2526.pdf", generate.text_pdf(content.OLD_EXAM), content.OLD_EXAM, "exam"),
         ("uebungsblatt_06.pdf", generate.text_pdf(content.EXERCISE_SHEET), content.EXERCISE_SHEET, "exercise"),
     ]
+    files.append(
+        ("v05_aufzeichnung.txt", content.RECORDING_DP["text"].encode(), content.RECORDING_DP, "recording"),
+    )
     for filename, data, spec, kind in files:
         await store_and_ingest(
             db,

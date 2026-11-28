@@ -111,6 +111,42 @@ def strip_repeated_lines(pages: list[Page], min_share: float = 0.6, edge: int = 
     return pages
 
 
+_TIMESTAMP = re.compile(r"^\s*[\[(]?((?:\d{1,2}:)?\d{1,2}:\d{2})[\])]?\s*(.*)")
+
+
+def _seconds(stamp: str) -> int:
+    parts = [int(p) for p in stamp.split(":")]
+    return sum(v * 60**i for i, v in enumerate(reversed(parts)))
+
+
+def _stamp(seconds: int) -> str:
+    h, rest = divmod(seconds, 3600)
+    m, s = divmod(rest, 60)
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
+
+
+def extract_transcript(text: str, window: int = 120) -> list[Page] | None:
+    """Lecture recording transcript with [mm:ss] markers -> one page per ~2-minute segment ("ab 12:40")."""
+    entries = []
+    for line in text.splitlines():
+        match = _TIMESTAMP.match(line)
+        if match:
+            entries.append([_seconds(match.group(1)), match.group(2).strip()])
+        elif entries and line.strip():
+            entries[-1][1] += " " + line.strip()
+    if len(entries) < 3:
+        return None
+    pages: list[Page] = []
+    start, lines = entries[0][0], []
+    for seconds, content in entries:
+        if lines and seconds - start >= window:
+            pages.append(Page(len(pages) + 1, f"ab {_stamp(start)}", f"ab {_stamp(start)}\n" + "\n".join(lines)))
+            start, lines = seconds, []
+        lines.append(f"[{_stamp(seconds)}] {content}")
+    pages.append(Page(len(pages) + 1, f"ab {_stamp(start)}", f"ab {_stamp(start)}\n" + "\n".join(lines)))
+    return pages
+
+
 def extract(path: Path) -> list[Page]:
     suffix = path.suffix.lower()
     if suffix == ".pdf":
@@ -118,6 +154,9 @@ def extract(path: Path) -> list[Page]:
     elif suffix == ".pptx":
         pages = extract_pptx(path)
     elif suffix in (".txt", ".md"):
+        transcript = extract_transcript(path.read_text(encoding="utf-8", errors="replace"))
+        if transcript:
+            return transcript
         pages = extract_text_file(path)
     else:
         raise ValueError(f"Nicht unterstütztes Format: {suffix}")
