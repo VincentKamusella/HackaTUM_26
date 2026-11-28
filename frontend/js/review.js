@@ -20,6 +20,20 @@ const Review = {
     });
     document.getElementById("gen-exam").onclick = generate("exam", "Probeklausur");
     document.getElementById("gen-tutorial").onclick = generate("tutorial", "Tutoriumsblatt");
+    api(`/courses/${this.course.id}/exam-tasks`).then((tasks) => {
+      document.getElementById("variant-task").innerHTML = tasks.map((t) =>
+        `<option value="${t.chunk_id}">${esc(t.label)} – ${esc(t.heading)}${t.is_homework ? " (Hausaufgabe)" : ""}</option>`).join("");
+    });
+    document.getElementById("variant-form").addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      withBusy(ev.submitter, async () => {
+        const m = await api(`/courses/${this.course.id}/materials/variants`, {
+          method: "POST", body: { chunk_id: Number(document.getElementById("variant-task").value), count: 3 },
+        });
+        toast("Varianten erzeugt – bitte prüfen");
+        this.open(m.id);
+      });
+    });
     document.getElementById("material-list").addEventListener("click", (ev) => {
       const li = ev.target.closest("[data-material]");
       if (li) this.open(Number(li.dataset.material));

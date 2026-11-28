@@ -25,6 +25,7 @@ from app.schemas import GenerateIn, MaterialOut, MaterialUpdate, NotificationOut
 from app.services.agent_service import generate_material
 from app.services.exam_service import generate_exam, generate_tutorial
 from app.services.export_service import material_to_pptx
+from app.services.variant_service import exam_tasks, generate_variants
 
 router = APIRouter(tags=["materials"])
 
@@ -69,6 +70,33 @@ async def generate_tutorial_sheet(course_id: int, user: CurrentUser, db: DB):
     """Tutoriumsblatt + run sheet from this week's top problem clusters."""
     course = await course_access(db, user, course_id, staff=True)
     material = await generate_tutorial(db, course, created_by=user.id)
+    await hub.broadcast(course_id, "material.updated", {"id": material.id}, staff_only=True)
+    return material
+
+
+@router.get("/courses/{course_id}/exam-tasks")
+async def list_exam_tasks(course_id: int, user: CurrentUser, db: DB):
+    """Old exam / exercise tasks that can be turned into variants."""
+    await course_access(db, user, course_id, staff=True)
+    return [
+        {"chunk_id": t.chunk_id, "label": t.label, "heading": t.heading, "is_homework": t.is_homework}
+        for t in await exam_tasks(db, course_id)
+    ]
+
+
+class VariantsIn(BaseModel):
+    chunk_id: int
+    count: int = Field(default=3, ge=1, le=8)
+
+
+@router.post("/courses/{course_id}/materials/variants", response_model=MaterialOut, status_code=201)
+async def generate_task_variants(course_id: int, body: VariantsIn, user: CurrentUser, db: DB):
+    """Aufgaben-Varianten: several versions of one task with solution and grading scheme."""
+    course = await course_access(db, user, course_id, staff=True)
+    try:
+        material = await generate_variants(db, course, body.chunk_id, body.count, created_by=user.id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Aufgabe nicht gefunden") from exc
     await hub.broadcast(course_id, "material.updated", {"id": material.id}, staff_only=True)
     return material
 
