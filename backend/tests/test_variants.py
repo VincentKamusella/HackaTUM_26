@@ -1,4 +1,5 @@
 import random
+import re
 
 from app.services.variant_service import grading_scheme, perturb_numbers
 
@@ -9,10 +10,8 @@ def test_perturb_keeps_task_numbers_and_labels():
     assert out.splitlines()[0] == "Aufgabe 3: Rucksack"
     assert out.splitlines()[1].startswith("a)") and "n^2" in out
     assert out != text
-    numbers = [
-        int(x)
-        for x in perturb_numbers("Sortiere [5, 3, 8, 1, 9, 2]", random.Random(7)).strip("Sortiere []").split(", ")
-    ]
+    out = perturb_numbers("Sortiere [5, 3, 8, 1, 9, 2]", random.Random(7))
+    numbers = [int(x) for x in re.findall(r"\d+", out)]
     assert len(set(numbers)) == len(numbers)
 
 
