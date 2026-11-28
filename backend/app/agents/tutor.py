@@ -413,5 +413,5 @@ async def answer(
         "focus": focus,
         "run_id": result.run_id,
         # offline, photos cannot be read; PDFs only through their extracted text
-        "attachments_read": bool(attachments) and (result.engine == "claude" or bool(attached_text)),
+        "attachments_read": bool(attachments) and (result.engine == "llm" or bool(attached_text)),
     }
