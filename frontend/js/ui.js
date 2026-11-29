@@ -182,8 +182,9 @@ function agentState(state, text, { still = false } = {}) {
 }
 
 // EvidenceRow: a source, the decisive words, why it matters, and "View source".
-function evidenceRow({ label, loc = "", excerpt = "", why = "", doc, page, status = "" }) {
-  const open = doc ? `<button class="source-chip" data-doc="${doc}" data-page="${page || 1}">${icon("eye")}View source</button>` : "";
+function evidenceRow({ label, loc = "", excerpt = "", why = "", doc, page, highlight = [], status = "" }) {
+  const marks = highlight?.length ? ` data-highlight="${esc(JSON.stringify(highlight))}"` : "";
+  const open = doc ? `<button class="source-chip" data-doc="${doc}" data-page="${page || 1}"${marks}>${icon("eye")}View source</button>` : "";
   return `<div class="evidence"><div class="evidence-head">${status}<strong class="small">${esc(label)}</strong>
       ${loc ? `<span class="evidence-loc">${esc(loc)}</span>` : ""}<span class="spacer"></span>${open}</div>
     ${excerpt ? `<blockquote>${esc(excerpt)}</blockquote>` : ""}${why ? `<div class="why">${esc(why)}</div>` : ""}</div>`;

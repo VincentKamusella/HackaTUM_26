@@ -353,6 +353,12 @@ async def generate_material(
     ctx = await build_context(db, course, cluster, topic)
     content, sources, engine = await GENERATORS[kind](ctx)
     title = content.get("title") or content.get("question") or ctx.topic
+    if kind == "slide":
+        from app.services import slide_style
+
+        # Snapshot the selected deck with a draft.  A later course-style change must
+        # not silently alter the fidelity this material claims to have.
+        content["style"] = await slide_style.current(db, course)
     material = Material(
         course_id=course.id,
         cluster_id=cluster.id if cluster else None,
@@ -468,6 +474,8 @@ async def generate_node_slides(
         "high",
     )
     content["slides"] = [s for s in content.get("slides", []) if s.get("title")][:3]
+    from app.services import slide_style
+
     material = Material(
         course_id=course.id,
         kind="slides",
@@ -477,8 +485,10 @@ async def generate_node_slides(
             "engine": engine,
             "node_id": node.id,
             "node_title": node.title,
+            "misconception": mistake,
             "coverage": (coverage or {}).get("overall"),
             "questions": examples[:10],
+            "style": await slide_style.current(db, course),
         },
         sources=sources,
         minutes_saved=MINUTES_SAVED["slides"],

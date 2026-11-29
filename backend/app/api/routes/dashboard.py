@@ -13,6 +13,7 @@ from app.core.events import hub
 from app.models import (
     Chunk,
     Cluster,
+    ConceptState,
     ConfusionSignal,
     Document,
     Material,
@@ -189,6 +190,79 @@ async def dashboard(course_id: int, user: CurrentUser, db: DB):
         "heatmap": heatmap,
         "timeline": timeline,
     }
+
+
+@router.get("/courses/{course_id}/attention")
+async def attention_queue(course_id: int, user: CurrentUser, db: DB):
+    """Staff: the few map nodes where an intervention could help most.
+
+    This is deliberately map-first rather than a second cluster dashboard: it counts
+    affected students, keeps the causal skill visible, and joins any checked course
+    coverage to the next action.  A "recent" count is evidence updated in the last
+    seven days, not a claim that a student newly developed a gap.
+    """
+    course = await course_access(db, user, course_id, staff=True)
+    from app.services import node_coverage
+    from app.services.concept_map import cohort, cohort_node, graph, ref_sources
+
+    course_graph = await graph(db, course.id)
+    class_state = await cohort(db, course.id)
+    recent_since = datetime.now(UTC) - timedelta(days=7)
+    recent = dict(
+        (
+            await db.execute(
+                select(ConceptState.node_id, func.count(func.distinct(ConceptState.user_id)))
+                .where(
+                    ConceptState.course_id == course.id,
+                    ConceptState.state == "gap",
+                    ConceptState.updated_at >= recent_since,
+                )
+                .group_by(ConceptState.node_id)
+            )
+        ).all()
+    )
+    candidates = []
+    for node in course_graph.nodes.values():
+        if node.status == "proposed" or not node.approved:
+            continue
+        counts = cohort_node(course_graph, class_state, node.id)
+        if not counts["students_with_gap"]:
+            continue
+        candidates.append((counts["students_with_gap"], recent.get(node.id, 0), node, counts))
+    candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
+
+    out = []
+    for affected, recent_count, node, counts in candidates[:6]:
+        coverage = await node_coverage.cached(db, course, node)
+        passages = (coverage or {}).get("passages") or []
+        source = passages[0] if passages else None
+        if source is None:
+            refs = await ref_sources(db, course.id, node.refs or [])
+            if refs:
+                source = {**refs[0], "heading": "", "excerpt": "", "why": "Linked from this map node."}
+        misconception = next((m.get("label", "") for m in node.misconceptions or [] if m.get("label")), "")
+        out.append(
+            {
+                "node_id": node.id,
+                "title": node.title,
+                "students": affected,
+                "total_students": len(class_state["students"]),
+                "recent": recent_count,
+                "issue": misconception or node.description or "Students need another look at this concept.",
+                "coverage": (
+                    {
+                        "overall": coverage.get("overall"),
+                        "summary": coverage.get("summary", ""),
+                        "stale": coverage.get("stale", False),
+                    }
+                    if coverage
+                    else None
+                ),
+                "source": source,
+                "below": counts["students_below"],
+            }
+        )
+    return out
 
 
 @router.get("/courses/{course_id}/misconceptions")

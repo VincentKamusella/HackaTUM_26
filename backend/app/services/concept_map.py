@@ -777,11 +777,12 @@ async def node_detail(
     item["self_rating"] = row.self_rating if row else None
     item["status"] = node.status
     if staff:
-        from app.services import node_coverage
+        from app.services import node_coverage, slide_style
 
         item["cohort"] = await cohort_detail(db, course.id, g, node)
         item["coverage"] = await node_coverage.cached(db, course, node)
         item["node_materials"] = await node_materials(db, course.id, node.id)
+        item["style"] = await slide_style.current(db, course)
     return item
 
 

@@ -5,7 +5,8 @@ from sqlalchemy import select
 
 from app.api.deps import DB, CurrentUser, course_access, get_course_role
 from app.models import Course, Enrollment, Role
-from app.schemas import CourseIn, CourseOut, CourseUpdate, JoinIn
+from app.schemas import CourseIn, CourseOut, CourseUpdate, JoinIn, SlideStyleUpdate
+from app.services import slide_style
 
 router = APIRouter(prefix="/courses", tags=["courses"])
 
@@ -65,3 +66,21 @@ async def update_course(course_id: int, body: CourseUpdate, user: CurrentUser, d
         setattr(course, key, value)
     await db.commit()
     return _out(course, await get_course_role(db, user, course_id))
+
+
+@router.get("/{course_id}/slide-style")
+async def get_slide_style(course_id: int, user: CurrentUser, db: DB):
+    """Staff: choose the one uploaded deck and layout generated slides should follow."""
+    course = await course_access(db, user, course_id, staff=True)
+    return await slide_style.describe(db, course)
+
+
+@router.patch("/{course_id}/slide-style")
+async def update_slide_style(course_id: int, body: SlideStyleUpdate, user: CurrentUser, db: DB):
+    course = await course_access(db, user, course_id, staff=True)
+    try:
+        return await slide_style.select_source(
+            db, course, source_document_id=body.source_document_id, layout_index=body.layout_index
+        )
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc

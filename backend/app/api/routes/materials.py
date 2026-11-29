@@ -170,8 +170,13 @@ async def delete_material(material_id: int, user: CurrentUser, db: DB):
 async def export_pptx(material_id: int, db: DB, user: Annotated[User, Depends(user_from_header_or_query)]):
     material = await _material(db, user, material_id)
     course = await db.get(Course, material.course_id)
-    template_id = (course.style_profile or {}).get("template_document_id")
+    # A reviewed draft keeps the deck it was made against.  Falling back to the
+    # current course template preserves older, pre-selection material.
+    style = (material.content or {}).get("style") or {}
+    template_id = style.get("template_document_id") or (course.style_profile or {}).get("template_document_id")
     template = await db.get(Document, template_id) if template_id else None
+    if template and template.course_id != course.id:
+        template = None
     data = material_to_pptx(material, course, template)
     filename = f"delta_{material.kind}_{material.id}.pptx"
     return Response(

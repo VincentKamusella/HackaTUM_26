@@ -137,6 +137,68 @@ async def test_clarification_slides_from_a_node(client, prof, course_id):
         await db.commit()
 
 
+async def test_lecturer_selects_a_style_deck_and_the_draft_keeps_that_choice(client, prof, course_id):
+    styles = (await client.get(f"/api/courses/{course_id}/slide-style", headers=prof)).json()
+    deck = next(item for item in styles["decks"] if item["is_pptx"])
+    layout = next(item for item in deck["layouts"] if item["usable"])
+    chosen = (
+        await client.patch(
+            f"/api/courses/{course_id}/slide-style",
+            headers=prof,
+            json={"source_document_id": deck["id"], "layout_index": layout["index"]},
+        )
+    ).json()
+    assert chosen["selection"] == {
+        "fidelity": "template_native",
+        "source_document_id": deck["id"],
+        "source_title": deck["title"],
+        "source_filename": deck["filename"],
+        "layout_index": layout["index"],
+        "layout_name": layout["name"],
+        "template_document_id": deck["id"],
+    }
+
+    nid = await node_id("pseudo_polynomial")
+    material = (await client.post(f"/api/concepts/{nid}/slides", headers=prof)).json()
+    assert material["content"]["style"] == chosen["selection"]
+    token = prof["Authorization"].split()[1]
+    exported = await client.get(f"/api/materials/{material['id']}/export.pptx", params={"token": token})
+    rendered = Presentation(io.BytesIO(exported.content))
+    assert rendered.slides and all(slide.slide_layout.name == layout["name"] for slide in rendered.slides)
+    async with SessionLocal() as db:
+        await db.delete(await db.get(Material, material["id"]))
+        await db.commit()
+
+
+async def test_attention_queue_combines_anonymous_map_signal_and_coverage(client, prof, course_id):
+    node = (
+        await client.post(
+            f"/api/courses/{course_id}/concepts",
+            headers=prof,
+            json={"title": "Attention test concept", "kind": "topic", "description": "A test concept for the queue."},
+        )
+    ).json()
+    async with SessionLocal() as db:
+        anna = await db.scalar(select(User).where(User.username == "anna"))
+        db.add(
+            ConceptState(
+                user_id=anna.id,
+                course_id=course_id,
+                node_id=node["id"],
+                state="gap",
+                evidence=[{"source": "tutor chat", "text": "An anonymous learning signal."}],
+            )
+        )
+        await db.commit()
+    try:
+        queue = (await client.get(f"/api/courses/{course_id}/attention", headers=prof)).json()
+        item = next(row for row in queue if row["node_id"] == node["id"])
+        assert item["students"] == 1 and item["total_students"] >= 1
+        assert item["coverage"] is None and item["issue"] == "A test concept for the queue."
+    finally:
+        await client.delete(f"/api/concepts/{node['id']}", headers=prof)
+
+
 async def test_student_examples_need_a_group_of_three(client, prof, course_id):
     """Below three affected students the panel shows no examples and the generator gets none."""
     nid = await node_id("pseudo_polynomial")

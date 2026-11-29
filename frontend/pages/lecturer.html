@@ -24,6 +24,12 @@
     <main class="content">
       <!-- Overview -->
       <section class="view" id="view-overview">
+        <section class="attention-queue" aria-labelledby="attention-heading">
+          <div class="card-head"><div><div class="eyebrow">Course signals</div><h2 class="display" id="attention-heading">Needs attention</h2></div>
+            <a class="btn ghost small" href="#map">Open knowledge map</a></div>
+          <p class="hint-text">The concepts where an intervention is most likely to help. Counts are anonymous and sources stay attached.</p>
+          <div id="attention-list" class="attention-list"><div class="skeleton"><i></i><i></i><i></i></div></div>
+        </section>
         <div class="grid grid-6" id="stats"></div>
         <div class="grid grid-2" style="margin-top:16px;align-items:start">
           <section class="card viz-root">
@@ -99,9 +105,10 @@
       <section class="view" id="view-insights">
         <div class="grid grid-2" style="align-items:start">
           <section class="card">
-            <h3>Typical misconceptions (14 days)</h3>
+            <div class="eyebrow">Anonymous course pattern</div>
+            <h2 class="display" style="margin:2px 0 6px">Typical misconceptions</h2>
             <p class="hint-text">From problem clusters, the analysing agent, failed practice attempts and Feynman mode.</p>
-            <ul class="list" id="misconceptions"></ul>
+            <ul class="insight-list" id="misconceptions"></ul>
           </section>
           <section class="card">
             <div class="card-head"><h3>Weekly digest</h3>

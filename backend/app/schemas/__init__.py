@@ -50,6 +50,13 @@ class CourseUpdate(BaseModel):
     exam_date: datetime | None = None
 
 
+class SlideStyleUpdate(BaseModel):
+    """A lecturer's intentional visual source for generated slides."""
+
+    source_document_id: int | None = None
+    layout_index: int | None = Field(default=None, ge=0)
+
+
 class CourseOut(ORM):
     id: int
     code: str

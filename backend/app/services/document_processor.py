@@ -29,6 +29,10 @@ class Page:
 
 
 def _clean(text: str) -> str:
+    # Some PDF fonts encode unsupported glyphs (notably subscripts) as NUL when
+    # extracted. PostgreSQL text fields reject NUL, so remove it before a page
+    # becomes a chunk or an embedding input.
+    text = text.replace("\x00", "").replace("\u00ad", "-")
     text = text.replace(" ", " ")
     text = re.sub(r"[ \t]+", " ", text)
     text = re.sub(r"\n{3,}", "\n\n", text)
@@ -320,6 +324,7 @@ def analyze_style(pages: list[Page]) -> dict:
 
 async def refresh_style_profile(db: AsyncSession, course: Course) -> dict:
     """Recompute the course style profile from all slide/script documents in the knowledge base."""
+    previous = course.style_profile or {}
     rows = await db.execute(
         select(Chunk.document_id, Chunk.page, Chunk.heading, Chunk.text, Document.filename)
         .join(Document, Document.id == Chunk.document_id)
@@ -332,7 +337,6 @@ async def refresh_style_profile(db: AsyncSession, course: Course) -> dict:
         .order_by(Chunk.document_id, Chunk.page, Chunk.chunk_index)
     )
     pages: dict[tuple[int, int], Page] = {}
-    template_id = None
     slide_docs = (
         await db.scalars(
             select(Document)
@@ -342,6 +346,7 @@ async def refresh_style_profile(db: AsyncSession, course: Course) -> dict:
             .order_by(Document.id)
         )
     ).all()
+    default_template_id = next((doc.id for doc in reversed(slide_docs) if doc.filename.lower().endswith(".pptx")), None)
     accent = next((c for d in slide_docs if (c := extract_accent_color(Path(d.path)))), None)
     for doc_id, page_no, heading, text, filename in rows.all():
         key = (doc_id, page_no)
@@ -349,14 +354,40 @@ async def refresh_style_profile(db: AsyncSession, course: Course) -> dict:
             pages[key].text += "\n" + text
         else:
             pages[key] = Page(page_no, heading, text)
-        if filename.lower().endswith(".pptx"):
-            template_id = doc_id
     profile = analyze_style(list(pages.values()))
     if profile:
-        profile["template_document_id"] = template_id
+        # Keep a deliberate deck/layout selection when that deck remains usable.  The old
+        # behaviour picked whichever PPTX happened to be processed last, which could mix
+        # visual languages after a lecturer uploaded another deck.
+        eligible = {doc.id: doc for doc in slide_docs}
+        deliberately_cleared = previous.get("style_source_mode") == "course_consistent"
+        # Only an explicit lecturer selection pins a deck.  Automatic profiles may
+        # temporarily point at a PDF while the first files are being ingested; they
+        # must still adopt a usable PPTX once one is uploaded.
+        selected_id = (
+            previous.get("style_source_document_id") or previous.get("template_document_id")
+            if previous.get("style_source_mode") == "selected"
+            else None
+        )
+        selected = None if deliberately_cleared else eligible.get(selected_id)
+        if selected is None and not deliberately_cleared:
+            selected = eligible.get(default_template_id) or (slide_docs[0] if slide_docs else None)
+        is_pptx = bool(selected and selected.filename.lower().endswith(".pptx"))
+        profile["style_source_document_id"] = selected.id if selected else None
+        if deliberately_cleared:
+            profile["style_source_mode"] = "course_consistent"
+        elif previous.get("style_source_mode") == "selected":
+            profile["style_source_mode"] = "selected"
+        profile["template_document_id"] = selected.id if is_pptx else None
+        if is_pptx and selected.id == selected_id:
+            profile["template_layout_index"] = previous.get("template_layout_index")
+            profile["template_layout_name"] = previous.get("template_layout_name", "")
+        else:
+            profile["template_layout_index"] = None
+            profile["template_layout_name"] = ""
         profile["accent_color"] = accent
         # keep an LLM-written description if one exists
-        profile["description"] = (course.style_profile or {}).get("description", "")
+        profile["description"] = previous.get("description", "")
     course.style_profile = profile
     await db.commit()
     return profile

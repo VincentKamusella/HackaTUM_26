@@ -66,6 +66,9 @@
 .slide-modal .panel-body { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 14px; }
 .slide-modal .panel-head, .slide-modal .panel-foot { flex: none; }
 .slide-modal .panel-foot { padding: 10px 14px; border-top: 1px solid var(--border); display: flex; gap: 8px; align-items: center; justify-content: center; }
+.source-page { position: relative; display: inline-block; max-width: 100%; line-height: 0; }
+.source-page img { display: block; max-width: 100%; height: auto; }
+.source-highlight { position: absolute; border: 2px solid var(--signal); background: color-mix(in srgb, var(--signal) 16%, transparent); pointer-events: none; }
 .viewer-page img { width: 100%; border-radius: 10px; border: 1px solid var(--border); display: block; background: #fff; }
 .viewer-page .page-text { white-space: pre-wrap; background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 18px; min-height: 240px; font-size: 15px; }
 .search-results { margin-top: 10px; }

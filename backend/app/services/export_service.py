@@ -21,7 +21,15 @@ def _clear_slides(prs) -> None:
         slide_ids.remove(slide_id)
 
 
-def _content_layout(prs):
+def _content_layout(prs, preferred_index: int | None = None):
+    if preferred_index is not None and 0 <= preferred_index < len(prs.slide_layouts):
+        layout = prs.slide_layouts[preferred_index]
+        # A selected layout may be visual-only (for example a cover).  It remains a
+        # valid choice for the lecturer, but generated explanatory slides need title
+        # and body placeholders to be editable and readable.
+        indices = {placeholder.placeholder_format.idx for placeholder in layout.placeholders}
+        if 0 in indices and 1 in indices:
+            return layout
     for layout in prs.slide_layouts:
         if layout.name.lower() in ("title and content", "titel und inhalt"):
             return layout
@@ -34,8 +42,16 @@ def _rgb(hex_color: str | None) -> RGBColor | None:
     return RGBColor.from_string(hex_color[1:].upper())
 
 
-def _add_slide(prs, title: str, lines: list[str], notes: str, accent: RGBColor | None, from_template: bool) -> None:
-    slide = prs.slides.add_slide(_content_layout(prs))
+def _add_slide(
+    prs,
+    title: str,
+    lines: list[str],
+    notes: str,
+    accent: RGBColor | None,
+    from_template: bool,
+    layout_index: int | None = None,
+) -> None:
+    slide = prs.slides.add_slide(_content_layout(prs, layout_index))
     slide.shapes.title.text = title
     if accent and not from_template:
         for run in slide.shapes.title.text_frame.paragraphs[0].runs:
@@ -64,6 +80,8 @@ def material_to_pptx(material: Material, course: Course, template: Document | No
         prs.slide_width, prs.slide_height = Inches(13.333), Inches(7.5)
     accent = _rgb((course.style_profile or {}).get("accent_color"))
     c = material.content
+    style = c.get("style") or {}
+    layout_index = style.get("layout_index") if from_template else None
     sources = "Sources: " + "; ".join(s["label"] for s in material.sources) if material.sources else ""
 
     if material.kind == "slide":
@@ -77,6 +95,7 @@ def material_to_pptx(material: Material, course: Course, template: Document | No
             "\n\n".join(filter(None, [c.get("speaker_notes"), sources])),
             accent,
             from_template,
+            layout_index,
         )
     elif material.kind == "slides":  # a sequence: misconception -> explanation -> example
         for i, slide in enumerate(c.get("slides", [])):
@@ -89,19 +108,43 @@ def material_to_pptx(material: Material, course: Course, template: Document | No
             if i == len(c.get("slides", [])) - 1:
                 notes.append(sources)
             _add_slide(
-                prs, slide.get("title", material.title), lines, "\n\n".join(filter(None, notes)), accent, from_template
+                prs,
+                slide.get("title", material.title),
+                lines,
+                "\n\n".join(filter(None, notes)),
+                accent,
+                from_template,
+                layout_index,
             )
     elif material.kind == "exercise":
         _add_slide(
-            prs, c.get("title", material.title), c.get("statement", "").splitlines(), sources, accent, from_template
+            prs,
+            c.get("title", material.title),
+            c.get("statement", "").splitlines(),
+            sources,
+            accent,
+            from_template,
+            layout_index,
         )
         _add_slide(
-            prs, "Hints", [f"Hint {i}: {h}" for i, h in enumerate(c.get("hints", []), 1)], "", accent, from_template
+            prs,
+            "Hints",
+            [f"Hint {i}: {h}" for i, h in enumerate(c.get("hints", []), 1)],
+            "",
+            accent,
+            from_template,
+            layout_index,
         )
-        _add_slide(prs, "Solution", c.get("solution", "").splitlines(), "", accent, from_template)
+        _add_slide(prs, "Solution", c.get("solution", "").splitlines(), "", accent, from_template, layout_index)
     elif material.kind == "faq":
         _add_slide(
-            prs, c.get("question", material.title), c.get("answer", "").splitlines(), sources, accent, from_template
+            prs,
+            c.get("question", material.title),
+            c.get("answer", "").splitlines(),
+            sources,
+            accent,
+            from_template,
+            layout_index,
         )
     else:
         for task in c.get("tasks", []):
@@ -112,6 +155,7 @@ def material_to_pptx(material: Material, course: Course, template: Document | No
                 task.get("solution", ""),
                 accent,
                 from_template,
+                layout_index,
             )
     out = io.BytesIO()
     prs.save(out)

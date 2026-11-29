@@ -695,7 +695,12 @@ const ConceptMap = {
   async onDetailClick(ev) {
     if (ev.target.closest("[data-close]")) { this.reset(); return; }
     const chip = ev.target.closest(".source-chip");
-    if (chip) { openSource(Number(chip.dataset.doc), Number(chip.dataset.page)); return; }
+    if (chip) {
+      let highlight = [];
+      try { highlight = JSON.parse(chip.dataset.highlight || "[]"); } catch { /* ordinary source chips have no marks */ }
+      Slides.open(Number(chip.dataset.doc), Number(chip.dataset.page), highlight);
+      return;
+    }
     if (this.staff && await this.onStaffDetail(ev)) return;
     const rate = ev.target.closest("[data-rate]");
     if (rate) {
@@ -825,9 +830,9 @@ const ConceptMap = {
         <button class="btn ghost icon-only small" data-close aria-label="Close">${icon("close")}</button></div>
       <h3 style="margin:4px 0 8px">${esc(d.title)}</h3>
       <div class="row om-status">
-        ${pr ? `<span class="pill om-new">New · proposed by the analysing agent</span>` : ""}
-        ${c.draft ? `<span class="pill om-draft">Draft · students do not see it yet</span>` : ""}
-        ${!pr && !c.draft ? `<span class="pill cm-pill state-${this.tone(n)}">${c.students_with_gap ? "Students are stuck here" : c.students_below ? "Students are stuck below" : "No gaps reported"}</span>` : ""}
+        ${pr ? statusPill("draft", "New · proposed by the analysing agent") : ""}
+        ${c.draft ? statusPill("draft", "Draft · students do not see it yet") : ""}
+        ${!pr && !c.draft ? statusPill(c.students_with_gap ? "gap" : c.students_below ? "affected" : "unknown", c.students_with_gap ? "Students need another look here" : c.students_below ? "Needs attention below" : "No gaps reported") : ""}
       </div>
 
       ${pr ? `
@@ -844,14 +849,7 @@ const ConceptMap = {
       </section>` : ""}
 
       <section class="om-sec">
-        <div class="om-label">What it is</div>
-        <div class="om-explain">${cmFmt(ex.text || d.description || "")}</div>
-        ${ex.sources?.length ? `<div class="row" style="margin-top:8px">${sourceChips(ex.sources)}</div>` : ""}
-        ${n.exam?.length ? `<div class="small muted" style="margin-top:8px">Needed in ${n.exam.join(", ")}</div>` : ""}
-      </section>
-
-      <section class="om-sec">
-        <div class="om-label">Across the course · ${plural(N, "student")}</div>
+        <div class="om-label">Student pattern · ${plural(N, "student")}</div>
         <div class="om-stat"><strong>${c.students_with_gap}</strong> of ${N} have a gap right here <span class="muted">(${this.pct(c.gap_share)})</span></div>
         ${bar(c.students_with_gap, "gap")}
         ${leaf ? "" : `<div class="om-stat"><strong>${c.students_below}</strong> of ${N} are stuck here or on something it builds on <span class="muted">(${this.pct(c.below_share)})</span></div>${bar(c.students_below, "below")}`}
@@ -873,13 +871,20 @@ const ConceptMap = {
       </section>` : ""}
 
       <section class="om-sec" data-coverage-sec>
-        <div class="om-label">In your material</div>
+        <div class="om-label">Coverage in your material</div>
         ${this.coverageHtml(d.coverage)}
       </section>
 
       <section class="om-sec">
-        <div class="om-label">Clarification slides</div>
+        <div class="om-label">Recommended action</div>
         ${this.slidesHtml(d)}
+      </section>
+
+      <section class="om-sec">
+        <div class="om-label">What it is</div>
+        <div class="om-explain">${cmFmt(ex.text || d.description || "")}</div>
+        ${ex.sources?.length ? `<div class="row" style="margin-top:8px">${sourceChips(ex.sources)}</div>` : ""}
+        ${n.exam?.length ? `<div class="small muted" style="margin-top:8px">Needed in ${n.exam.join(", ")}</div>` : ""}
       </section>
 
       <div class="row om-foot">
@@ -897,25 +902,24 @@ const ConceptMap = {
         <button class="btn secondary small" data-coverage>Check my material</button>`;
     }
     const verdict = {
-      covered: ["ok", "Explained in your material"], partly: ["warn", "Partly covered"],
-      not_covered: ["gap", "Not explained in your material"], uncertain: ["", "Unclear: please review the passages"],
-    }[cov.overall] || ["", cov.overall];
+      covered: "Clearly explained",
+      partly: "Mentioned but insufficient",
+      not_covered: "No direct explanation found",
+      uncertain: "Uncertain – needs your review",
+    };
     const levels = { direct: "Explains it", brief: "Only mentions it", related: "Related topic" };
     const passages = (cov.passages || []).map((p) => {
       const token = encodeURIComponent(getToken() || "");
-      const thumb = p.renderable ? `<button class="cov-thumb" data-doc="${p.document_id}" data-page="${p.page}" title="Open ${esc(p.label)}">
+      const thumb = p.renderable ? `<button class="cov-thumb" data-doc="${p.document_id}" data-page="${p.page}" data-highlight="${esc(JSON.stringify(p.highlight || []))}" title="Open ${esc(p.label)}">
           <img loading="lazy" src="${API_BASE}/documents/${p.document_id}/pages/${p.page}.png?token=${token}" alt="${esc(p.label)}">
           ${(p.highlight || []).map(([x0, y0, x1, y1]) => `<i style="left:${x0 * 100}%;top:${y0 * 100}%;width:${(x1 - x0) * 100}%;height:${(y1 - y0) * 100}%"></i>`).join("")}
         </button>` : "";
-      return `<li class="cov-p ${p.level}">
-        <div class="row between"><span class="badge ${p.level === "direct" ? "success" : p.level === "brief" ? "warn" : ""}">${levels[p.level] || p.level}</span>
-          <button class="link small" data-doc="${p.document_id}" data-page="${p.page}">${esc(p.label)}</button></div>
-        ${p.heading ? `<div class="small muted">${esc(p.heading)}</div>` : ""}
-        <blockquote class="cov-excerpt">${cmFmt(p.excerpt)}</blockquote>
-        ${thumb}
-        <div class="small muted">${esc(p.why)}</div></li>`;
+      return `<li class="cov-p ${p.level}">${evidenceRow({
+        label: p.label, loc: p.heading, excerpt: p.excerpt, why: p.why, doc: p.document_id, page: p.page,
+        highlight: p.highlight || [], status: statusPill(p.level === "direct" ? "covered" : p.level === "brief" ? "partly" : "uncertain", levels[p.level] || p.level),
+      })}${thumb ? `<div class="cov-preview">${thumb}</div>` : ""}</li>`;
     }).join("");
-    return `<div class="row" style="gap:8px;align-items:center"><span class="pill cm-pill state-${verdict[0]}">${verdict[1]}</span>
+    return `<div class="row" style="gap:8px;align-items:center">${statusPill(cov.overall, verdict[cov.overall] || cov.overall)}
         <button class="btn ghost small" data-coverage>Check again</button></div>
       ${cov.stale ? `<div class="small warn-text" style="margin-top:6px">Your knowledge base changed since this check.</div>` : ""}
       ${cov.summary ? `<p class="small" style="margin:8px 0 4px">${cmFmt(cov.summary)}</p>` : ""}
@@ -927,10 +931,23 @@ const ConceptMap = {
   slidesHtml(d) {
     const made = d.node_materials || [];
     const recommend = d.coverage && ["partly", "not_covered"].includes(d.coverage.overall);
-    return `<p class="small muted">${recommend ? "Recommended: the material does not fully explain it yet. " : ""}A short sequence for the lecture: the misconception, the missing step and a worked example, in your slides' style. You review it before students see anything.</p>
+    const style = d.style || {};
+    const fidelity = {
+      template_native: "Template-native",
+      visually_derived: "Visually derived",
+      course_consistent: "Course-consistent",
+    }[style.fidelity] || "Course-consistent";
+    const next = !d.coverage
+      ? "First check what the uploaded material already covers."
+      : recommend
+        ? "A clarification draft is recommended for this student pattern."
+        : "Review the existing explanation before creating a clarification draft.";
+    return `<p class="small muted">${next}</p>
+      <div class="small" style="margin:8px 0">${statusPill(style.fidelity === "template_native" ? "approved" : "draft", fidelity)}
+        <span class="muted">${style.source_title ? `Style source: ${esc(style.source_title)}${style.layout_name ? ` · ${esc(style.layout_name)}` : ""}` : "No source deck selected"}</span></div>
       ${made.length ? `<ul class="small cov-made">${made.map((m) => `<li><button class="link" data-open-material="${m.id}">${esc(m.title)}</button>
         <span class="badge ${m.status === "published" ? "success" : m.status === "rejected" ? "" : "warn"}">${m.status}</span> <span class="muted">${m.slides} slides</span></li>`).join("")}</ul>` : ""}
-      <button class="btn ${recommend ? "" : "secondary"} small" data-make-slides>✦ Create 2–3 clarification slides</button>`;
+      <button class="btn ${recommend ? "" : "secondary"} small" data-make-slides>Create clarification draft</button>`;
   },
 
   unselect() { // a tool panel takes the drawer: nothing is selected, the whole map is visible again
@@ -1051,7 +1068,8 @@ const ConceptMap = {
           const m = await api(`/concepts/${d.id}/slides`, { method: "POST" });
           d.node_materials = [...(d.node_materials || []), { id: m.id, title: m.title, status: m.status, slides: m.content.slides.length }];
           if (this.detail === d) this.renderStaffDetail(d);
-          toast("Draft ready: review it in the knowledge base");
+          toast("Clarification draft ready for review");
+          if (typeof Review !== "undefined") await Review.open(m.id);
         } catch (e) { toast(e.message, "error"); }
       });
       return true;
@@ -1059,7 +1077,12 @@ const ConceptMap = {
     const open = ev.target.closest("[data-open-material]");
     if (open && typeof Review !== "undefined") { Review.open(Number(open.dataset.openMaterial)); return true; }
     const src = ev.target.closest("[data-doc]");
-    if (src && typeof Slides !== "undefined") { Slides.open(Number(src.dataset.doc), Number(src.dataset.page)); return true; }
+    if (src && typeof Slides !== "undefined") {
+      let highlight = [];
+      try { highlight = JSON.parse(src.dataset.highlight || "[]"); } catch { /* ordinary source */ }
+      Slides.open(Number(src.dataset.doc), Number(src.dataset.page), highlight);
+      return true;
+    }
     if (ev.target.closest("[data-cancel]")) { this.editing = null; if (d && this.selected) { this.panel = "node"; this.renderStaffDetail(d); } else this.reset(); return true; }
     if (ev.target.closest("[data-edit]")) { this.editing = "edit"; this.renderStaffDetail(d); return true; }
     const add = ev.target.closest("[data-add]");

@@ -74,15 +74,14 @@ const Review = {
     const editable = m.status === "draft";
     el.innerHTML = `
       <div class="row between">
-        <h2>${esc(m.title)}</h2>
-        <span class="badge ${m.status === "published" ? "success" : m.status === "rejected" ? "danger" : "warn"}">${
-          { draft: "Draft – waiting for approval", published: "published", rejected: "rejected" }[m.status]}</span>
+        <div><div class="eyebrow">${esc(KIND_NAMES[m.kind])}</div><h2 class="display">${esc(m.title)}</h2></div>
+        ${statusPill(m.status, { draft: "Draft – waiting for approval", published: "Published", rejected: "Rejected" }[m.status])}
       </div>
-      <p class="small muted">${KIND_NAMES[m.kind]} · ${m.content.engine === "llm" ? "drafted by the teaching assistant agent in the lecture's style" : "offline draft assembled from the slides"}
+      <p class="small muted">${m.content.engine === "llm" ? "Drafted by the teaching assistant agent from the course sources" : "Offline draft assembled from the course material"}
         · saves about ${m.minutes_saved} min</p>
       ${Knowledge.folderChips("material", m.id, m.status === "published")}
       <div class="${["exam", "tutorial"].includes(m.kind) ? "" : "grid grid-2"}" style="align-items:start">
-        ${m.kind === "slides" && m.content.node_title ? `<p class="small muted" style="grid-column:1/-1">Made for the knowledge-map node “${esc(m.content.node_title)}”${m.content.coverage ? ` (material: ${esc({ covered: "explained", partly: "partly covered", not_covered: "not explained", uncertain: "unclear" }[m.content.coverage] || m.content.coverage)})` : ""}.</p>` : ""}
+        ${this.provenance(m)}
         <div class="material-card">${renderMaterialBody(m, this.accent())}
           <p class="small muted" style="margin-top:8px">Sources: ${sourceChips(m.sources)}</p>
           ${(m.content.questions || []).length ? `<details class="small"><summary>Underlying questions and comments (${m.content.questions.length})</summary>
@@ -90,7 +89,8 @@ const Review = {
         </div>
         <div>${editable ? this.editorFields(m) : ""}</div>
       </div>
-      <div class="row" style="margin-top:14px" id="review-actions">
+      ${m.kind === "slides" ? `<p class="small muted" style="margin:14px 0 0">Publishing makes this material available to students; it does not close any knowledge-map gap. The map changes only after new student evidence.</p>` : ""}
+      <div class="action-footer" id="review-actions">
         ${editable ? `<button class="btn success" data-act="publish">✓ Approve &amp; publish</button>
           <button class="btn secondary" data-act="save">Save changes</button>
           <button class="btn ghost" data-act="reject">Reject</button>` : ""}
@@ -101,7 +101,35 @@ const Review = {
         <button class="btn ghost" data-act="delete">Delete</button>
       </div>`;
     el.querySelector("#review-actions").addEventListener("click", (ev) => this.act(ev));
+    el.querySelectorAll(".source-chip").forEach((chip) => {
+      chip.addEventListener("click", () => Slides.open(Number(chip.dataset.doc), Number(chip.dataset.page)));
+    });
     document.dispatchEvent(new CustomEvent("materialrendered", { detail: m }));
+  },
+
+  provenance(m) {
+    if (m.kind !== "slides") return "";
+    const c = m.content || {};
+    const style = c.style || {};
+    const fidelity = {
+      template_native: "Template-native",
+      visually_derived: "Visually derived",
+      course_consistent: "Course-consistent",
+    }[style.fidelity] || "Course-consistent";
+    const coverage = {
+      covered: "Clearly explained",
+      partly: "Mentioned but insufficient",
+      not_covered: "No direct explanation found",
+      uncertain: "Uncertain – needs review",
+    }[c.coverage];
+    return `<section class="insight material-provenance" style="grid-column:1/-1">
+      <div class="eyebrow">Why this draft exists</div>
+      <div class="row">${c.node_title ? `<strong>Knowledge-map node: ${esc(c.node_title)}</strong>` : ""}
+        ${coverage ? statusPill(c.coverage, coverage) : ""}
+        ${statusPill(style.fidelity === "template_native" ? "approved" : "draft", fidelity)}</div>
+      ${c.misconception ? `<p class="why">Student pattern: ${esc(c.misconception)}</p>` : ""}
+      <p class="small muted">${style.source_title ? `Style source: ${esc(style.source_title)}${style.layout_name ? ` · ${esc(style.layout_name)}` : ""}.` : "No visual source deck was selected; this draft follows course terminology and density only."}</p>
+    </section>`;
   },
 
   async act(ev) {
