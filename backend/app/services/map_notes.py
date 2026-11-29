@@ -226,7 +226,8 @@ async def after_reply(
         async with SessionLocal() as session:
             row = None
             for _ in range(10):
-                row = await session.get(TutorMessage, message_id)
+                # locked: the background answer check may update the same message
+                row = await session.get(TutorMessage, message_id, with_for_update=True)
                 if row is not None:
                     break
                 await asyncio.sleep(0.5)

@@ -36,6 +36,7 @@ function openSource(docId, page) {
 
   connectSocket(course.id, (msg) => {
     if (msg.event === "tutor.map_note") Tutor.onMapNote(msg.data);
+    if (msg.event === "tutor.verification") Tutor.onVerification(msg.data);
     if (msg.event === "material.published") {
       toast(`New material published: ${msg.data.title}`);
       Notifications.refresh();

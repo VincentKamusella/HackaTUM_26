@@ -15,6 +15,7 @@ and the answer is assembled from the slides it finds.
 """
 
 import base64
+import dataclasses
 import re
 
 from pydantic import BaseModel, Field
@@ -37,6 +38,7 @@ from app.agents.tools import (
 from app.core.config import get_settings
 from app.models import Course, ResearchNote
 from app.services import course_context, llm
+from app.services import verification as verification_service
 from app.services.agent_service import split_task
 from app.services.embedding_service import tokenize
 from app.services.rag_service import (
@@ -50,6 +52,7 @@ from app.services.rag_service import (
     relevant_hits,
     retrieve,
 )
+from app.services.verification import Verification  # noqa: F401  (the check's output type, used by tests)
 
 PERSONAS = {
     "tutor": {
@@ -84,12 +87,6 @@ class TutorAnswer(BaseModel):
     used_sources: list[str] = Field(description="Refs of sources actually used, e.g. ['S1', 'S3']")
 
 
-class Verification(BaseModel):
-    supported: bool = Field(description="True if every claim is backed by the sources")
-    unsupported_claims: list[str]
-    corrected_answer: str = Field(description="Answer with unsupported claims removed; empty if supported")
-
-
 # --- guardrails ----------------------------------------------------------------------------------------
 
 
@@ -102,34 +99,34 @@ async def _valid_citations(ctx: RunContext, out: TutorAnswer) -> GuardrailResult
     )
 
 
+def _check_pairs(ctx: RunContext, answer: str) -> list[tuple[str, Hit]]:
+    """The pages the verifier reads: the ones the answer cites, else the best matches."""
+    hits = sources(ctx)
+    cited = sorted({int(r[1:]) for r in re.findall(r"S\d+", answer)})
+    pairs = [(f"S{i}", hits[i - 1]) for i in cited if 0 < i <= len(hits)]
+    if not pairs:
+        best = {h.chunk_id for h in ctx.data.get("hits", [])[:5]}
+        pairs = [(f"S{i}", h) for i, h in enumerate(hits, 1) if h.chunk_id in best] or [
+            (f"S{i}", h) for i, h in enumerate(hits[:5], 1)
+        ]
+    return pairs
+
+
 async def _grounded(ctx: RunContext, out: TutorAnswer) -> GuardrailResult:
-    """Second check before the student sees the answer: model verifier (default model) online, lexical check offline."""
+    """Second check of the answer: a model verifier online (in the background when the caller allows it, so the
+    student does not wait for it), the lexical check offline."""
     if not out.covered:
         ctx.data["verification"] = None
         return GuardrailResult(True, "not covered: nothing to verify")
     hits = sources(ctx)
     result = None
+    if ctx.data.get("engine") == "llm" and ctx.data.get("defer_verification"):
+        ctx.data["verification"] = None
+        ctx.data["verify_later"] = (_check_pairs(ctx, out.answer), out.answer)
+        return GuardrailResult(True, "deferred: checked in the background after the answer is shown")
     if ctx.data.get("engine") == "llm":
-        # the run may hold the whole course: the verifier gets the pages the answer cites (else the best matches)
-        cited = sorted({int(r[1:]) for r in re.findall(r"S\d+", out.answer)})
-        pairs = [(f"S{i}", hits[i - 1]) for i in cited if 0 < i <= len(hits)]
-        if not pairs:
-            best = {h.chunk_id for h in ctx.data.get("hits", [])[:5]}
-            pairs = [(f"S{i}", h) for i, h in enumerate(hits, 1) if h.chunk_id in best] or [
-                (f"S{i}", h) for i, h in enumerate(hits[:5], 1)
-            ]
-        result = await llm.structured(
-            "You are a strict fact checker. The answer mixes statements that cite a course source such as [S2] with "
-            "statements from the tutor's own knowledge, which carry no citation. Check only the cited statements: "
-            "is each one backed by the source it cites? Uncited statements, transitions and questions to the "
-            "student are allowed and are not your concern. If a cited statement is not backed, list it and return "
-            "corrected_answer: the same answer with only that statement corrected or its citation removed, "
-            "everything else unchanged.",
-            f"SOURCES:\n{source_block(pairs)}\n\nANSWER:\n{out.answer}",
-            Verification,
-            effort="low",
-        )
-    verification = {"method": "llm", **result.model_dump()} if result else lexical_verification(hits, out.answer)
+        result = await verification_service.check(_check_pairs(ctx, out.answer), out.answer)
+    verification = result or lexical_verification(hits, out.answer)
     ctx.data["verification"] = verification
     if verification["supported"]:
         return GuardrailResult(True, f"{verification['method']} verification passed")
@@ -338,6 +335,51 @@ async def _offline(ctx: RunContext, question: str, style: str, persona: str) -> 
     return TutorAnswer(covered=True, answer="\n".join(parts), used_sources=used)
 
 
+# --- streaming ----------------------------------------------------------------------------------------------
+
+
+def partial_json_string(raw: str, key: str) -> str | None:
+    """The value of a string field in a JSON object that is still being streamed (escapes decoded, cut cleanly)."""
+    m = re.search(r'"' + re.escape(key) + r'"\s*:\s*"', raw)
+    if not m:
+        return None
+    out, i = [], m.end()
+    escapes = {"n": "\n", "t": "\t", "r": "\r", '"': '"', "\\": "\\", "/": "/", "b": "\b", "f": "\f"}
+    while i < len(raw):
+        c = raw[i]
+        if c == '"':
+            break
+        if c == "\\":
+            if i + 1 >= len(raw):
+                break  # escape not complete yet
+            n = raw[i + 1]
+            if n == "u":
+                if i + 6 > len(raw):
+                    break
+                out.append(chr(int(raw[i + 2 : i + 6], 16)))
+                i += 6
+                continue
+            out.append(escapes.get(n, n))
+            i += 2
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def _answer_stream(on_text):
+    """Turn the streamed raw JSON reply into the growing answer text."""
+    state = {"sent": 0}
+
+    async def on_delta(raw: str) -> None:
+        text = partial_json_string(raw, "answer")
+        if text and len(text) > state["sent"]:
+            state["sent"] = len(text)
+            await on_text(text)
+
+    return on_delta
+
+
 # --- entry point ------------------------------------------------------------------------------------------------
 
 
@@ -396,8 +438,14 @@ async def answer(
     persona: str = "tutor",
     observe: bool = True,
     attachments: list[dict] | None = None,
+    defer_verification: bool = False,
+    on_text=None,
 ) -> dict:
-    """attachments: [{name, media_type, data (bytes), text}] from the chat upload; PDFs carry extracted text."""
+    """attachments: [{name, media_type, data (bytes), text}] from the chat upload; PDFs carry extracted text.
+
+    defer_verification: the caller shows the answer at once and runs the check in the background
+    (the result's "verify_later" holds what it needs). on_text(answer_so_far): the answer as it streams.
+    """
     attachments = attachments or []
     attached_text = "\n".join(a["text"] for a in attachments if a.get("text"))[:3000]
     # files help find the right slides: search with the question plus the text of attached PDFs
@@ -423,6 +471,7 @@ async def answer(
     topic = topic_hit.heading if topic_hit and topic_hit.kind in ("slides", "script") else None
 
     ctx = RunContext(db=db, course=course, user_id=user_id, spec=SPEC)
+    ctx.data["defer_verification"] = defer_verification
     material, complete = "", True
     if llm.enabled():  # the whole course is the context; every page given in full is a citable source
         everything = await course_context.load(db, course.id)
@@ -444,10 +493,12 @@ async def answer(
     note = ctx.data.get("note")
     convo = "\n".join(f"{role}: {text}" for role, text in (history or [])[-6:])
     closest = ", ".join(f"[{ref}]" for ref, _ in register(ctx, hits))
+    # The course material comes first and is the same for every question of the course (pages are numbered in
+    # reading order), so providers can cache it; everything that changes per question follows it.
+    fixed = f"COURSE MATERIAL:\n{material}" if llm.enabled() else ""
     prompt = (
         (
-            f"COURSE MATERIAL:\n{material}\n\n"
-            + (
+            (
                 f"PAGES A KEYWORD SEARCH RANKS CLOSEST TO THE QUESTION (a hint, not a limit): {closest}\n\n"
                 if hits
                 else ""
@@ -487,8 +538,14 @@ async def answer(
         for a in attachments
         if a["media_type"] in ATTACHABLE
     ]
-    content = [*blocks, {"type": "text", "text": prompt}] if blocks else prompt
+    head = [{"type": "text", "text": fixed, "cache_control": {"type": "ephemeral"}}] if fixed else []
+    content = [*head, *blocks, {"type": "text", "text": prompt}] if head or blocks else prompt
     spec = chatbot.with_system(SPEC, MODE, system_prompt(course, homework, style, persona, complete))
+    # The whole course is in the context: the model answers in one call, without tool round trips. Only a course
+    # too large for the context (pages given as headings) keeps the tools to read further pages.
+    spec = dataclasses.replace(spec, offer_tools=not complete)
+    if on_text and not homework:  # graded work is filtered by a guardrail first, so it is not streamed
+        ctx.data["on_delta"] = _answer_stream(on_text)
     result = await harness.run(
         spec,
         ctx,
@@ -515,6 +572,7 @@ async def answer(
         refs = [{"document_id": topic_hit.document_id, "page": topic_hit.page}]
         await analyst.observe(db, course, user_id, question, topic, refs)
     return {
+        "verify_later": ctx.data.get("verify_later"),
         "answer": out.answer,
         "sources": cited,
         "covered": True,

@@ -1,7 +1,10 @@
+import asyncio
+import itertools
+
 import pytest
 
 from app.agents.tutor import TutorAnswer, Verification
-from app.services import llm
+from app.services import llm, verification
 from app.services.rag_service import Hit, lexical_verification
 from tests.conftest import login
 
@@ -133,8 +136,12 @@ async def test_claude_path_uses_verifier_correction(client, student, course_id, 
     msg = await ask(client, student, course_id, "Why does Dijkstra not work with negative edges?")
     assert calls[0]["agent"] == "chatbot" and "back those statements with their source" in calls[0]["system"]
     assert "Persona: Act as a patient tutor" in calls[0]["system"]
-    assert msg["content"] == "Dijkstra needs nonnegative edges [S1]"
-    assert msg["meta"]["engine"] == "llm" and msg["meta"]["verification"]["method"] == "llm"
+    # the student gets the answer at once; the check runs in the background and corrects it afterwards
+    assert msg["meta"]["verification_pending"] is True and msg["content"].strip() == "Dijkstra is always optimal [S1]"
+    await asyncio.gather(*verification.pending)
+    checked = (await client.get(f"/api/courses/{course_id}/tutor/messages/{msg['id']}", headers=student)).json()
+    assert checked["content"] == "Dijkstra needs nonnegative edges [S1]" and checked["meta"]["corrected_after_check"]
+    assert checked["meta"]["verification_pending"] is False and checked["meta"]["verification"]["method"] == "llm"
 
 
 async def test_sessions_list_separate_chats(client, student2, course_id):
@@ -257,3 +264,69 @@ async def test_large_course_gets_contents_plus_closest_pages(client, student, co
     assert "Why no negative edges with Dijkstra?" in prompt  # the closest page, in full
     assert "Master theorem" in prompt  # a far-away page still appears as a heading
     assert "[S40]" not in prompt  # only the pages given in full are citable
+
+
+def sse_events(body: str) -> list[tuple[str, dict]]:
+    import json
+
+    out = []
+    for block in body.strip().split("\n\n"):
+        lines = dict(line.split(": ", 1) for line in block.splitlines() if ": " in line)
+        out.append((lines["event"], json.loads(lines["data"])))
+    return out
+
+
+async def test_streamed_answer_arrives_while_written(client, student, course_id, fake_claude):
+    """/tutor/ask-stream sends the growing answer, then the stored message; the course is one cacheable block."""
+
+    async def streaming(spec, prompt, output):  # the model writes its JSON reply token by token
+        raw = '{"covered": true, "answer": "Relax every edge |V|-1 times [S1].", "used_sources": ["S1"]}'
+        for end in range(20, len(raw) + 1, 9):
+            await calls[-1]["ctx"].data["on_delta"](raw[:end])
+        return TutorAnswer(covered=True, answer="Relax every edge |V|-1 times [S1].", used_sources=["S1"])
+
+    calls = fake_claude(lambda spec, prompt, output: None)
+    from app.agents import harness
+
+    original = harness._model_loop
+
+    async def loop(spec, ctx, prompt, output):
+        await original(spec, ctx, prompt, output)  # records the call (the fixture's loop)
+        return await streaming(spec, prompt, output)
+
+    harness._model_loop = loop
+    try:
+        res = await client.post(
+            f"/api/courses/{course_id}/tutor/ask-stream",
+            headers=student,
+            json={"question": "How does Bellman-Ford work?", "session": "stream"},
+        )
+    finally:
+        harness._model_loop = original
+    assert res.status_code == 200 and res.headers["content-type"].startswith("text/event-stream")
+    events = sse_events(res.text)
+    deltas = [d["text"] for kind, d in events if kind == "delta"]
+    assert (
+        deltas
+        and deltas[-1].startswith("Relax every edge")
+        and all(b.startswith(a) for a, b in itertools.pairwise(deltas))
+    )
+    kind, msg = events[-1]
+    assert kind == "done" and msg["content"].startswith("Relax every edge") and msg["meta"]["verification_pending"]
+    call = calls[0]
+    assert call["offer_tools"] is False  # whole course in context: one call, no tool round trips
+    first = call["blocks"][0]
+    assert first["text"].startswith("COURSE MATERIAL:") and first["cache_control"] == {"type": "ephemeral"}
+    assert "How does Bellman-Ford work?" not in first["text"]  # the question stays out of the cached block
+    await asyncio.gather(*verification.pending)
+
+
+async def test_streamed_answer_offline_sends_the_message(client, student, course_id):
+    res = await client.post(
+        f"/api/courses/{course_id}/tutor/ask-stream",
+        headers=student,
+        json={"question": "Why does Dijkstra not work with negative edges?", "session": "stream-offline"},
+    )
+    events = sse_events(res.text)
+    assert [k for k, _ in events] == ["done"] and events[0][1]["meta"]["verification"]["method"] == "lexical"
+    assert "verification_pending" not in events[0][1]["meta"]  # offline the check is instant

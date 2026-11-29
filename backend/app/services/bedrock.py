@@ -224,7 +224,16 @@ async def converse_structured[T: BaseModel](
     return None
 
 
-def user_message(prompt: str | list[dict], images: list[dict] | None = None) -> dict:
-    """User turn from a text prompt (or a list of Anthropic-style content blocks) plus attachments."""
+def user_message(prompt: str | list[dict], images: list[dict] | None = None, model: str = "") -> dict:
+    """User turn from a text prompt (or a list of Anthropic-style content blocks) plus attachments.
+
+    A text block marked `cache_control` (the fixed course material) gets a cache point after it for Claude
+    models, so the next question reuses the cached prefix.
+    """
     blocks = [*(images or []), *(prompt if isinstance(prompt, list) else [{"type": "text", "text": prompt}])]
-    return {"role": "user", "content": [_block(b, i) for i, b in enumerate(blocks, 1)]}
+    content = []
+    for i, b in enumerate(blocks, 1):
+        content.append(_block(b, i))
+        if b.get("cache_control") and is_anthropic(model):
+            content.append({"cachePoint": {"type": "default"}})
+    return {"role": "user", "content": content}

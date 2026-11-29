@@ -115,7 +115,18 @@ def fake_claude(monkeypatch):
 
     def install(responder):
         async def loop(spec, ctx, prompt, output):
-            calls.append({"agent": spec.name, "system": spec.system, "prompt": prompt, "output": output})
+            text = prompt if isinstance(prompt, str) else "\n\n".join(b.get("text", "") for b in prompt)
+            calls.append(
+                {
+                    "agent": spec.name,
+                    "system": spec.system,
+                    "prompt": text,
+                    "blocks": prompt,
+                    "output": output,
+                    "offer_tools": spec.offer_tools,
+                    "ctx": ctx,
+                }
+            )
             return responder(spec, prompt, output)
 
         monkeypatch.setattr(llm, "enabled", lambda: True)

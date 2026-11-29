@@ -73,6 +73,7 @@ class AgentSpec:
     guardrails: list[Guardrail]
     max_steps: int = 4
     effort: str = "medium"
+    offer_tools: bool = True  # False: the tools serve the agent's own code (ctx.call), the model answers from context
 
     def describe(self) -> dict:
         return {
@@ -137,7 +138,11 @@ async def _tool_result(ctx: RunContext, name: str, args: dict) -> tuple[str, boo
 async def _model_loop[T: BaseModel](
     spec: AgentSpec, ctx: RunContext, prompt: str | list[dict], output: type[T]
 ) -> T | None:
-    """Tool-use loop with a structured final answer. Returns None on any failure (offline fallback)."""
+    """Tool-use loop with a structured final answer. Returns None on any failure (offline fallback).
+
+    Without `offer_tools` the model answers in one call from its context (no round trips). A callable in
+    `ctx.data["on_delta"]` receives the raw reply as it streams, where the backend supports streaming.
+    """
     if not llm.enabled():
         return None
     if llm.provider() == "bedrock":
@@ -152,10 +157,11 @@ async def _model_loop[T: BaseModel](
             prompt,
             output,
             effort=spec.effort,
-            tools=spec.tools,
+            tools=spec.tools if spec.offer_tools else None,
             on_tool=on_tool,
-            max_steps=spec.max_steps,
+            max_steps=spec.max_steps if spec.offer_tools else 0,
             label=spec.name,
+            on_delta=ctx.data.get("on_delta"),
         )
     return await _anthropic_loop(spec, ctx, prompt, output)
 
@@ -165,7 +171,7 @@ async def _anthropic_loop[T: BaseModel](
 ) -> T | None:
     """The same loop on the Claude Messages API."""
     settings = get_settings()
-    tools = [t.schema() for t in spec.tools]
+    tools = [t.schema() for t in spec.tools] if spec.offer_tools else []
     messages: list[dict] = [{"role": "user", "content": prompt}]
     try:
         for step in range(spec.max_steps + 1):

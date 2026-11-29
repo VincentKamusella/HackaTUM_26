@@ -1,3 +1,6 @@
+import asyncio
+import json
+import logging
 import re
 import uuid
 from pathlib import Path
@@ -5,7 +8,7 @@ from typing import Annotated
 
 import pymupdf
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import ValidationError
 from sqlalchemy import delete, select
 
@@ -15,10 +18,11 @@ from app.api.routes.documents import user_from_header_or_query
 from app.core.ratelimit import rate_limit
 from app.models import TutorMessage, User
 from app.schemas import SearchHit, StudyPalEnd, StudyPalStart, TutorAsk, TutorMessageOut
-from app.services import map_notes
+from app.services import map_notes, verification
 from app.services.document_processor import storage_root
 from app.services.rag_service import retrieve
 
+log = logging.getLogger(__name__)
 router = APIRouter(prefix="/courses/{course_id}", tags=["chatbot"])
 MAX_FILES = 4
 MAX_FILE_BYTES = 8 * 1024 * 1024
@@ -103,7 +107,50 @@ async def ask_tutor_with_files(
     return await _ask(db, user, course_id, body, attachments)
 
 
-async def _ask(db, user, course_id: int, body: TutorAsk, attachments: list[dict]):
+@router.post("/tutor/ask-stream", dependencies=[rate_limit("tutor", 20)])
+async def ask_tutor_stream(course_id: int, body: TutorAsk, user: CurrentUser, db: DB):
+    """Like /tutor/ask, but the answer arrives while it is written (server-sent events).
+
+    Events: `delta` {"text": answer so far}, then `done` (the stored message, as /tutor/ask returns it) or
+    `error` {"status", "detail"}. The answer check runs afterwards (meta.verification_pending).
+    """
+    await course_access(db, user, course_id)  # fail fast with a normal HTTP error
+    queue: asyncio.Queue = asyncio.Queue()
+
+    async def run() -> None:
+        from app.database.connection import SessionLocal
+
+        async def on_text(text: str) -> None:
+            await queue.put(("delta", {"text": text}))
+
+        async with SessionLocal() as session:  # the request's session closes before the stream ends
+            try:
+                reply = await _ask(session, user, course_id, body, [], on_text=on_text)
+                await queue.put(("done", TutorMessageOut.model_validate(reply).model_dump(mode="json")))
+            except HTTPException as exc:
+                await queue.put(("error", {"status": exc.status_code, "detail": exc.detail}))
+            except Exception:
+                log.exception("streamed tutor answer failed")
+                await queue.put(("error", {"status": 500, "detail": "Delia could not answer right now."}))
+
+    task = asyncio.get_running_loop().create_task(run())
+
+    async def events():
+        try:
+            while True:
+                kind, data = await queue.get()
+                yield f"event: {kind}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+                if kind in ("done", "error"):
+                    break
+        finally:
+            await task
+
+    return StreamingResponse(
+        events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+    )
+
+
+async def _ask(db, user, course_id: int, body: TutorAsk, attachments: list[dict], on_text=None):
     course = await course_access(db, user, course_id)
     if body.mode == "study_pal":
         if attachments:
@@ -127,7 +174,7 @@ async def _ask(db, user, course_id: int, body: TutorAsk, attachments: list[dict]
     db.add(question)
     await db.flush()
     reply = await answer_and_add(
-        db, user, course, body.session, body.question, body.style, body.persona, attachments, history
+        db, user, course, body.session, body.question, body.style, body.persona, attachments, history, on_text
     )
     reply.meta = {**reply.meta, "question_id": question.id}  # lets the chat offer "edit" on the question at once
     await map_notes.after_reply(db, course, user.id, reply, body.question, history)  # tutor chat -> knowledge map
@@ -149,10 +196,17 @@ async def chat_history(db, course_id: int, user_id: int, session: str, before_id
     return [(m.role, m.content) for m in reversed(rows)]
 
 
-async def answer_and_add(db, user, course, session, question, style, persona, attachments, history) -> TutorMessage:
-    """Ask the tutor agent and add its reply to the session (the caller commits)."""
+async def answer_and_add(
+    db, user, course, session, question, style, persona, attachments, history, on_text=None
+) -> TutorMessage:
+    """Ask the tutor agent and add its reply to the session (the caller commits).
+
+    The student gets the answer without waiting for its check: with a model, the check runs in the background
+    and updates the message (meta.verification_pending until then).
+    """
     result = await tutor.answer(
-        db, course, question, user_id=user.id, history=history, style=style, persona=persona, attachments=attachments
+        db, course, question, user_id=user.id, history=history, style=style, persona=persona, attachments=attachments,
+        defer_verification=True, on_text=on_text,
     )
     reply = TutorMessage(
         course_id=course.id,
@@ -166,10 +220,14 @@ async def answer_and_add(db, user, course, session, question, style, persona, at
             for k in ("covered", "homework_mode", "verification", "engine", "topic", "research_used", "focus", "run_id")
         }
         | {"style": style, "persona": persona}
-        | ({"attachments_read": result.get("attachments_read", False)} if attachments else {}),
+        | ({"attachments_read": result.get("attachments_read", False)} if attachments else {})
+        | ({"verification_pending": True} if result.get("verify_later") else {}),
     )
     db.add(reply)
     await db.flush()
+    if result.get("verify_later"):
+        pairs, answer = result["verify_later"]
+        verification.schedule(reply.id, course.id, user.id, pairs, answer)
     return reply
 
 

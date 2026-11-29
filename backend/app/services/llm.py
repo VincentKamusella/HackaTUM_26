@@ -80,25 +80,24 @@ async def complete[T: BaseModel](
     on_tool=None,
     max_steps: int = 0,
     label: str = "",
+    on_delta=None,
 ) -> T | None:
-    """Structured call (optionally a tool loop) on the role's Bedrock or OpenRouter model."""
+    """Structured call (optionally a tool loop) on the role's Bedrock or OpenRouter model.
+
+    `on_delta(text_so_far)` streams the raw reply where the backend supports it (OpenRouter, no tools);
+    elsewhere the caller simply gets the whole result at the end.
+    """
     model = model_for(role)
     if model.startswith(OPENROUTER):
-        backend, message = openrouter.chat_structured, openrouter.user_message(prompt, images)
         model = model.removeprefix(OPENROUTER)
-    else:
-        backend, message = bedrock.converse_structured, bedrock.user_message(prompt, images)
-    return await backend(
-        model,
-        system,
-        [message],
-        schema,
-        effort=effort,
-        max_tokens=max_tokens,
-        tools=tools,
-        on_tool=on_tool,
-        max_steps=max_steps,
-        label=label or role,
+        return await openrouter.chat_structured(
+            model, system, [openrouter.user_message(prompt, images, model)], schema, effort=effort,
+            max_tokens=max_tokens, tools=tools, on_tool=on_tool, max_steps=max_steps, label=label or role,
+            on_delta=on_delta,
+        )
+    return await bedrock.converse_structured(
+        model, system, [bedrock.user_message(prompt, images, model)], schema, effort=effort,
+        max_tokens=max_tokens, tools=tools, on_tool=on_tool, max_steps=max_steps, label=label or role,
     )
 
 

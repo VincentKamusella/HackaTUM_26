@@ -144,3 +144,9 @@
   .mode-switch button { padding: 4px 8px; font-size: 12px; }
   .mode-setup { margin: 0 10px; }
 }
+
+/* streaming answer and the background answer check */
+.msg .partial .md > :last-child::after { content: "▍"; color: var(--muted); animation: t-blink 1s steps(2) infinite; margin-left: 1px; }
+.badge.checking { color: var(--muted); animation: t-fade 1.4s ease-in-out infinite; }
+@keyframes t-blink { 50% { opacity: 0; } }
+@keyframes t-fade { 50% { opacity: .4; } }

@@ -213,3 +213,49 @@ async def test_openrouter_falls_back_to_schema_in_prompt_and_reports_errors(monk
 
     openrouter_role(monkeypatch, "research", [(401, {"error": {"message": "No auth credentials found"}})])
     assert await llm.structured("sys", "p", Out, role="research") is None
+
+
+def test_course_block_gets_a_cache_marker_only_where_it_works():
+    blocks = [
+        {"type": "text", "text": "COURSE MATERIAL: ...", "cache_control": {"type": "ephemeral"}},
+        {"type": "text", "text": "QUESTION"},
+    ]
+    claude = bedrock.user_message(blocks, model="eu.anthropic.claude-haiku-5-5")["content"]
+    assert claude[1] == {"cachePoint": {"type": "default"}} and len(claude) == 3
+    assert len(bedrock.user_message(blocks, model="openai.gpt-oss-120b-1:0")["content"]) == 2
+    parts = openrouter.user_message(blocks, model="anthropic/claude-haiku-5.5")["content"]
+    assert parts[0]["cache_control"] == {"type": "ephemeral"} and "cache_control" not in parts[1]
+    assert "cache_control" not in openrouter.user_message(blocks, model="openai/gpt-6.1-terra")["content"][0]
+
+
+async def test_openrouter_streams_the_reply(monkeypatch):
+    use_bedrock(monkeypatch)
+    settings = get_settings()
+    monkeypatch.setattr(settings, "openrouter_api_key", "test-key")
+    sent = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        chunks = ['{"text": "hel', 'lo", "items"', ": []}"]
+        body = (
+            ": OPENROUTER PROCESSING\n\n"
+            + "".join(
+                f"data: {json.dumps({'choices': [{'delta': {'content': c}, 'finish_reason': None}]})}\n\n"
+                for c in chunks
+            )
+            + f"data: {json.dumps({'choices': [{'delta': {}, 'finish_reason': 'stop'}]})}\n\ndata: [DONE]\n\n"
+        )
+        return httpx.Response(200, text=body, headers={"content-type": "text/event-stream"})
+
+    transport = httpx.MockTransport(handle)
+    monkeypatch.setattr(openrouter.httpx, "AsyncClient", lambda **kw: REAL_CLIENT(transport=transport, **kw))
+    seen = []
+
+    async def on_delta(text):
+        seen.append(text)
+
+    out = await openrouter.chat_structured(
+        "openai/gpt-6.1-terra", "sys", [openrouter.user_message("q")], Out, on_delta=on_delta
+    )
+    assert out == Out(text="hello", items=[]) and sent[0]["stream"] is True
+    assert seen == ['{"text": "hel', '{"text": "hello", "items"', '{"text": "hello", "items": []}']

@@ -292,8 +292,7 @@ const Tutor = {
         meta.homework_mode ? `<span class="badge warn">Homework mode: hints only</span>` : "",
         meta.research_used ? `<span class="badge primary" title="Deeper explanation prepared by the research agent – only from the lecture">✦ Research note</span>` : "",
         meta.focus ? `<span class="badge warn" title="${esc(meta.focus)}">📌 Your focus topic</span>` : "",
-        v ? (v.supported ? `<span class="badge success" title="A second agent checked the answer against the sources">✓ Verified</span>`
-                         : `<span class="badge warn" title="${esc((v.unsupported_claims || []).join("; "))}">Partly unverified</span>`) : "",
+        this.verifyBadge(meta),
         meta.covered === false && meta.engine === "llm" ? `<span class="badge" title="The uploaded course material does not cover this. Delia explained it from general knowledge: it may not be exam-relevant, and the lecture may use other notation.">Not from your course material</span>` : "",
         meta.engine === "offline" ? `<span class="badge" title="No API key: answer assembled directly from the slides">Offline</span>` : "",
         meta.attachments_read === false ? `<span class="badge warn" title="Photos can only be read with Claude; PDFs through their text">Attachment not read</span>` : "",
@@ -312,6 +311,7 @@ const Tutor = {
         ? `<div class="actions"><button class="btn soft" data-forward="${esc(question)}">🔒 Ask the teaching team privately</button></div>` : "";
       el.innerHTML = `${md(m.content)}<div class="meta">${sourceChips(m.sources)}${badges}</div>${this.mapNoteHtml(meta.map_note, meta.map_note_pending)}${actions}${forward}${m.id ? this.toolsHtml("assistant", meta.feedback) : ""}`;
       if (m.id && meta.map_note_pending) this.awaitMapNote(m.id);
+      if (m.id && meta.verification_pending) this.awaitVerification(m.id);
       el.dataset.text = m.content;
       el.dataset.question = question;
       // Delia's face follows the answer: unsure when the material does not cover it, explaining on follow-ups
@@ -322,6 +322,104 @@ const Tutor = {
     // only the newest answer can be regenerated
     chat.querySelectorAll("[data-regen]").forEach((b, i, all) => { b.hidden = i < all.length - 1; });
     return el;
+  },
+
+  // --- streaming: the answer appears while it is written --------------------------------------------------------
+  // POST /tutor/ask-stream sends server-sent events: "delta" {text so far}, then "done" (the stored message) or "error".
+  async askStream(body, onText) {
+    const token = getToken();
+    const res = await fetch(`${API_BASE}/courses/${this.courseId}/tutor/ask-stream`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify(body),
+    });
+    if (res.status === 401) { window.location.href = "/index.html"; throw new Error("Not signed in"); }
+    if (!res.ok || !res.body) {
+      let detail = res.statusText;
+      try { detail = (await res.json()).detail || detail; } catch {}
+      throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let cut;
+      while ((cut = buffer.indexOf("\n\n")) >= 0) {
+        const block = buffer.slice(0, cut);
+        buffer = buffer.slice(cut + 2);
+        const kind = (block.match(/^event: (.*)$/m) || [])[1];
+        const data = JSON.parse((block.match(/^data: (.*)$/m) || [, "{}"])[1]);
+        if (kind === "delta") onText(data.text);
+        else if (kind === "done") return data;
+        else if (kind === "error") throw new Error(data.detail || "Delia could not answer");
+      }
+    }
+    throw new Error("The answer was interrupted");
+  },
+
+  // the pending bubble shows the answer so far (rendered at most once per frame)
+  showPartial(el, text) {
+    el._partial = text;
+    if (el._frame) return;
+    el._frame = requestAnimationFrame(() => {
+      el._frame = null;
+      if (!el.isConnected) return;
+      let body = el.querySelector(":scope > .partial");
+      if (!body) {
+        el.querySelector(":scope > .typing")?.remove();
+        el.querySelector(":scope > .muted")?.remove();
+        el.insertAdjacentHTML("beforeend", `<div class="partial"></div>`);
+        body = el.querySelector(":scope > .partial");
+        this.avatar(el, "explain");
+      }
+      body.innerHTML = md(el._partial);
+      const chat = document.getElementById("chat");
+      if (chat.scrollHeight - chat.scrollTop - chat.clientHeight < 220) chat.scrollTop = chat.scrollHeight;
+    });
+  },
+
+  // --- the answer check runs after the answer is shown --------------------------------------------------------
+  verifyBadge(meta) {
+    if (meta.verification_pending) {
+      return `<span class="badge checking" data-verify title="A second agent is checking the cited statements against the slides">Checking…</span>`;
+    }
+    const v = meta.verification;
+    if (!v) return "";
+    const corrected = meta.corrected_after_check ? " · corrected" : "";
+    return v.supported
+      ? `<span class="badge success" data-verify title="A second agent checked the answer against the sources">✓ Verified</span>`
+      : `<span class="badge warn" data-verify title="${esc((v.unsupported_claims || []).join("; "))}">Partly unverified${corrected}</span>`;
+  },
+
+  awaitVerification(id, tries = 0) {
+    this.verifyTimers = this.verifyTimers || {};
+    clearTimeout(this.verifyTimers[id]);
+    this.verifyTimers[id] = setTimeout(async () => {
+      try {
+        const m = await api(`/courses/${this.courseId}/tutor/messages/${id}`);
+        if (!m.meta.verification_pending || tries >= 6) { this.onVerification({ message_id: id, message: m }); return; }
+      } catch { return; }
+      this.awaitVerification(id, tries + 1);
+    }, 4000);
+  },
+
+  // result of the background check (WebSocket "tutor.verification", or the poll above)
+  async onVerification({ message_id, corrected, message }) {
+    clearTimeout(this.verifyTimers?.[message_id]);
+    const el = document.querySelector(`#chat .msg.assistant[data-id="${message_id}"]`);
+    if (!el) return;
+    try { message = message || await api(`/courses/${this.courseId}/tutor/messages/${message_id}`); } catch { return; }
+    if (corrected || message.meta.corrected_after_check) {
+      const fresh = this.render(message, el.dataset.question || ""); // re-render with the corrected text, in place
+      el.replaceWith(fresh);
+      return;
+    }
+    const badge = el.querySelector("[data-verify]");
+    const html = this.verifyBadge(message.meta);
+    if (badge) badge.outerHTML = html || "";
   },
 
   // --- knowledge map note: what the analysing agent filed after this answer, with the student's say ---------
@@ -507,9 +605,7 @@ const Tutor = {
         files.forEach((f) => form.append("files", f.file, f.name));
         reply = await api(`/courses/${this.courseId}/tutor/ask-files`, { method: "POST", form });
       } else {
-        reply = await api(`/courses/${this.courseId}/tutor/ask`, {
-          method: "POST", body: { question, session: this.session, style },
-        });
+        reply = await this.askStream({ question, session: this.session, style }, (text) => this.showPartial(pending, text));
       }
       pending.remove();
       if (reply.meta?.question_id && !asked.dataset.id) {
