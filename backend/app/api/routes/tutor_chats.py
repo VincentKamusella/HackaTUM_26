@@ -319,16 +319,17 @@ async def map_note(course_id: int, message_id: int, body: MapNoteIn, user: Curre
 
 
 class CheckIn(BaseModel):
-    action: Literal["skip"]
+    action: Literal["accept", "skip"]
 
 
 @router.post("/messages/{message_id}/gap-check")
 async def gap_check(course_id: int, message_id: int, body: CheckIn, user: CurrentUser, db: DB):
-    """Skip Delia's check question: the suspicion stays private and may still be confirmed by a second signal."""
+    """Answer Delia's offer of a check question. accept: the question is asked and the next chat message answers
+    it. skip: the suspicion stays private and may still be confirmed by a second signal."""
     await course_access(db, user, course_id)
     m = await _own_message(db, course_id, user.id, message_id)
     try:
-        check = await gap_checks.skip(m)
+        check = await (gap_checks.accept(m) if body.action == "accept" else gap_checks.skip(m))
     except LookupError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
     await db.commit()

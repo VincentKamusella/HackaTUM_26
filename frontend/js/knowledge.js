@@ -12,8 +12,6 @@ const Knowledge = {
   filter: "all", // "all" | "documents" | "materials"
   view: null, // null (overview) | { type: "folder" | "document" | "material", id }
   expanded: null,
-  styleConfig: null,
-  styleDraftId: undefined,
 
   init(course) {
     this.course = course;
@@ -36,10 +34,6 @@ const Knowledge = {
     main.addEventListener("change", (ev) => {
       const sel = ev.target.closest("[data-add-to-folder]");
       if (sel && sel.value) this.fileInto(Number(sel.value), sel.dataset.kind, Number(sel.dataset.ref));
-      if (ev.target.id === "style-source") {
-        this.styleDraftId = ev.target.value ? Number(ev.target.value) : null;
-        this.renderOverview();
-      }
     });
     main.addEventListener("submit", (ev) => {
       if (ev.target.id === "kb-upload") { ev.preventDefault(); this.upload(ev.target, ev.submitter); }
@@ -50,16 +44,14 @@ const Knowledge = {
   // --- data ------------------------------------------------------------------------------------------------
 
   async loadList() {
-    const [tree, docs, mats, styleConfig] = await Promise.all([
+    const [tree, docs, mats] = await Promise.all([
       Folders.load(this.course.id),
       api(`/courses/${this.course.id}/documents`),
       api(`/courses/${this.course.id}/materials`),
-      api(`/courses/${this.course.id}/slide-style`).catch(() => null),
     ]);
     this.folders = tree.course;
     this.docs = docs;
     this.mats = mats;
-    this.styleConfig = styleConfig;
     if (typeof this.sel === "number" && !this.folder(this.sel)) this.sel = "all";
     setNavCount("knowledge", mats.filter((m) => m.status === "draft").length);
     this.renderTree();
@@ -221,16 +213,6 @@ const Knowledge = {
   renderStyle() {
     const p = this.course.style_profile;
     if (!p || !p.language) return `<p class="empty">No slides in the knowledge base yet.</p>`;
-    const config = this.styleConfig || { decks: [], selection: {} };
-    const selection = config.selection || {};
-    const selectedId = this.styleDraftId === undefined ? selection.source_document_id : this.styleDraftId;
-    const deck = (config.decks || []).find((item) => item.id === selectedId);
-    const layout = deck?.layouts?.find((item) => item.index === selection.layout_index) || deck?.layouts?.find((item) => item.usable) || deck?.layouts?.[0];
-    const fidelity = {
-      template_native: "Template-native",
-      visually_derived: "Visually derived",
-      course_consistent: "Course-consistent",
-    }[deck ? (deck.is_pptx ? "template_native" : "visually_derived") : "course_consistent"];
     return `
       <div class="grid grid-3" style="gap:8px">
         <div class="stat card flat"><div class="value">${esc(p.language.toUpperCase())}</div><div class="label">language</div></div>
@@ -242,22 +224,6 @@ const Knowledge = {
       <p class="small"><strong>Addresses students as:</strong> ${esc(p.addresses_students_as)} · <strong>Examples:</strong> ${p.uses_examples ? "yes" : "no"}
         · <strong>PPTX template:</strong> ${p.template_document_id ? "available" : "none"}
         ${p.accent_color ? ` · <strong>Accent:</strong> <span class="badge" style="background:${esc(p.accent_color)};color:#fff">${esc(p.accent_color)}</span>` : ""}</p>
-      <div class="style-source">
-        <div><div class="eyebrow">Generated-slide style</div><p class="small muted">Choose one main course deck. Every new draft records this source and its fidelity.</p></div>
-        <div class="style-source-fields">
-          <label>Style source
-            <select id="style-source"><option value="">No source deck — course-consistent</option>
-              ${(config.decks || []).map((item) => `<option value="${item.id}" ${item.id === selectedId ? "selected" : ""}>${esc(item.title)}${item.is_pptx ? " · PPTX" : " · visually derived"}</option>`).join("")}
-            </select>
-          </label>
-          ${deck?.is_pptx ? `<label>Slide layout
-            <select id="style-layout">${deck.layouts.map((item) => `<option value="${item.index}" ${item.usable ? "" : "disabled"} ${item.index === (selection.source_document_id === deck.id ? selection.layout_index : layout?.index) ? "selected" : ""}>${esc(item.name)}${item.usable ? "" : " · not usable for generated content"}</option>`).join("")}</select>
-          </label>` : ""}
-          <button class="btn secondary small" data-act="save-style">Save style source</button>
-        </div>
-        <div class="small">${statusPill(deck?.is_pptx ? "approved" : "draft", fidelity)}
-          <span class="muted">${deck ? (deck.is_pptx ? "PPTX exports use the selected master and layout." : "PDF source guides density and colour only; exported layouts remain approximate.") : "Terms, notation and course density are preserved; no visual deck is claimed."}</span></div>
-      </div>
       ${p.description ? `<p class="small muted">${esc(p.description)}</p>` : ""}`;
   },
 
@@ -413,7 +379,6 @@ const Knowledge = {
     }
     const act = b.dataset.act;
     if (act === "gen-exam" || act === "gen-tutorial") { this.generate(b, act === "gen-exam" ? "exam" : "tutorial"); return; }
-    if (act === "save-style") { this.saveStyle(b); return; }
     if (act === "toggle-homework") {
       const d = this.doc(this.view.id);
       await this.patchDoc(d, { is_homework: b.checked });
@@ -470,25 +435,6 @@ const Knowledge = {
       await api(`/documents/${d.id}`, { method: "PATCH", body });
       if (reload) await this.loadList();
     } catch (e) { toast(e.message, "error"); }
-  },
-
-  async saveStyle(button) {
-    const source = document.getElementById("style-source")?.value;
-    const layout = document.getElementById("style-layout")?.value;
-    await withBusy(button, async () => {
-      this.styleConfig = await api(`/courses/${this.course.id}/slide-style`, {
-        method: "PATCH",
-        body: {
-          source_document_id: source ? Number(source) : null,
-          layout_index: layout === undefined || layout === "" ? null : Number(layout),
-        },
-      });
-      this.course = { ...this.course, ...(await api(`/courses/${this.course.id}`)) };
-      Review.course = this.course;
-      this.styleDraftId = undefined;
-      toast("Style source saved for future drafts");
-      this.renderOverview();
-    });
   },
 
   async fileInto(folderId, kind, refId) {

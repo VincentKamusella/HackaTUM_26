@@ -37,7 +37,7 @@ from app.agents.tools import (
 )
 from app.core.config import get_settings
 from app.models import Course, ResearchNote
-from app.services import course_context, llm
+from app.services import course_context, learner_profile, llm
 from app.services import verification as verification_service
 from app.services.agent_service import split_task
 from app.services.embedding_service import tokenize
@@ -74,7 +74,20 @@ PERSONAS = {
 }
 
 
+class Adapted(BaseModel):
+    node: str = Field(description="Exact title of a node from LEARNER STATE")
+    how: str = Field(
+        description="What you did because of this node's state, at most 10 words, in the language of the answer, "
+        "e.g. 'built on it, skipped the basics' or 'explained from the ground up first'"
+    )
+
+
 class TutorAnswer(BaseModel):
+    adapted: list[Adapted] = Field(
+        default_factory=list,
+        description="Decide this first. The nodes from LEARNER STATE that shape this answer. Empty if there is no "
+        "LEARNER STATE or none of its nodes is relevant to the question",
+    )
     covered: bool = Field(
         description="True if the answer rests mainly on the course material; False if it rests mainly on your "
         "own knowledge because the course does not cover the question"
@@ -181,7 +194,29 @@ MODE = chatbot.register(
 SPEC = chatbot.spec(MODE)
 
 
-def system_prompt(course: Course, homework: bool, style: str, persona: str, complete: bool = True) -> str:
+ADAPT_RULES = [
+    "LEARNER STATE in the message is this student's knowledge map right now, plus what their feedback shows. "
+    "Before you answer, decide which of its nodes the question touches or needs as a prerequisite, and shape the "
+    "explanation to them:",
+    "  CAN DO: start from it. Do not re-explain it. Use it as the bridge to what is new and spend the space there.",
+    "  PARTLY: one sentence of refresher, then go on.",
+    "  CANNOT YET: this is where the explanation has to do its work. Explain it first, from the ground up, in small "
+    "steps and plain words, with one concrete example or another angle than the lecture's wording, before you use "
+    "it. If the state lists something it builds on that the student can do, start from there.",
+    "  Not rated, or not on the map: the normal level.",
+    "The state changes the path and the depth of the explanation, never the facts and never the citations. Own "
+    "estimates can be wrong: if the question itself shows that the student lacks something listed as CAN DO, "
+    "explain it anyway and say so kindly in one sentence.",
+    "Tell the student in at most one short sentence what you build on or take slowly. Do not talk about the map "
+    "beyond that. An explicit request in the question (simpler, deeper, an example) wins over the state.",
+    "List in `adapted` every node that shaped the answer, with its exact title. Leave it empty when no node of "
+    "LEARNER STATE is relevant: most small talk and many questions are not.",
+]
+
+
+def system_prompt(
+    course: Course, homework: bool, style: str, persona: str, complete: bool = True, adaptive: bool = False
+) -> str:
     profile = course.style_profile or {}
     rules = [
         f'You are the AI tutor of the course "{course.title}". Talk like a normal, helpful chatbot: answer what the '
@@ -218,6 +253,8 @@ def system_prompt(course: Course, homework: bool, style: str, persona: str, comp
         "If the student has an open problem on this topic, address exactly that gap.",
         "Do not end with a quiz or check question for the student. When it helps, Delia asks one separately.",
     ]
+    if adaptive:
+        rules += ADAPT_RULES
     if homework:
         rules.append(
             "HOMEWORK MODE: the question concerns a currently graded assignment. Only give hints "
@@ -411,22 +448,6 @@ async def _attach_note(ctx: RunContext, note: ResearchNote) -> None:
     ctx.data["note"], ctx.data["note_refs"] = note, remap
 
 
-async def _map_gaps(db: AsyncSession, course_id: int, user_id: int) -> list[str]:
-    """Titles of the nodes the student currently has as a gap on the knowledge map (newest first)."""
-    from sqlalchemy import select
-
-    from app.models import ConceptNode, ConceptState
-
-    rows = await db.scalars(
-        select(ConceptNode.title)
-        .join(ConceptState, ConceptState.node_id == ConceptNode.id)
-        .where(ConceptState.user_id == user_id, ConceptState.course_id == course_id, ConceptState.state == "gap")
-        .order_by(ConceptState.updated_at.desc())
-        .limit(6)
-    )
-    return list(rows.all())
-
-
 async def answer(
     db: AsyncSession,
     course: Course,
@@ -486,7 +507,14 @@ async def answer(
         mine = await ctx.call("get_my_problems")
         focus = next((p["description"] for p in mine if p["topic"] == topic), None)
         ctx.data["focus"] = focus
-    map_gaps = await _map_gaps(db, course.id, user_id) if user_id and not homework else []
+    # The learner's state is read new for every answer: a rating changed on the map a second ago already counts.
+    profile = (
+        await learner_profile.load(db, course.id, user_id) if user_id and not homework else learner_profile.Profile()
+    )
+    learner = learner_profile.render(profile)
+    # no model: the only lever is the amount shown, so a gap the question names switches to the simple form
+    weak = [e for e in profile.touching(f"{question} {topic or ''}") if e.state == "gap"]
+    offline_style = "simple" if weak and style == "standard" else style
     if style == "deeper" and topic and not homework:
         await _attach_note(ctx, await research.ensure_note(db, course, topic))
 
@@ -512,13 +540,7 @@ async def answer(
             else ""
         )
         + (f"THE STUDENT'S OPEN PROBLEM ON THIS TOPIC: {focus}\n\n" if focus else "")
-        + (
-            "OPEN GAPS ON THE STUDENT'S KNOWLEDGE MAP (bring one up only if it is the reason behind this question): "
-            + "; ".join(map_gaps)
-            + "\n\n"
-            if map_gaps
-            else ""
-        )
+        + (f"LEARNER STATE (this student's knowledge map right now):\n{learner}\n\n" if learner else "")
         + (f"CONVERSATION SO FAR:\n{convo}\n\n" if convo else "")
         + (
             "FILES THE STUDENT ATTACHED (read them; they show the student's own work or the task they ask about): "
@@ -540,7 +562,7 @@ async def answer(
     ]
     head = [{"type": "text", "text": fixed, "cache_control": {"type": "ephemeral"}}] if fixed else []
     content = [*head, *blocks, {"type": "text", "text": prompt}] if head or blocks else prompt
-    spec = chatbot.with_system(SPEC, MODE, system_prompt(course, homework, style, persona, complete))
+    spec = chatbot.with_system(SPEC, MODE, system_prompt(course, homework, style, persona, complete, adaptive=bool(learner)))
     # The whole course is in the context: the model answers in one call, without tool round trips. Only a course
     # too large for the context (pages given as headings) keeps the tools to read further pages.
     spec = dataclasses.replace(spec, offer_tools=not complete)
@@ -552,10 +574,17 @@ async def answer(
         task=f"tutor:{style}:{persona}",
         prompt=content,
         output=TutorAnswer,
-        offline=lambda c: _offline(c, question, style, persona),
+        offline=lambda c: _offline(c, question, offline_style, persona),
         summary=question,
     )
     out = result.output
+    if result.engine == "llm":  # what the model says it adapted to, checked against the real map
+        adapted = learner_profile.confirm(profile, [(a.node, a.how) for a in out.adapted])
+    elif offline_style != style:
+        adapted = learner_profile.confirm(profile, [(e.title, "kept short and simple: this is a gap") for e in weak])
+    else:
+        adapted = []
+    learner_meta = {"adapted": adapted, "learner_level": profile.level}
     used = {r.strip("[] ") for r in out.used_sources} | set(re.findall(r"S\d+", out.answer))
     cited = [h.source(f"S{i}") for i, h in enumerate(sources(ctx), 1) if f"S{i}" in used]
     if not out.covered:
@@ -567,7 +596,7 @@ async def answer(
             "sources": cited,
             "run_id": result.run_id,
             "attachments_read": bool(attachments),
-        }
+        } | learner_meta
     return {
         "verify_later": ctx.data.get("verify_later"),
         "answer": out.answer,
@@ -582,4 +611,4 @@ async def answer(
         "run_id": result.run_id,
         # offline, photos cannot be read; PDFs only through their extracted text
         "attachments_read": bool(attachments) and (result.engine == "llm" or bool(attached_text)),
-    }
+    } | learner_meta

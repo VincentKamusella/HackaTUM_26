@@ -159,9 +159,16 @@ Offline, the diagnosis matches the typed steps against the typical mistakes stor
 - **AI tutor**:
   - a normal chatbot that knows the whole course: it answers every question; what the course covers comes from the material with `[S1]` citations and source chips
   - with a model every question is sent to it with the whole knowledge base as context (`services/course_context.py`, budget `TUTOR_CONTEXT_CHARS`, default 120 000 characters; a larger course gets the full table of contents plus the closest pages). What the course does not cover is explained from the model's own knowledge: it says so once per conversation, the answer gets the badge *Not from your course material*, and the private hand-off stays available. It never refuses because a topic is missing. The verifier checks only the statements that cite a course source. Offline the slide search decides as before and out-of-material questions get the fixed "not covered"
+  - streaming: the answer appears while the model writes it (`POST /tutor/ask-stream`, server-sent events `delta` {text so far}, then `done` (the stored message) or `error`; the backends report the growing reply through `on_delta`, the chat shows it with `showPartial`). The answer check runs afterwards (`meta.verification_pending`)
+  - formulas written as `$…$`, `$$…$$`, `\(…\)` or `\[…\]` are rendered with KaTeX
   - verification badge, research badge, focus badge
   - follow-ups: *Go deeper*, *Simpler*, *Show an example*
   - homework mode (hints only), mic and hands-free voice mode, read-aloud
+  - **Delia's quick check is an offer first**: when the analysis is sure enough (confidence >= 0.7, at most one per four answers) Delia asks in her speech bubble under the chat whether the student wants to test the point. *Yes* shows the check question in the bubble and the next chat message answers it; *No* skips it. A student who is completely lost (`Placement.lost`) gets no test: the gap is filed at once and Delia says what she updated on the knowledge map, with a link to change it there (`gap_checks.py`, `tutor.js bubble()`)
+  - **mode picker under the input** (like a model picker): "Tutor ▾" opens a menu with both modes and what they do
+  - **Study Pal with a model reads the whole course** (like the tutor, `course_context`): no keyword gate before the model. The analyst gets the complete knowledge base and decides itself what the student means and whether it is part of the course (`not_covered` -> move `off_course`); a typed topic the search does not find starts the round anyway. The keyword check and the fixed lines only remain offline
+  - **Study Pal starts free**: no topic needed, the round anchors itself in the course material from what the student says (`study_pal._follow_topic`) and moves on when the student does; something outside the course gets "which part of the course is it about?". A topic to go deep on is optional (before the round, or *Go deep on a topic* during it), suggested from this course's slide headings, and has to be found in the course material
+  - **spoken Study Pal** (needs `OPENAI_API_KEY`): *Start talking* / *Talk* opens a live voice conversation with the OpenAI realtime model over WebRTC. Per spoken turn the model calls `check_explanation`; the same silent analysis and turn policy run as in the text mode, the voice model only phrases the move. Everything said lands in the chat; typing still works. The peer-voice guardrails do not run on spoken replies
   - answers that are not from the course material offer a private question to the teaching team
   - **Knowledge map note** under an answer: when the exchange shows a gap, the analysing agent files it on the map (deepest fitting node, or a new one) and says so; *Yes, that's it* keeps it, *No, not really* takes it back, *Show on my map* opens the node
 - **Slide popup**: source chips anywhere open the cited page; arrow keys page through the document.
@@ -189,7 +196,7 @@ Offline, the diagnosis matches the typed steps against the typical mistakes stor
   - reply in the thread as "Teaching team"
   - generate a slide, exercise or FAQ entry; mark as addressed; re-cluster (comment threads move with their questions)
 - **Inbox**: private questions with the tutor's answer; reply privately or mark as handled.
-- **Live, Insights**: confusion gauge; misconceptions from clusters, the analysing agent, practice and Feynman mode; weekly digest.
+- **Live**: confusion gauge. The Insights page (misconceptions, weekly digest) is removed from the UI; its API (`insights_service.py`) still exists.
 - **Knowledge map** (`#map`, same component as the student map):
   - per node the share of students with a gap on it, and on it or anything below ("stuck here or below"); colour strength follows the share; topics with the most students in trouble come first
   - side panel: explanation, class numbers (gap, mastered, students' own estimate), where it breaks below, anonymous examples of what students got wrong
@@ -224,13 +231,40 @@ There is one chatbot with one harness (`backend/app/agents/chatbot.py`, specifie
 
 **Learning signals:** after two or more substantive turns, misconceptions and unexplained gaps go into the student's private problems, without raw text.
 
+**Knowledge map (typed and spoken):** every Study Pal turn is also read by the analysing agent, while the check of the explanation runs (`map_notes.detect_pal_start`, `gap_checks.pal_triage`). "I have no idea" files the gap at once: the reply shows the Knowledge map card, Delia says what she updated, and the voice says it too (`say_first` in the voice guide). A mere suspicion files nothing: the reply shows "You may not be so sure about … yet" with *Yes, that's it* / *No, not really*; a second hint in the same chat files it. Evidence source on the map: `study pal`. Offline only an explicit "no idea" is filed, on the node the round's topic names.
+
 **Formulas:** `$…$` and `$$…$$` in chat answers render with KaTeX.
 
 **Not yet:**
 - voice replies (mic input works)
-- knowledge-map state updates from Study Pal
 - the oral exam simulator (orphaned since the Study view was removed)
 - the chat-mode behaviours from AI_Tutor_Harness.md A5 (diagnose first, calculation tool, exam stress)
+
+## Adaptation over time (Level 3, Bonus 1)
+
+- Empty map: Delia asks once in her speech bubble what the student can already do (`frontend/js/onboarding.js`).
+  Dialog with topics and concepts, three ratings each, or free text mapped onto the map as a proposal
+  (`POST /courses/{id}/concept-map/self-assessment/draft`). Saved with `POST .../concept-map/self-assessment`.
+  Also reachable on the map in the ⋯ menu: "What I already know". "Reset map" there makes Delia ask again.
+- Every tutor answer: `services/learner_profile.py` reads the map and the last 12 answers and renders the
+  `LEARNER STATE` block. Rules in `agents/tutor.py` (`ADAPT_RULES`). This replaces the old "open gaps" line.
+- The model reports the nodes it adapted to (`TutorAnswer.adapted`). Only nodes the student really rated are kept,
+  with the state from the database. Stored in `meta.adapted`, shown as "Adapted to your map".
+- Feedback: two "Simpler"/"Deeper"/"Example" requests make that the default; a thumbs-down asks for another angle.
+- Offline: a question that names a gap gets the simple form.
+- Not yet: Study Pal and the spoken mode do not read the learner state.
+- Write-up for the jury: `BONUS_1_ADAPTATION.md`.
+
+## When a gap goes on the map at once (tutor chat)
+
+- A new, precise node is the normal result (`map_notes.SYSTEM`, `place()`): an existing node is used only when it
+  names exactly the root cause. "I don't get the difference between c_p and c_v" becomes its own node under
+  "Ideal gas". If the analysis names a broad node and a new one, the new one wins and the broad one is its parent.
+- Filed at once, without a quick check (`gap_checks.triage`): "I can't do X" (`inability`), "I don't get X" about
+  one specific thing (`explicit`), completely lost (`lost`), a wrong rule in the student's own work (`wrong_work`
+  and not `slip`; the wrong line is quoted, `note.where`), the same hint twice in one chat.
+- Not filed: a one-off slip in the student's work (silent candidate, filed the second time), a plain question.
+- A quick check is still offered for wrong claims, contradictions and weaker confusion.
 
 ## Agent layer
 
@@ -261,7 +295,8 @@ backend/app/api/routes/concepts.py    GET  /courses/{id}/concept-map            
                                       GET  /courses/{id}/concept-map/samples    demo solutions per task
                                       GET  /concepts/{id}                       detail, path, check question
                                       POST /exam-tasks/{id}/diagnose            text | photo | PDF
-                                      POST /concepts/{id}/check, /rate (self-rating: not_yet | partly | got_it)
+                                      POST /concepts/{id}/check, POST /courses/{id}/concept-map/reset (the student's own states back to "not tested yet"; *Reset map* in the ⋯ menu of the map),
+                                      /rate (self-rating: not_yet | partly | got_it; got_it also marks every node below, proven ones keep their proof)
                                       POST /courses/{id}/concept-map/research   staff, ResearchBundle -> draft map (Claude)
                                       POST /courses/{id}/concept-map/approve    draft becomes visible to students
                                       POST/GET /courses/{id}/concept-map/build  staff: draft from the knowledge base (+ instructions); job state
@@ -270,6 +305,8 @@ backend/app/api/routes/concepts.py    GET  /courses/{id}/concept-map            
 backend/app/services/map_builder.py   collect (knowledge base -> bundle), research (extra sources), additions | outline (offline),
                                       merge (new nodes as draft, existing ones untouched), lecturer edits
 backend/app/services/map_notes.py     tutor chat -> map: detect (model | strict offline heuristic), place (existing node or
+backend/app/services/realtime.py      OpenAI Realtime: mint the short-lived client secret for a browser voice session (key stays here)
+backend/app/api/routes/pal_voice.py   spoken Study Pal: /voice/session (secret), /voice/turn (silent check, move), /voice/said (transcript)
                                       concept_growth.propose), decide (student's yes/no); note lives in the reply's meta.map_note
 backend/app/api/routes/tutor_chats.py POST /courses/{id}/tutor/messages/{id}/map-note {verdict: right | wrong}, GET …/messages/{id}
 backend/app/seed/ads_map.py, thermo.py   hand-written maps and sample solutions (paths A/B/C)
@@ -317,7 +354,7 @@ frontend/
   index.html                login and course selection
   pages/                    student.html, lecturer.html (shared sidebar shell); course.html redirects to the knowledge base
   js/                       ui (router, icons), auth (shell), focus, tutor, slides, exam, exercises, board,
-                            learning, dialog, voice, notifications, lecturer, knowledge, review, live, insights, folders
+                            learning, dialog, voice, palvoice, notifications, lecturer, knowledge, review, live, folders
   css/                      style (design system), student, lecturer (charts, staff views)
 ```
 
@@ -336,7 +373,7 @@ frontend/
   - topic practice
   - problem board suggestion and comment
   - study tools, knowledge map, mobile layout
-  - staff overview, cluster reply, slide generation and approval, inbox reply, insights, knowledge base
+  - staff overview, cluster reply, slide generation and approval, inbox reply, knowledge base
 - **Frontend**: `node --check` on all scripts.
 
 ## Known limitations and next steps
@@ -359,3 +396,4 @@ frontend/
   - LTI 1.1 only
   - lexical embeddings
 - **Voice**: the browser records (MediaRecorder), the backend transcribes with a local Whisper model (`faster-whisper`, `STT_MODEL`, default `base`, baked into the image). Read-aloud uses the browser's speech synthesis.
+- **Spoken Study Pal**: `frontend/js/palvoice.js` connects the mic to the OpenAI realtime model (`REALTIME_MODEL`, default `gpt-realtime-2.1`, voice `REALTIME_VOICE`). `study_pal.reply(voice=True)` analyses and stores the turn with a stand-in text; `voice_said` replaces it with the transcript of what was spoken. No audio is stored. The check takes about 10 s per turn with the Claude analyst.

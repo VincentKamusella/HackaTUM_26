@@ -26,11 +26,11 @@ const Delia = (() => {
   <g class="dots opt">${[0, 1, 2].map((i) => `<circle class="dot" cx="${90 + i * 10}" cy="152" r="2.6"/>`).join("")}</g>
   ${[0, 1, 2].map((i) => `<path class="drop dot opt" style="animation-delay:${i * 0.7}s" d="M${156 + i * 9} ${30 + i * 6} q4 7 0 10 q-4 -3 0 -10"/>`).join("")}
   <g class="seal opt"><rect class="red" x="152" y="14" width="30" height="30"/><text x="167" y="36" text-anchor="middle" font-family="'Shippori Mincho',serif" font-weight="800" font-size="21" fill="#f4efe4">Δ</text></g>
-  <path class="ring ink opt" d="M128 70 a16 13 -10 1 1 -2 -1" pathLength="1" style="stroke:var(--red)" stroke-width="3"/>
+  <path class="ring ink opt" d="M128 70 a16 13 -10 1 1 -2 -1" pathLength="1" stroke="#c8102e" stroke-width="3"/>
   <g class="spl opt"><circle class="red" cx="146" cy="52" r="3"/><circle class="dot" cx="138" cy="46" r="2"/><circle class="red" cx="186" cy="54" r="2.5"/><circle class="dot" cx="150" cy="62" r="1.6"/></g>
   <g class="write opt"><clipPath id="${id}"><rect x="138" y="64" width="56" height="26"/></clipPath>
     <text class="dot" x="140" y="83" clip-path="url(#${id})" font-family="'Shippori Mincho',serif" font-weight="700" font-size="14">v = ω·r</text></g>
-  <path class="under ink opt" d="M140 90 Q164 86 190 91" pathLength="1" style="stroke:var(--red)" stroke-width="3"/>
+  <path class="under ink opt" d="M140 90 Q164 86 190 91" pathLength="1" stroke="#c8102e" stroke-width="3"/>
   <path class="sweat dot opt" d="M136 70 q4 7 0 10 q-4 -3 0 -10"/>
   <text class="q dot opt" x="140" y="44" font-family="'Shippori Mincho',serif" font-weight="800" font-size="30">?</text>
 </svg>`;

@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Delta</title>
   <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/css/style.css">
-  <link rel="stylesheet" href="/css/student.css?v=map3">
+  <link rel="stylesheet" href="/css/style.css?v=delia3">
+  <link rel="stylesheet" href="/css/student.css?v=back1">
   <link rel="stylesheet" href="/vendor/katex/katex.min.css">
-  <link rel="stylesheet" href="/css/lecturer.css">
+  <link rel="stylesheet" href="/css/lecturer.css?v=delia1">
 </head>
 <body class="app">
   <aside class="sidebar" id="sidebar"></aside>
@@ -24,12 +24,6 @@
     <main class="content">
       <!-- Overview -->
       <section class="view" id="view-overview">
-        <section class="attention-queue" aria-labelledby="attention-heading">
-          <div class="card-head"><div><div class="eyebrow">Course signals</div><h2 class="display" id="attention-heading">Needs attention</h2></div>
-            <a class="btn ghost small" href="#map">Open knowledge map</a></div>
-          <p class="hint-text">The concepts where an intervention is most likely to help. Counts are anonymous and sources stay attached.</p>
-          <div id="attention-list" class="attention-list"><div class="skeleton"><i></i><i></i><i></i></div></div>
-        </section>
         <div class="grid grid-6" id="stats"></div>
         <div class="grid grid-2" style="margin-top:16px;align-items:start">
           <section class="card viz-root">
@@ -101,27 +95,6 @@
         </section>
       </section>
 
-      <!-- Insights -->
-      <section class="view" id="view-insights">
-        <div class="grid grid-2" style="align-items:start">
-          <section class="card">
-            <div class="eyebrow">Anonymous course pattern</div>
-            <h2 class="display" style="margin:2px 0 6px">Typical misconceptions</h2>
-            <p class="hint-text">From problem clusters, the analysing agent, failed practice attempts and Feynman mode.</p>
-            <ul class="insight-list" id="misconceptions"></ul>
-          </section>
-          <section class="card">
-            <div class="card-head"><h3>Weekly digest</h3>
-              <a class="btn secondary small" id="digest-open" target="_blank" rel="noopener">Open in new tab</a></div>
-            <iframe id="digest-frame" title="Digest preview" sandbox class="digest-frame"></iframe>
-            <form id="digest-form" class="row" style="margin-top:10px">
-              <input type="email" id="digest-to" placeholder="Email address" required style="flex:1">
-              <button class="btn" type="submit">Send by email</button>
-            </form>
-          </section>
-        </div>
-      </section>
-
       <!-- Knowledge map: the class on the map, new nodes from students, draft from the knowledge base -->
       <section class="view" id="view-map">
         <div class="om-wrap" id="cmap-wrap">
@@ -132,7 +105,6 @@
           </div>
           <div class="om-bar om-bar-right">
             <div id="cmap-legend" class="row"></div>
-            <button class="btn ghost small" id="cmap-listbtn" aria-pressed="false" aria-controls="cmap-list">List view</button>
             <button class="btn small hidden" id="cmap-jump">Jump</button>
           </div>
           <div class="om-zoom" id="cmap-zoom">
@@ -147,9 +119,8 @@
           </div>
           <div class="om-hover" id="cmap-hover" aria-hidden="true"></div>
           <p class="om-empty" id="cmap-empty"></p>
-          <p class="om-hint small muted">Click a topic to open it · scroll to move · pinch to zoom</p>
+          <p class="om-hint small muted">Click a node to fold it open · hover for details · scroll to move · pinch to zoom</p>
           <svg class="om-svg" id="cmap" role="img" aria-label="Knowledge map of the course with the share of students stuck on each node"></svg>
-          <div class="om-list hidden" id="cmap-list"></div>
           <aside class="om-drawer" id="cmap-detail" aria-label="Details"></aside>
         </div>
       </section>
@@ -195,14 +166,13 @@
   <script src="/vendor/katex/katex.min.js"></script>
   <script src="/js/mathfmt.js"></script>
   <script src="/js/slides.js"></script>
-  <script src="/js/conceptmap.js?v=ink1"></script>
+  <script src="/js/conceptmap.js?v=back1"></script>
   <script src="/js/auth.js"></script>
   <script src="/js/folders.js?v=1"></script>
   <script src="/js/materials.js"></script>
   <script src="/js/knowledge.js?v=1"></script>
   <script src="/js/review.js?v=kb1"></script>
   <script src="/js/live.js"></script>
-  <script src="/js/insights.js"></script>
-  <script src="/js/lecturer.js?v=map1"></script>
+  <script src="/js/lecturer.js?v=map1i"></script>
 </body>
 </html>

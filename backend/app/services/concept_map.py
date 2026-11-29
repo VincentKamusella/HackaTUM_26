@@ -46,7 +46,10 @@ log = logging.getLogger(__name__)
 MAX_DEPTH = 5
 MAX_EVIDENCE = 8
 MIN_CONFIDENCE = 0.6
-STATES = ("unknown", "gap", "mastered")
+STATES = ("unknown", "gap", "partly", "mastered")
+# the student's own estimate sets the colour on the map; only a right check answer proves it
+RATING_STATE = {"not_yet": "gap", "partly": "partly", "got_it": "mastered"}
+PROOF = "check question"
 
 # --- exchange format -----------------------------------------------------------------------------
 
@@ -251,7 +254,7 @@ async def _states(db: AsyncSession, course_id: int, user_id: int) -> dict[int, C
 
 
 def derived_state(g: Graph, states: dict[int, str], node_id: int) -> str:
-    """gap (own), affected (a prerequisite below is a gap), mastered, or unknown."""
+    """gap (own), affected (a prerequisite below is a gap), partly, mastered, or unknown."""
     own = states.get(node_id, "unknown")
     if own == "gap":
         return "gap"
@@ -457,6 +460,17 @@ async def set_state(
 ErrorType = Literal["gap", "misconception", "slip", "follow_on"]
 
 
+class NewSkill(BaseModel):
+    # no length limits: strict structured output drops them
+    title: str = Field(
+        description="Short name of the basic skill, at most 6 words, in the language of the map's node titles, "
+        "e.g. 'Multiplying fractions'"
+    )
+    description: str = Field(description="What the skill is, one sentence, in the language of the map")
+    reason: str = Field(description="Why the step's map node needs this skill, one sentence")
+    typical_mistake: str = Field(default="", description="The mistake the student made, one sentence")
+
+
 class StepFinding(BaseModel):
     step: int = Field(ge=1, description="1-based number of the transcribed step")
     verdict: Literal["correct", "wrong"]
@@ -464,6 +478,17 @@ class StepFinding(BaseModel):
     explanation: str = Field("", description="What is wrong, without giving away the official result")
     node_key: str | None = Field(None, description="Deepest map node that explains the error; null for slips")
     confidence: float = Field(0.0, ge=0.0, le=1.0)
+    skill: str = Field(
+        default="",
+        description="Only for wrong steps: the basic operation that went wrong, at most 6 words, in the language "
+        "of the map's node titles, "
+        "e.g. 'Multiplying fractions', 'Sign of work', 'Unit conversion kJ to J'. Also for slips.",
+    )
+    new_skill: NewSkill | None = Field(
+        default=None,
+        description="Only for gap/misconception whose root cause is a basic skill that NO given node covers "
+        "(e.g. fraction arithmetic in a thermodynamics task); node_key is then the node the step belongs to",
+    )
 
 
 class DiagnosisOut(BaseModel):
@@ -569,7 +594,15 @@ async def _claude(task: ExamTask, label: str | None, g: Graph, pool: list[int], 
         "'slip' (method right, arithmetic wrong), 'gap' (a needed skill is missing), 'misconception' (a wrong "
         "belief), 'follow_on' (only wrong because of an earlier error). For gap/misconception pick the DEEPEST "
         "node of the concept map that explains it; walk down to the prerequisite that is actually missing, "
-        "not the topic. Use only the given node keys. Never reveal the official result. Answer in English.",
+        "not the topic. Use only the given node keys. Never reveal the official result. Answer in English.\n"
+        "Errors outside the course material count too: if the student applies a basic rule wrongly that the "
+        "course takes for granted (e.g. multiplies fractions by adding numerators, drops a sign, converts units "
+        "wrongly), that is a 'gap' or 'misconception', not a slip, as soon as the mistake is systematic (the "
+        "wrong rule itself, or the same mistake in several steps). Then set new_skill for it when no given node "
+        "covers it, and node_key to the node the step belongs to. Also set new_skill when the deepest given node "
+        "is broader than the exact mistake (node 'Ideal gas', mistake: using c_v where c_p belongs): the exact "
+        "misconception becomes its own node under that node. A one-off typo or a wrong digit stays a slip. "
+        "For every wrong step name the basic operation in `skill`, so a repeated slip can be recognised.",
         prompt,
         DiagnosisOut,
         role="analyst",
@@ -655,6 +688,24 @@ async def diagnose(
     # learner state: the root-cause node becomes a gap; a correct solution masters the linked nodes
     first = wrong[0] if wrong else None
     evidence = f"Task {task.number}{label or ''}: " + (first["explanation"] if first else "solved correctly")
+    if first is not None:
+        # a basic skill outside the map (a systematic error, or the same slip again) becomes a shared node
+        finding = next((f for f in findings if f.step == first["step"] and f.verdict == "wrong"), None)
+        grown = await _grow_from_upload(db, course, user_id, g, first, finding, evidence) if finding else None
+        if grown is not None:
+            node_id, path_ids = grown
+            if first["error_type"] == "slip":  # the model called it a slip; the same slip twice is a gap
+                summary = (
+                    f"Step {first['step']}: {finding.skill.strip()} went wrong again, like last time. "
+                    "That is a skill to practise, so it is on your knowledge map now."
+                )
+            first.update(
+                error_type="gap" if first["error_type"] == "slip" else first["error_type"],
+                node_id=node_id,
+                uncertain=False,
+                path=[{"id": i, "title": t, "kind": k} for i, t, k in path_ids],
+            )
+            g = await graph(db, course.id)  # the map now has the new node
     if first and first["error_type"] in ("gap", "misconception") and not first["uncertain"]:
         node = g.nodes[first["node_id"]]
         await set_state(db, course.id, user_id, node.id, "gap", source="exam upload", text=evidence)
@@ -701,6 +752,86 @@ async def diagnose(
     }
 
 
+async def _grow_from_upload(
+    db: AsyncSession, course: Course, user_id: int, g: Graph, first: dict, f: StepFinding, evidence: str
+) -> tuple[int, list[tuple[int, str, str]]] | None:
+    """Errors outside the course material: the first wrong step's basic skill goes on the map.
+
+    - gap/misconception with `new_skill` (no node covers it): at once, as a proposed node under the step's node;
+    - a slip with a named `skill`: only the second time (the same skill again within gap_checks.EXPIRY_DAYS),
+      the first time it is a private candidate. One wrong digit is no knowledge gap; the same one twice is.
+    The node is shared course-wide (concept_growth): hidden from the others until they make the same mistake,
+    then counted on the same node, so the lecturer sees one number. Returns (node id, path) or None.
+    """
+    from app.services import concept_growth, gap_checks
+
+    skill = f.new_skill
+    if f.error_type == "slip":
+        name = f.skill.strip()
+        if not name:
+            return None
+        earlier = await gap_checks.similar_candidate(db, user_id, course.id, name)
+        if earlier is None:
+            await analyst.record(
+                db,
+                user_id=user_id,
+                course_id=course.id,
+                topic=name[:200],
+                kind="gap",
+                description=f"{name}: {f.explanation}"[:300],
+                source="exam upload",
+                evidence=evidence,
+                refs=[],
+                status="candidate",
+            )
+            return None
+        earlier.status = "open"  # the second signal: the suspicion is confirmed
+        skill = NewSkill(
+            title=name,
+            description=f"The rule behind '{name}', applied correctly.",
+            reason=f"This step needs {name.lower()}.",
+            typical_mistake=f.explanation,
+        )
+    elif f.error_type not in ("gap", "misconception") or skill is None or f.confidence < MIN_CONFIDENCE:
+        return None
+    # the parent: the step's own node, else the node the task is linked to; walk up if the map is full there
+    anchor = first.get("node_id") or next((i for i in g.nodes if g.nodes[i].key == f.node_key), None)
+    if anchor is None:
+        return None
+    node = None
+    for parent_id in [anchor, *g.path_to_root(anchor)[:-1][::-1]]:
+        try:
+            node, _ = await concept_growth.propose(
+                db,
+                course,
+                title=skill.title.strip()[:120],
+                description=skill.description.strip()[:600] or skill.title,
+                parent=g.nodes[parent_id].key,
+                reason=skill.reason.strip()[:300] or "Needed for this step.",
+                typical_mistake=skill.typical_mistake.strip()[:300],
+            )
+            break
+        except (LookupError, ValueError):
+            continue
+    if node is None:  # no course node can take it: the course's Foundations root
+        try:
+            node, _ = await concept_growth.propose(
+                db,
+                course,
+                title=skill.title.strip()[:120],
+                description=skill.description.strip()[:600] or skill.title,
+                parent=concept_growth.FOUNDATIONS_PARENT,
+                reason=skill.reason.strip()[:300] or "Needed for this step.",
+                typical_mistake=skill.typical_mistake.strip()[:300],
+            )
+        except (LookupError, ValueError):
+            log.info("upload: no place on the map for the skill %r", skill.title)
+            return None
+    full = await graph(db, course.id)
+    path = [(i, full.nodes[i].title, full.nodes[i].kind) for i in full.path_to_root(node.id)]
+    return node.id, path
+
+
 # --- closing a gap ---------------------------------------------------------------------------------
 
 
@@ -728,7 +859,7 @@ async def check_answer(db: AsyncSession, course: Course, user_id: int, node: Con
             correct=ok, feedback="Correct." if ok else "Not quite. Compare with the model answer below."
         )
     if verdict.correct:
-        await set_state(db, course.id, user_id, node.id, "mastered", source="check question", text=answer)
+        await set_state(db, course.id, user_id, node.id, "mastered", source=PROOF, text=answer)
         await db.execute(analyst_resolve_stmt(user_id, course.id, node.title))
     await db.commit()
     g = await graph(db, course.id)
@@ -775,6 +906,7 @@ async def node_detail(
     item["evidence"] = await node_evidence(db, course, user_id, node)
     row = (await _states(db, course.id, user_id)).get(node.id)
     item["self_rating"] = row.self_rating if row else None
+    item["proven"] = proven(row)
     item["status"] = node.status
     if staff:
         from app.services import node_coverage, slide_style
@@ -948,7 +1080,7 @@ async def node_evidence(db: AsyncSession, course: Course, user_id: int, node: Co
     )
     seen = set()
     for e in reversed(state.evidence if state and state.state == "gap" else []):
-        if e.get("source") in ("tutor chat", "error analysis") and e.get("text") and e["text"] not in seen:
+        if e.get("source") in ("tutor chat", "study pal", "error analysis") and e.get("text") and e["text"] not in seen:
             seen.add(e["text"])
             out.append(
                 {"source": e["source"], "text": e["text"], "at": e.get("at"), "confirmed": e.get("confirmed", False)}
@@ -970,17 +1102,51 @@ async def node_evidence(db: AsyncSession, course: Course, user_id: int, node: Co
     return out
 
 
+def proven(row: ConceptState | None) -> bool:
+    """Mastered through a right check answer or an analysed upload, not only by the student's own estimate."""
+    last = row.evidence[-1].get("source") if row and row.evidence else None
+    return bool(row and row.state == "mastered" and last in (PROOF, "exam upload"))
+
+
 async def rate_node(db: AsyncSession, course: Course, user_id: int, node: ConceptNode, rating: str) -> dict:
+    """The student's estimate sets the node's state (No idea: gap, Partly: partly, Got it: mastered).
+
+    "Got it" also marks every node below it; the other two ratings only touch the node itself.
+    """
     if rating not in RATINGS:
         raise ValueError(f"rating must be one of {', '.join(RATINGS)}")
-    row = await db.scalar(select(ConceptState).where(ConceptState.user_id == user_id, ConceptState.node_id == node.id))
-    if row is None:
-        row = ConceptState(user_id=user_id, course_id=course.id, node_id=node.id, evidence=[])
-        db.add(row)
+    row = await set_state(
+        db, course.id, user_id, node.id, RATING_STATE[rating], source="self-assessment", text=rating
+    )
     row.self_rating = rating
     row.self_rated_at = datetime.now(UTC)
+    g = await graph(db, course.id)
+    below: list[int] = []
+    if rating == "got_it":
+        # "Got it" on a level covers everything it builds on: a foundation takes its skills along, a concept its
+        # foundations and skills, an exam topic its whole branch. What is already proven keeps its proof.
+        from app.services.concept_growth import hide_from  # nodes this student cannot see stay untouched
+
+        hidden = await hide_from(db, g, user_id, staff=False)
+        hidden |= {i for i, n in g.nodes.items() if n.status == "confirmed" and not n.approved}
+        states = await _states(db, course.id, user_id)
+        for child in sorted(g.descendants(node.id) - hidden):
+            if proven(states.get(child)):
+                continue
+            sub = await set_state(
+                db, course.id, user_id, child, "mastered", source="self-assessment", text=f"got_it with {node.title}"
+            )
+            sub.self_rating = rating
+            sub.self_rated_at = row.self_rated_at
+            below.append(child)
     await db.commit()
-    return {"self_rating": rating}
+    own = {k: v.state for k, v in (await _states(db, course.id, user_id)).items()}
+    return {
+        "self_rating": rating,
+        "state": derived_state(g, own, node.id),
+        "proven": proven(row),
+        "also": below,  # nodes below that were marked along
+    }
 
 
 # --- building a map from the research agent's bundle -------------------------------------------

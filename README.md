@@ -76,6 +76,13 @@ Every agent runs inside the same harness:
   - While typing a private question, matching clusters are suggested so students can join the discussion.
   - Each problem links to its concept on the knowledge map (*Show on map*).
 
+### Adaptation over time (Level 3, Bonus 1)
+
+When the knowledge map is still empty, Delia asks once what the student can already do. From then on the tutor
+reads the map before every answer: it builds on what the student can do and explains gaps from the ground up.
+Mistakes found by check questions and uploads, and the student's feedback, change the next answers.
+Details, a comparison of two learner states and demo steps: [BONUS_1_ADAPTATION.md](BONUS_1_ADAPTATION.md).
+
 ## 5. For lecturers and tutors
 
 - **Overview of occurring student problems.**
@@ -84,7 +91,6 @@ Every agent runs inside the same harness:
 - **Problem clusters.** The private questions (anonymous) and the board discussion per topic. The teaching staff can post in the thread and generate an explanatory slide, exercise or FAQ entry.
 - **Inbox.** Private questions with the AI tutor's instant answer. Staff reply privately or mark them as handled.
 - **Live.** Anonymous "I'm lost" signals during the lecture.
-- **Insights.** Typical misconceptions and a weekly email digest.
 - **Knowledge map.** The class on the map: share of students stuck per skill, review of the nodes the analysing agent proposes (confirm, merge, reject), and a draft of the base map built from the knowledge base, which the lecturer edits and publishes.
 - **Knowledge base.** Documents and generated materials in one place, in nested folders.
   - Per document: in the knowledge base (the agents read and cite it) and visible to students. Per folder: shared in the students' Exam practice tab.

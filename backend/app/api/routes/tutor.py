@@ -227,6 +227,7 @@ async def answer_and_add(
             for k in ("covered", "homework_mode", "verification", "engine", "topic", "research_used", "focus", "run_id")
         }
         | {"style": style, "persona": persona}
+        | {k: result[k] for k in ("adapted", "learner_level") if result.get(k)}
         | ({"attachments_read": result.get("attachments_read", False)} if attachments else {})
         | ({"verification_pending": True} if result.get("verify_later") else {}),
     )

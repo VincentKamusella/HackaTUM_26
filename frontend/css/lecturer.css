@@ -8,19 +8,13 @@
   padding: 10px; aspect-ratio: 16 / 9; overflow: auto;
 }
 
-/* Chart roles: the shared ink palette stays readable without returning to the old blue/orange dashboard. */
+/* Chart roles (dataviz reference palette; dark steps selected, not flipped) */
 .viz-root {
-  --series-1: var(--focus); --series-2: var(--signal);
-  --seq-1: #ebe8e1; --seq-2: #ded8d0; --seq-3: #c7bbaf; --seq-4: #ab776d; --seq-5: #8f473f; --seq-6: #6e2628;
+  /* Delia's colours: ink and seal red, a paper-to-seal ramp */
+  --series-1: var(--ink); --series-2: var(--seal);
+  --seq-1: #f3dcd8; --seq-2: #e9b4ad; --seq-3: #dc8a82; --seq-4: #c95b54; --seq-5: #b0302f; --seq-6: #7f1a1f;
   --grid: var(--border);
 }
-
-/* Overview begins with decisions, then reveals statistics and charts. */
-.attention-queue { margin-bottom: 20px; padding: 2px 0 18px; border-bottom: 2px solid var(--ink); }
-.attention-queue .card-head { margin-bottom: 4px; }
-.attention-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr)); gap: 10px; margin-top: 12px; }
-.attn-item { min-height: 198px; }
-.attn-item .why { margin: 0; }
 .chart svg { width: 100%; height: auto; display: block; overflow: visible; }
 .chart .axis text { fill: var(--muted); font-size: 11px; }
 .chart .gridline { stroke: var(--grid); stroke-width: 1; }
@@ -91,25 +85,10 @@ table.coverage tr.gap td:first-child { color: var(--warn); }
 .bar-cell { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; }
 .bar-cell .meter { flex: 1; }
 
-/* Inbox and insights: private questions are readable actions, while course patterns stay aggregate. */
-.inbox-item { border: 1px solid var(--border); border-left: 3px solid var(--ink); border-radius: 0 12px 12px 0; padding: 14px 16px; margin-bottom: 10px; background: var(--surface); }
-.inbox-item.answered { border-left-color: var(--accent); opacity: .82; }
-.inbox-meta { margin-bottom: 8px; }
-.inbox-question { gap: 14px; align-items: flex-start; }
-.inbox-question strong { font-family: var(--serif); font-size: 1.08rem; line-height: 1.3; }
+/* Inbox */
+.inbox-item { border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; margin-bottom: 10px; background: var(--surface); }
+.inbox-item.answered { opacity: .75; }
 .inbox-item textarea { min-height: 70px; margin-top: 8px; }
-.inbox-item .reply, .inbox-item .tutor-reply { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
-.insight-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.insight-list > li { border-left: 3px solid var(--focus); background: var(--surface-2); padding: 12px 14px; }
-.insight-list .insight-evidence { margin-top: 6px; }
-
-/* The chosen deck is a deliberate publishing decision, not an opaque AI setting. */
-.style-source { display: grid; gap: 10px; margin-top: 16px; padding: 14px 16px; border: 1px solid var(--border); border-left: 3px solid var(--ink); background: var(--surface-2); }
-.style-source p { margin: 2px 0 0; }
-.style-source-fields { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(180px, 1fr) auto; align-items: end; gap: 10px; }
-.style-source-fields label { margin: 0; }
-.style-source-fields .btn { align-self: end; }
-@media (max-width: 720px) { .style-source-fields { grid-template-columns: 1fr; } .style-source-fields .btn { justify-self: start; } }
 
 /* Agents */
 .agent-card { border: 1px solid var(--border); border-radius: 14px; padding: 18px; background: var(--surface); box-shadow: var(--shadow-sm); }

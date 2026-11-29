@@ -80,7 +80,9 @@ async def test_tracked_problem_personalises_answer(client, student, course_id):
     first = await ask(client, student, course_id, "Why is the knapsack running time pseudo-polynomial?", **s)
     assert first["meta"]["focus"] is None and "gap_check" not in first["meta"]
     stuck = await ask(client, student, course_id, "I don't understand the pseudo-polynomial running time", **s)
-    assert stuck["meta"]["gap_check"]["status"] == "asked"
+    assert stuck["meta"]["gap_check"]["status"] == "offered"  # Delia asks first whether to test it
+    url = f"/api/courses/{course_id}/tutor/messages/{stuck['id']}/gap-check"
+    assert (await client.post(url, headers=student, json={"action": "accept"})).json()["status"] == "asked"
     problems = (await client.get(f"/api/courses/{course_id}/me/problems", headers=student)).json()
     assert not any(p["topic"] == "Knapsack: running time" for p in problems)  # still only a private suspicion
 

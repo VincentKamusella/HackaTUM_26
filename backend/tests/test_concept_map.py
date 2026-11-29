@@ -139,15 +139,36 @@ async def test_map_lists_exam_subtasks_for_the_filter(client, course_id, student
     assert all("self_rating" in n for n in data["nodes"])
 
 
-async def test_self_rating_is_stored_but_does_not_close_a_gap(client, course_id):
+async def test_self_rating_sets_the_state_and_a_check_answer_proves_it(client, course_id):
     headers = await login(client, "chris")
     nodes = {n["key"]: n for n in (await client.get(f"/api/courses/{course_id}/concept-map", headers=headers)).json()["nodes"]}
     node_id = nodes["min_extraction"]["id"]
     assert (await client.post(f"/api/concepts/{node_id}/rate", headers=headers, json={"rating": "maybe"})).status_code == 422
-    res = await client.post(f"/api/concepts/{node_id}/rate", headers=headers, json={"rating": "got_it"})
-    assert res.status_code == 200
-    detail = (await client.get(f"/api/concepts/{node_id}", headers=headers)).json()
-    assert detail["self_rating"] == "got_it" and detail["state"] != "mastered"
+    for rating, state in (("not_yet", "gap"), ("partly", "partly"), ("got_it", "mastered")):
+        res = await client.post(f"/api/concepts/{node_id}/rate", headers=headers, json={"rating": rating})
+        assert res.status_code == 200 and res.json()["state"] == state and res.json()["proven"] is False
+        detail = (await client.get(f"/api/concepts/{node_id}", headers=headers)).json()
+        assert detail["self_rating"] == rating and detail["state"] == state
+    # "No idea" marks the topics above as affected, like a diagnosed gap
+    await client.post(f"/api/concepts/{node_id}/rate", headers=headers, json={"rating": "not_yet"})
+    data = (await client.get(f"/api/courses/{course_id}/concept-map", headers=headers)).json()
+    parent = next(p for p, c in data["edges"] if c == node_id)
+    assert next(n for n in data["nodes"] if n["id"] == parent)["state"] == "affected"
+    # self-assessed "Got it" is not proven; a right check answer is (offline: the seed's accept pattern)
+    await client.post(f"/api/concepts/{node_id}/rate", headers=headers, json={"rating": "got_it"})
+    res = await client.post(f"/api/concepts/{node_id}/check", headers=headers, json={"answer": "b"})
+    assert res.json()["correct"] is True
+    assert (await client.get(f"/api/concepts/{node_id}", headers=headers)).json()["proven"] is True
+    # leave chris as he was for the other tests
+    from sqlalchemy import delete, select
+
+    from app.database.connection import SessionLocal
+    from app.models import ConceptState, User
+
+    async with SessionLocal() as db:
+        chris = select(User.id).where(User.username == "chris").scalar_subquery()
+        await db.execute(delete(ConceptState).where(ConceptState.node_id == node_id, ConceptState.user_id == chris))
+        await db.commit()
 
 
 async def test_detail_explains_from_slides_and_shows_where_the_gap_came_from(client, course_id):
@@ -160,3 +181,59 @@ async def test_detail_explains_from_slides_and_shows_where_the_gap_came_from(cli
     assert detail["explanation"]["sources"]  # Dijkstra slides exist in the seed
     upload = next(e for e in detail["evidence"] if e["source"] == "upload")
     assert upload["task"] == 4 and upload["step_text"] and upload["explanation"]
+
+
+async def test_got_it_on_a_level_marks_everything_below(client, student2, course_id):
+    """Got it on a foundation, concept or exam topic covers the whole branch below; the other ratings do not."""
+
+    async def the_map():
+        data = (await client.get(f"/api/courses/{course_id}/concept-map", headers=student2)).json()
+        kids: dict[int, list[int]] = {}
+        for p, c in data["edges"]:
+            kids.setdefault(p, []).append(c)
+        return {n["id"]: n for n in data["nodes"]}, kids
+
+    def below(kids, start):
+        seen, todo = set(), [start]
+        while todo:
+            for c in kids.get(todo.pop(), []):
+                if c not in seen:
+                    seen.add(c)
+                    todo.append(c)
+        return seen
+
+    nodes, kids = await the_map()
+    before = {i: (n["state"], n["self_rating"]) for i, n in nodes.items()}
+    concept = next(i for i, n in nodes.items() if n["kind"] == "concept" and below(kids, i))
+    branch = below(kids, concept)
+
+    # "No idea" stays on the node itself
+    res = await client.post(f"/api/concepts/{concept}/rate", headers=student2, json={"rating": "not_yet"})
+    assert res.json()["also"] == []
+    nodes, _ = await the_map()
+    assert all(nodes[i]["self_rating"] == before[i][1] for i in branch)
+
+    res = await client.post(f"/api/concepts/{concept}/rate", headers=student2, json={"rating": "got_it"})
+    also = set(res.json()["also"])
+    assert res.status_code == 200 and also and also <= branch  # proven nodes keep their proof and are left out
+    nodes, _ = await the_map()
+    assert all(nodes[i]["state"] == "mastered" for i in branch | {concept})
+    assert all(nodes[i]["self_rating"] == "got_it" for i in also | {concept})
+    outside = set(nodes) - branch - {concept}
+    assert all(nodes[i]["self_rating"] == before[i][1] for i in outside)  # nothing outside the branch is rated
+
+
+async def test_reset_sets_only_my_own_map_back(client, student, student2, course_id):
+    async def touched(headers):
+        data = (await client.get(f"/api/courses/{course_id}/concept-map", headers=headers)).json()
+        return [n["id"] for n in data["nodes"] if n["state"] != "unknown" or n["self_rating"]], data["nodes"][0]["id"]
+
+    _, node = await touched(student)
+    await client.post(f"/api/concepts/{node}/rate", headers=student, json={"rating": "got_it"})
+    await client.post(f"/api/concepts/{node}/rate", headers=student2, json={"rating": "partly"})
+    mine, _ = await touched(student)
+    assert mine
+    res = await client.post(f"/api/courses/{course_id}/concept-map/reset", headers=student)
+    assert res.status_code == 200 and res.json()["reset"] >= 1
+    assert (await touched(student))[0] == []
+    assert node in (await touched(student2))[0]  # the other student keeps their map

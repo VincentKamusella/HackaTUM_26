@@ -26,68 +26,6 @@ function renderStats(stats) {
   setNavCount("knowledge", stats.materials_pending);
 }
 
-function renderAttention(items) {
-  const el = document.getElementById("attention-list");
-  if (!items.length) {
-    el.innerHTML = emptyState("Nothing needs urgent attention", "As students work, recurring learning signals will appear here.", "idle");
-    return;
-  }
-  const coverageLabel = {
-    covered: "Clearly explained",
-    partly: "Mentioned but insufficient",
-    not_covered: "No direct explanation found",
-    uncertain: "Uncertain – needs review",
-  };
-  el.innerHTML = items.map((item) => {
-    const coverage = item.coverage;
-    const signal = item.recent
-      ? `${plural(item.recent, "student")} signal updated in the last 7 days`
-      : "Current course signal";
-    const source = item.source;
-    const next = !coverage || coverage.stale ? "coverage" : "draft";
-    const action = next === "coverage" ? (coverage?.stale ? "Check coverage again" : "Check course coverage") : "Generate clarification draft";
-    return `<article class="attn-item" data-node="${item.node_id}">
-      <div class="row between"><div class="row"><span class="attn-count">${item.students}</span><span class="small muted">of ${item.total_students} students<br>need another look</span></div>
-        ${coverage ? statusPill(coverage.overall, coverageLabel[coverage.overall]) : `<span class="small muted">Coverage not checked</span>`}</div>
-      <h3>${esc(item.title)}</h3>
-      <p class="why">${esc(item.issue)}</p>
-      <div class="meta"><span>${esc(signal)}</span>${item.below > item.students ? `<span>${item.below} affected including foundations below</span>` : ""}</div>
-      ${source ? `<div class="small muted">${esc(source.label)}${source.heading ? ` · ${esc(source.heading)}` : ""}</div>` : ""}
-      <div class="actions">
-        <button class="btn secondary small" data-attention="open" data-node="${item.node_id}">Open node</button>
-        ${source?.document_id ? `<button class="btn ghost small" data-attention="source" data-doc="${source.document_id}" data-page="${source.page}">Review source</button>` : ""}
-        <button class="btn small" data-attention="${next}" data-node="${item.node_id}">${action}</button>
-      </div>
-    </article>`;
-  }).join("");
-}
-
-async function onAttention(ev) {
-  const button = ev.target.closest("[data-attention]");
-  if (!button) return;
-  const nodeId = Number(button.dataset.node);
-  if (button.dataset.attention === "open") { Router.show("map", { focus: nodeId }); return; }
-  if (button.dataset.attention === "source") {
-    Slides.open(Number(button.dataset.doc), Number(button.dataset.page));
-    return;
-  }
-  if (button.dataset.attention === "coverage") {
-    await withBusy(button, async () => {
-      await api(`/concepts/${nodeId}/coverage`, { method: "POST" });
-      toast("Coverage checked against the knowledge base");
-      await loadOverview();
-    });
-    return;
-  }
-  if (button.dataset.attention === "draft") {
-    await withBusy(button, async () => {
-      const material = await api(`/concepts/${nodeId}/slides`, { method: "POST" });
-      toast("Clarification draft ready for review");
-      await Review.open(material.id);
-    });
-  }
-}
-
 function renderProblemOverview(topics) {
   const el = document.getElementById("problem-overview");
   if (!topics.length) { el.innerHTML = `<p class="empty">No open student problems tracked yet.</p>`; return; }
@@ -110,7 +48,7 @@ function clusterItem(c, maxPriority) {
         <span class="badge">${plural(c.size, "question")}</span></div>
       <div class="small muted row">
         ${c.reference ? `<span>${esc(c.reference)}</span>` : ""}
-        <span class="row" style="gap:4px">${icon("chat")} ${c.comment_count}</span>
+        <span>💬 ${c.comment_count}</span>
         <span class="badge ${c.exam_relevance >= 0.7 ? "warn" : ""}" title="Similarity to old exam tasks">exam ${Math.round(c.exam_relevance * 100)} %</span>
       </div>
       ${c.sample_questions.length ? `<div class="small" style="margin-top:4px">"${esc(c.sample_questions[0])}"</div>` : ""}
@@ -195,13 +133,11 @@ function renderHeatmap(docs) {
 }
 
 async function loadOverview() {
-  const [data, problems, attention] = await Promise.all([
+  const [data, problems] = await Promise.all([
     api(`/courses/${L.course.id}/dashboard`),
     api(`/courses/${L.course.id}/problems/overview`),
-    api(`/courses/${L.course.id}/attention`),
   ]);
   renderStats(data.stats);
-  renderAttention(attention);
   renderProblemOverview(problems);
   renderTopClusters(data.top_clusters);
   renderTimeline(data.timeline);
@@ -222,8 +158,8 @@ async function showCluster(id) {
   const el = document.getElementById("cluster-detail");
   el.innerHTML = `
     <div class="row between">
-      <div><div class="eyebrow">Problem cluster</div><h2 class="display" style="margin:2px 0 0">${esc(c.title)}</h2></div>
-      ${statusPill(c.status)}
+      <h2 style="margin:0">${esc(c.title)}</h2>
+      <span class="badge ${c.status === "addressed" ? "success" : "primary"}">${c.status === "addressed" ? "addressed" : "open"}</span>
     </div>
     <p style="margin-top:8px">${esc(c.summary)}</p>
     <dl class="kv">
@@ -234,9 +170,8 @@ async function showCluster(id) {
       <dt>Exam relevance</dt><dd>${Math.round(c.exam_relevance * 100)} %</dd>
       <dt>Priority</dt><dd>${c.priority}</dd>
     </dl>
-    <div class="action-footer" id="cluster-actions">
-      <span class="next">Next teaching action</span>
-      <button class="btn" data-generate="slide">Generate explanatory slide</button>
+    <div class="row" id="cluster-actions">
+      <button class="btn" data-generate="slide">✨ Generate explanatory slide</button>
       <button class="btn secondary" data-generate="exercise">Generate exercise</button>
       <button class="btn secondary" data-generate="faq">Generate FAQ entry</button>
       <button class="btn ghost" data-status="${c.status === "addressed" ? "open" : "addressed"}">
@@ -292,20 +227,18 @@ async function loadInbox() {
   const params = L.inboxStatus ? `?status=${L.inboxStatus}` : "";
   const list = await api(`/courses/${L.course.id}/questions${params}`);
   document.getElementById("inbox").innerHTML = list.length ? list.map((q) => `
-    <article class="inbox-item ${q.staff_reply ? "answered" : ""}" data-question="${q.id}">
-      <div class="row between inbox-meta"><span class="eyebrow">Private student question</span>
-        ${statusPill(q.staff_reply ? "addressed" : "open", q.staff_reply ? "Replied" : "Needs a reply")}</div>
-      <div class="row between nowrap inbox-question"><strong>${esc(q.text)}</strong>
+    <div class="inbox-item ${q.staff_reply ? "answered" : ""}" data-question="${q.id}">
+      <div class="row between nowrap"><strong>${esc(q.text)}</strong>
         <span class="row nowrap">${q.urgency === "high" ? `<span class="badge danger">urgent</span>` : ""}
           <span class="badge">${esc(q.context)}</span></span></div>
-      <div class="small muted">${fmtDate(q.created_at)}${q.cluster_id ? ` · <a href="#problems" data-cluster="${q.cluster_id}">Open anonymous cluster</a>` : ""}</div>
+      <div class="small muted">${fmtDate(q.created_at)}${q.cluster_id ? ` · <a href="#problems" data-cluster="${q.cluster_id}">open cluster</a>` : ""}</div>
       ${q.tutor_answer ? `<details class="tutor-reply"><summary class="small">The AI tutor answered ${q.tutor_answer.covered ? "from the material" : "– not covered by the material"}</summary>
         ${md(q.tutor_answer.answer)}</details>` : ""}
       ${q.staff_reply ? `<div class="reply"><strong>Your reply:</strong> ${esc(q.staff_reply)}</div>` : `
         <form class="reply-form"><textarea placeholder="Reply privately to the student…" required minlength="2"></textarea>
           <div class="row" style="margin-top:8px"><button class="btn small" type="submit">Send reply</button>
             <button class="btn ghost small" type="button" data-done="${q.id}">Mark as handled</button></div></form>`}
-    </article>`).join("") : emptyState("Inbox is clear", "All private questions have a reply.", "idle");
+    </div>`).join("") : `<p class="empty">${icon("inbox")}Nothing here – all questions are answered.</p>`;
 }
 
 // Source chips on the knowledge map open the cited slide.
@@ -320,9 +253,8 @@ function openSource(docId, page) { Slides.open(docId, page); }
     { view: "overview", label: "Overview", icon: "overview" },
     { view: "problems", label: "Problem clusters", icon: "problems" },
     { view: "inbox", label: "Inbox", icon: "inbox" },
-    { view: "map", label: "Knowledge map", icon: "map" },
     { view: "live", label: "Live", icon: "live" },
-    { view: "insights", label: "Insights", icon: "insights" },
+    { view: "map", label: "Knowledge map", icon: "map" },
     "Setup",
     { view: "knowledge", label: "Knowledge base", icon: "kb" },
     { href: "/pages/student.html", label: "Student view", icon: "user" },
@@ -336,15 +268,14 @@ function openSource(docId, page) { Slides.open(docId, page); }
   ConceptMap.init(course.id);
   Review.init(course);
   Live.init(course);
-  Insights.init(course);
   Router.register("overview", { title: "Overview", subtitle: course.title, onShow: () => loadOverview() });
   Router.register("problems", { title: "Problem clusters", subtitle: "Grouped private questions and board discussions", onShow: () => loadClusters() });
   Router.register("inbox", { title: "Inbox", subtitle: "Private questions to the teaching team", onShow: () => loadInbox() });
   Router.register("live", { title: "Live", subtitle: "During the lecture", onShow: () => Live.refresh() });
-  Router.register("insights", { title: "Insights", subtitle: "Misconceptions and weekly digest", onShow: () => Insights.load() });
   Router.register("map", { title: "Knowledge map", subtitle: "Where the course is stuck, what students added, and the base map every student starts from", onShow: (p) => ConceptMap.show(p) });
   Router.register("knowledge", { title: "Knowledge base", subtitle: "Documents and materials: what the agents read, what students see", onShow: () => Knowledge.loadList() });
   if (location.hash === "#materials") history.replaceState(null, "", "#knowledge"); // old links
+  if (location.hash === "#insights") history.replaceState(null, "", "#overview"); // the Insights page is gone
   Router.start("overview");
   api(`/courses/${course.id}/dashboard`).then((d) => renderStats(d.stats));
 
@@ -353,7 +284,6 @@ function openSource(docId, page) { Slides.open(docId, page); }
     if (item) { ev.preventDefault(); showCluster(Number(item.dataset.cluster)); }
   };
   ["top-clusters", "cluster-list", "inbox"].forEach((id) => document.getElementById(id).addEventListener("click", onClusterClick));
-  document.getElementById("attention-list").addEventListener("click", onAttention);
   document.getElementById("recluster").onclick = (ev) => withBusy(ev.currentTarget, async () => {
     const res = await api(`/courses/${L.course.id}/clusters/recluster`, { method: "POST" });
     toast(`${plural(res.clusters, "cluster")} formed`);

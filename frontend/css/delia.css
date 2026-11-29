@@ -1,6 +1,6 @@
 @import url("https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@700;800&display=swap");
 /* Delia, the tutor's mascot (js/delia.js). Ink follows the page text colour; the seal stays red. */
-.d { --k: var(--text, #141210); --red: var(--signal, #d51f3f); overflow: visible; }
+.d { --k: var(--text, #141210); --red: #c8102e; overflow: visible; }
 .d .ink { stroke: var(--k); fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .d .dot { fill: var(--k); }
 .d .red { fill: var(--red); }
@@ -63,21 +63,19 @@
 .d.s-unsure .mouth { opacity: 0; }
 .d.s-unsure .wavy { opacity: 1; }
 
-/* older chat avatars hold still so only the newest one moves */
 .d.still, .d.still * { animation: none !important; }
 
-/* chat: avatar beside the assistant bubble */
-.msg.with-delia { position: relative; margin-left: 84px; overflow: visible; }
-.delia-av { position: absolute; left: -88px; bottom: -6px; width: 80px; height: 64px; pointer-events: none; }
-.delia-av svg { width: 100%; height: 100%; display: block; }
-.welcome .delia-hero { width: 150px; height: 120px; margin: 0 auto 6px; }
-.welcome .delia-hero svg { width: 100%; height: 100%; display: block; }
 .delia-stage { width: 120px; height: 96px; flex: none; }
 .delia-stage svg { width: 100%; height: 100%; display: block; }
 
+/* chat: the one Delia, docked above the composer */
+.delia-dock { display: flex; align-items: center; gap: 10px; flex: none; padding: 2px max(20px, calc((100% - 860px) / 2)) 0; pointer-events: none; }
+.delia-dock .delia-stage { width: 72px; height: 58px; }
+.delia-dock .delia-says { min-height: 1.2em; }
+
 @media (max-width: 600px) {
-  .msg.with-delia { margin-left: 44px; }
-  .delia-av { left: -46px; width: 40px; height: 34px; }
+  .delia-dock { padding: 0 12px; }
+  .delia-dock .delia-stage { width: 52px; height: 42px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .d, .d * { animation: none !important; }

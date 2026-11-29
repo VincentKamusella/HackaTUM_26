@@ -41,6 +41,14 @@ class Settings(BaseSettings):
     openrouter_api_key: str = ""
     embedding_dim: int = 384
     stt_model: str = "base"  # faster-whisper model for the mic buttons (tiny | base | small)
+    # Spoken Study Pal: the browser talks to the OpenAI Realtime API over WebRTC with a short-lived secret
+    # minted here; the key itself never leaves the backend. Empty key = the Talk button stays hidden.
+    openai_api_key: str = ""
+    realtime_model: str = "gpt-realtime-2.1"
+    realtime_voice: str = "marin"
+    # research agent's web search (OpenAI Responses API with the web_search tool, same OPENAI_API_KEY): what the
+    # course material does not cover is looked up on the web, with the sources shown to the student
+    web_research_model: str = "gpt-5-mini"
 
     # RAG thresholds (cosine similarity, hashing embeddings)
     # The chatbot gets the whole knowledge base as context when it fits this many characters (about 4 per

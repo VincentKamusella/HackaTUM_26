@@ -120,12 +120,14 @@ class TutorAsk(BaseModel):
 
 
 # Study Pal keeps its analysis, claim ledger and repair state in the message meta; only these keys leave the API.
-STUDY_PAL_PUBLIC = ("state", "question_count", "source_hint", "engine", "summary", "question_id")
+STUDY_PAL_PUBLIC = ("state", "question_count", "source_hint", "engine", "summary", "question_id", "web", "voice_free")
 
 
 def public_study_pal_meta(meta: dict) -> dict:
     meta = meta or {}
     out = {k: meta[k] for k in STUDY_PAL_PUBLIC if k in meta}
+    if meta.get("map_note"):  # what the turn put on the knowledge map; never the proposed node's model answer
+        out["map_note"] = {k: v for k, v in meta["map_note"].items() if k != "new_node"}
     setup = meta.get("setup") or {}
     if setup:
         out |= {"topic": setup.get("topic"), "depth": setup.get("depth"), "started": True}
@@ -329,7 +331,7 @@ class DialogStart(BaseModel):
 
 class StudyPalStart(BaseModel):
     session: str = Field(max_length=64)
-    topic: str = Field(min_length=2, max_length=256)
+    topic: str = Field(default="", max_length=256)  # empty: free round, the topic follows the conversation
     depth: str = Field(default="solid", pattern="^(rough|solid|almost_exam_ready)$")
     language: str = Field(default="en", pattern="^[a-z]{2}$")
     document_id: int | None = None  # the slide the student has open, optional

@@ -62,7 +62,10 @@ async def test_confusion_gets_a_check_and_a_wrong_answer_files_the_gap(client, c
     chris = await login(client, "chris")
     reply = await ask(client, chris, course_id, STUCK, "gc-wrong")
     check = reply["meta"]["gap_check"]
-    assert check["status"] == "asked" and check["question"].startswith("W needs how many bits")
+    # Delia offers the check first; nothing is asked until the student says yes
+    assert check["status"] == "offered" and check["question"].startswith("W needs how many bits")
+    url = f"/api/courses/{course_id}/tutor/messages/{reply['id']}/gap-check"
+    assert (await client.post(url, headers=chris, json={"action": "accept"})).json()["status"] == "asked"
     assert "answer" not in check and "note" not in check  # the model answer never reaches the client
     # only a private candidate so far: not on the map, not in the student's problems, not for staff
     assert await state("chris", "Pseudo-polynomial running time") == (None, ["candidate"])
@@ -82,7 +85,9 @@ async def test_confusion_gets_a_check_and_a_wrong_answer_files_the_gap(client, c
 async def test_a_correct_answer_drops_the_suspicion(client, course_id):
     await reset("chris")
     chris = await login(client, "chris")
-    await ask(client, chris, course_id, STUCK, "gc-right")
+    reply = await ask(client, chris, course_id, STUCK, "gc-right")
+    url = f"/api/courses/{course_id}/tutor/messages/{reply['id']}/gap-check"
+    await client.post(url, headers=chris, json={"action": "accept"})  # yes, test me
     feedback = await ask(
         client, chris, course_id, "W needs about log W bits, so n*W is exponential in the input length", "gc-right"
     )
@@ -99,7 +104,7 @@ async def test_a_new_question_instead_of_an_answer_goes_to_the_tutor(client, cou
     )
     assert "check_feedback" not in other["meta"] and other["meta"]["covered"]  # a normal tutor answer
     first = (await client.get(f"/api/courses/{course_id}/tutor/messages/{reply['id']}", headers=chris)).json()
-    assert first["meta"]["gap_check"]["status"] == "skipped"
+    assert first["meta"]["gap_check"]["status"] == "offered"  # an offer the student passed by: never graded
     assert await state("chris", "Pseudo-polynomial running time") == (None, ["candidate"])  # still private
 
 
@@ -159,8 +164,9 @@ async def test_model_path_grades_and_writes_feedback(client, course_id, monkeypa
         db.add(msg)
         await db.flush()
         result = await gap_checks.triage(db, course, uid, msg, "Running Dijkstra twice fixes negative edges", [])
+        await gap_checks.accept(msg)  # the student says yes to Delia's offer
         await db.commit()
-    assert result["check"]["question"].startswith("A→B costs 2") and result["check"]["status"] == "asked"
+    assert result["check"]["question"].startswith("A→B costs 2") and result["check"]["status"] == "offered"
     feedback = await ask(client, ben, course_id, "B gets updated to 1", "gc-model")
     assert feedback["meta"]["check_feedback"]["verdict"] == "partly" and feedback["content"].startswith("Close.")
     assert "map_note" not in feedback["meta"]  # partly: still private, no gap filed
@@ -204,3 +210,48 @@ async def test_a_wrong_claim_gets_the_claim_specific_question(course_id, monkeyp
             result = await gap_checks.triage(db, course, uid, msg, "Pseudo-polynomial is basically polynomial", [])
             await db.rollback()
         assert result["check"]["question"].startswith(expected), signal
+
+
+async def test_only_a_confident_suspicion_gets_an_offer_and_a_lost_student_is_filed_at_once(course_id, monkeypatch):
+    """A weak suspicion stays a silent candidate; "I understand nothing here" needs no test: it is filed directly."""
+    from app.models import Course, TutorMessage, User
+
+    await reset("ben")
+    placement = map_notes.Placement(
+        signal="stated_confusion",
+        is_gap=True,
+        statement="You are unsure about the pseudo-polynomial running time.",
+        node_key="pseudo_polynomial",
+        confidence=0.65,
+        check_question="How many bits does W need?",
+        check_answer="About log W bits.",
+    )
+
+    async def detect(db, course, question, answer, history):
+        return placement
+
+    monkeypatch.setattr(map_notes, "detect", detect)
+
+    async def triage(session: str) -> tuple[dict, dict]:
+        async with SessionLocal() as db:
+            course = await db.get(Course, course_id)
+            uid = await db.scalar(select(User.id).where(User.username == "ben"))
+            msg = TutorMessage(
+                course_id=course_id, user_id=uid, session=session, role="assistant", content="…",
+                meta={"topic": "Knapsack: running time"},
+            )
+            db.add(msg)
+            await db.flush()
+            result = await gap_checks.triage(db, course, uid, msg, "hm, the running time", [])
+            await db.commit()
+            return result, dict(msg.meta)
+
+    result, meta = await triage("gc-weak")
+    assert result == {"check": None} and "gap_check" not in meta and "map_note" not in meta  # too unsure to ask
+    assert await state("ben", "Pseudo-polynomial running time") == (None, ["candidate"])
+
+    await reset("ben")
+    placement = placement.model_copy(update={"confidence": 0.9, "lost": True})
+    result, meta = await triage("gc-lost")
+    assert "gap_check" not in meta and meta["map_note"]["status"] == "confirmed" and meta["map_note"]["direct"]
+    assert await state("ben", "Pseudo-polynomial running time") == ("gap", ["open"])

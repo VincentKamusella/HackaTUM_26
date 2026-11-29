@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 
 from app.api.deps import DB, CurrentUser, course_access, get_course_role, is_staff_role
 from app.core.ratelimit import rate_limit
-from app.models import ConceptNode, ExamTask
+from app.models import ConceptNode, ConceptState, ExamTask
 from app.services import concept_map as cm
 from app.services import llm
 
@@ -36,6 +36,20 @@ async def get_map(course_id: int, user: CurrentUser, db: DB):
     if not staff and not data["approved"]:  # a research draft stays hidden until the lecturer approves it
         return {"nodes": [], "edges": [], "roots": [], "approved": False}
     return data
+
+
+@router.post("/courses/{course_id}/concept-map/reset")
+async def reset_my_map(course_id: int, user: CurrentUser, db: DB):
+    """Back to the start for this student: every node "not tested yet". Removes their states, self-ratings,
+    evidence and reflections in this course; the map itself and other students are untouched."""
+    from sqlalchemy import delete
+
+    course = await course_access(db, user, course_id)
+    done = await db.execute(
+        delete(ConceptState).where(ConceptState.user_id == user.id, ConceptState.course_id == course.id)
+    )
+    await db.commit()
+    return {"reset": done.rowcount}
 
 
 @router.get("/courses/{course_id}/concept-map/samples")
@@ -109,9 +123,40 @@ class RateIn(BaseModel):
 
 @router.post("/concepts/{node_id}/rate")
 async def rate(node_id: int, body: RateIn, user: CurrentUser, db: DB):
-    """The student's own estimate; it never changes the agent's state (only a check question does)."""
+    """The student's own estimate; it sets the node's state. A right check answer proves it."""
     node, course = await _node(db, user, node_id)
     return await cm.rate_node(db, course, user.id, node, body.rating)
+
+
+class AssessItem(BaseModel):
+    node_id: int
+    rating: str = Field(pattern="^(not_yet|partly|got_it)$")
+
+
+class AssessIn(BaseModel):
+    ratings: list[AssessItem] = Field(min_length=1, max_length=200)
+
+
+class AssessText(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+
+
+@router.post("/courses/{course_id}/concept-map/self-assessment")
+async def self_assessment(course_id: int, body: AssessIn, user: CurrentUser, db: DB):
+    """The start of an empty map: the student says what they can already do. The tutor adapts to it at once."""
+    from app.services import learner_profile
+
+    course = await course_access(db, user, course_id)
+    return await learner_profile.assess(db, course, user.id, [(r.node_id, r.rating) for r in body.ratings])
+
+
+@router.post("/courses/{course_id}/concept-map/self-assessment/draft", dependencies=[rate_limit("assess-draft", 10)])
+async def self_assessment_draft(course_id: int, body: AssessText, user: CurrentUser, db: DB):
+    """The student's own words mapped onto the map as a proposal. Nothing is saved until they confirm it."""
+    from app.services import learner_profile
+
+    course = await course_access(db, user, course_id)
+    return {"items": await learner_profile.draft(db, course, user.id, body.text)}
 
 
 @router.post("/courses/{course_id}/concept-map/research", dependencies=[rate_limit("concept-research", 3)])

@@ -1,12 +1,19 @@
 // Open knowledge map: exam topics on the left, the skills they build on to the right.
-// Topics fold open and closed; only open topics draw their connections. Hover previews a node, click opens
-// the side panel (explanation from the course material, why the agent thinks it is missing, self-assessment).
+// Click on any node folds the graph below it open and closed; only open nodes draw their connections.
+// Hover shows an info card; a click on the card opens the side panel (explanation from the course material,
+// why the agent thinks it is missing, self-assessment). On touch screens a tap folds and shows the card.
 // Staff get the same map with the class on it: share of students stuck per node, nodes the analysing agent
 // proposed, the draft built from the knowledge base, and the tools to edit, confirm and publish.
-// learning signals, never judgements (StatusPill vocabulary in ui.js)
-const CM_STATE = { gap: "Needs another look", practising: "Practising", affected: "Gap further down", mastered: "Understood", unknown: "Not explored yet" };
+const CM_STATE = { gap: "Gap", affected: "Gap further down", partly: "Partly", mastered: "Mastered", unknown: "Not tested yet" };
 const CM_KIND = { topic: "Exam topic", concept: "Concept", atom: "Atomic skill" };
-const CM_RATING = { not_yet: "Not yet", partly: "Partly", got_it: "Got it" };
+const CM_RATING = { not_yet: "No idea", partly: "Partly", got_it: "Got it" };
+// Delia's reaction to the student's own estimate, and her nudge towards the check question
+const CM_DELIA = {
+  // [state, what she says, the nudge when there is a check question]
+  not_yet: ["unsure", "No problem, that is what the map is for. Let the tutor explain it.", "Then try the question below."],
+  partly: ["explain", "Good start!", "Answer the question below to see what is still missing."],
+  got_it: ["done", "Yay, you've got it!", "Can you prove it? Answer the question below."],
+};
 // Text with formulas (Q_net, ∮ dU, c₁²/2): subscripts, fractions and Greek via KaTeX; plain escaping as fallback.
 function cmFmt(text) {
   try { return typeof MathFmt !== "undefined" ? MathFmt.prose(text) : esc(text); } catch { return esc(text); }
@@ -18,7 +25,7 @@ const ConceptMap = {
   byId: {},
   children: {},
   parents: {},
-  expanded: new Set(), // open exam topics
+  expanded: new Set(), // open nodes: their children are on the canvas
   filterTask: null, // "1a" … shows only what that subtask needs
   openPath: [],
   selected: null,
@@ -43,9 +50,13 @@ const ConceptMap = {
         if (drag.moved) { this.view.x = drag.vx + dx; this.view.y = drag.vy + dy; this.applyView(); }
         return;
       }
+      if (ev.pointerType === "touch") return; // touch has no hover: a tap shows the card (activate)
       const node = ev.target.closest("[data-node]");
       const id = node ? Number(node.dataset.node) : null;
-      if (id !== this.hovered) { this.hovered = id; this.paint(); this.showHover(id); }
+      if (id !== this.hovered) { this.hovered = id; this.paint(); }
+      if (id !== this.muted) this.muted = null; // the pointer left the node that was just folded
+      if (id) { if (id !== this.muted && (id !== this.hoverId || !this.hoverShown())) this.showHover(id); }
+      else this.hideHover(300);
     });
     svg.addEventListener("pointerup", () => {
       if (!drag) return;
@@ -53,9 +64,18 @@ const ConceptMap = {
       drag = null;
       if (moved) { this.persist(); return; }
       if (node) this.activate(Number(node.dataset.node));
-      else this.reset();
+      else { this.hideHover(); this.reset(); }
     });
-    svg.addEventListener("pointerleave", () => { if (this.hovered) { this.hovered = null; this.paint(); } this.hideHover(); });
+    svg.addEventListener("pointerleave", (ev) => {
+      if (ev.pointerType === "touch") return; // a finger lifting off is no "leave": the tapped card stays
+      if (this.hovered) { this.hovered = null; this.paint(); }
+      this.hideHover(300);
+    });
+    // the info card: hovering it keeps it open, a click opens the side panel
+    const card = document.getElementById("cmap-hover");
+    card.addEventListener("pointerenter", () => { clearTimeout(this.hoverT); if (this.hoverId) { this.hovered = this.hoverId; this.paint(); } });
+    card.addEventListener("pointerleave", () => { this.hovered = null; this.paint(); this.hideHover(300); });
+    card.addEventListener("click", () => { const id = this.hoverId; this.hideHover(); if (id) this.open(id); });
     // wheel / two-finger scroll pans; pinch or ctrl+wheel zooms (like Figma)
     svg.addEventListener("wheel", (ev) => {
       ev.preventDefault();
@@ -73,7 +93,8 @@ const ConceptMap = {
     }, { passive: false });
     svg.addEventListener("keydown", (ev) => {
       const node = ev.target.closest("[data-node]");
-      if (node && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); this.activate(Number(node.dataset.node)); }
+      if (node && ev.key === "Enter" && ev.shiftKey) { ev.preventDefault(); this.open(Number(node.dataset.node)); }
+      else if (node && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); this.activate(Number(node.dataset.node)); }
       if (ev.key === "Escape") this.reset();
     });
     document.getElementById("cmap-zoom").addEventListener("click", (ev) => {
@@ -88,7 +109,7 @@ const ConceptMap = {
       const b = ev.target.closest("[data-fold]");
       if (!b) return;
       this.filterTask = null;
-      this.expanded = b.dataset.fold === "open" ? new Set(this.data.roots) : new Set();
+      this.expanded = b.dataset.fold === "open" ? new Set(this.data.nodes.filter((n) => this.canFold(n.id)).map((n) => n.id)) : new Set();
       this.render();
       this.persist();
     });
@@ -104,12 +125,26 @@ const ConceptMap = {
       if (b) { if (b.dataset.go === "root") this.reset(); else this.open(Number(b.dataset.go)); }
     });
     document.getElementById("cmap-jump").addEventListener("click", () => this.jumpToGap());
-    document.getElementById("cmap-listbtn")?.addEventListener("click", () => this.setList(!this.listMode));
-    document.getElementById("cmap-list")?.addEventListener("click", (ev) => {
-      const b = ev.target.closest("[data-list-open]");
-      if (b) this.open(Number(b.dataset.listOpen));
+    document.getElementById("cmap-reset")?.addEventListener("click", () => this.resetStates());
+    // the bar's two small popovers: the legend behind (i) and the rarely used actions behind (...)
+    const pops = [["cmap-legend-btn", "cmap-legend"], ["cmap-more", "cmap-menu"]];
+    const closePops = (except) => pops.forEach(([b, p]) => {
+      if (p === except) return;
+      document.getElementById(p)?.classList.add("hidden");
+      document.getElementById(b)?.setAttribute("aria-expanded", "false");
     });
-    try { this.listMode = localStorage.getItem("cmap.list") === "1"; } catch { this.listMode = false; }
+    for (const [btn, pop] of pops) {
+      document.getElementById(btn)?.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        const el = document.getElementById(pop), open = el.classList.contains("hidden");
+        closePops(pop);
+        el.classList.toggle("hidden", !open);
+        ev.currentTarget.setAttribute("aria-expanded", String(open));
+      });
+    }
+    document.getElementById("cmap-menu")?.addEventListener("click", () => closePops());
+    document.addEventListener("click", (ev) => { if (!ev.target.closest(".om-pop-wrap")) closePops(); });
+    document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") closePops(); });
     document.getElementById("cmap-staff")?.addEventListener("click", (ev) => this.onStaffBar(ev));
     document.getElementById("cmap-detail").addEventListener("click", (ev) => this.onDetailClick(ev));
     document.getElementById("cmap-detail").addEventListener("submit", (ev) => this.onSubmit(ev));
@@ -144,7 +179,7 @@ const ConceptMap = {
     const saved = this.restore();
     if (focus) { // "Show on my knowledge map": open the topics above the gap
       this.filterTask = null;
-      this.ancestorsOf(focus).filter((a) => this.data.roots.includes(a)).forEach((r) => this.expanded.add(r));
+      this.openTo(focus);
     }
     svg.innerHTML = ""; // a fresh course starts a fresh drawing
     this.render();
@@ -157,7 +192,7 @@ const ConceptMap = {
   // --- persistence: the map looks the way you left it ---------------------------------------------
   storeKey() {
     const uid = (typeof Session !== "undefined" && Session.user?.id) || "me";
-    return `cmap:${this.courseId}:${uid}`;
+    return `cmap2:${this.courseId}:${uid}`; // v2: every node folds, not only topics
   },
 
   persist() {
@@ -171,37 +206,39 @@ const ConceptMap = {
   restore() {
     let saved = null;
     try { saved = JSON.parse(localStorage.getItem(this.storeKey()) || "null"); } catch { saved = null; }
-    const roots = new Set(this.data.roots);
     if (saved && Array.isArray(saved.expanded)) {
-      this.expanded = new Set(saved.expanded.filter((id) => roots.has(id)));
+      this.expanded = new Set(saved.expanded.filter((id) => this.byId[id] && this.canFold(id)));
       this.filterTask = this.data.tasks?.some((t) => t.label === saved.filterTask) ? saved.filterTask : null;
       return saved;
     }
-    // first visit: topics that lead to a gap are open, the rest stays folded
-    this.expanded = new Set(this.data.roots.filter((r) => ["gap", "affected"].includes(this.tone(this.byId[r]))));
+    // first visit: every node that leads to a gap is open, the rest stays folded
+    this.expanded = new Set(this.data.nodes.filter((n) => this.canFold(n.id) && ["gap", "affected"].includes(this.tone(n))).map((n) => n.id));
     this.filterTask = null;
     return null;
   },
 
   // --- selection ----------------------------------------------------------------------------------
-  activate(id) { // click: a topic folds open/closed and shows its panel; other nodes just open the panel
-    if (this.data.roots.includes(id) && !this.filterTask) {
-      if (this.expanded.has(id) && this.selected === id) this.expanded.delete(id);
+  activate(id) { // click: fold the graph below the node; the side panel opens from the info card
+    if (this.canFold(id)) {
+      if (this.expanded.has(id)) this.expanded.delete(id);
       else this.expanded.add(id);
       this.render();
+      this.persist();
     }
-    this.open(id);
+    // with a mouse the card would cover the opened graph: it comes back once the pointer leaves the node.
+    // Touch has no hover, so a tap shows the card (its only way into the side panel).
+    if (matchMedia("(hover: none)").matches) this.showHover(id, { force: true });
+    else { this.muted = id; this.hideHover(); }
   },
+
+  canFold(id) { return !this.filterTask && (this.children[id] || []).length > 0; },
+
+  openTo(id) { this.ancestorsOf(id).forEach((a) => this.expanded.add(a)); }, // every node above it opens
 
   async open(id) {
     this.selected = id;
     this.proving = false;
     this.paint();
-    document.querySelectorAll("#cmap-list [data-list-open]").forEach((b) => {
-      const on = Number(b.dataset.listOpen) === id;
-      b.classList.toggle("current", on);
-      b.setAttribute("aria-current", String(on));
-    });
     this.keepVisible(id);
     this.persist();
     const drawer = document.getElementById("cmap-detail");
@@ -245,6 +282,13 @@ const ConceptMap = {
     document.getElementById("cmap-detail").classList.remove("open");
   },
 
+  panelFocus(selector) { // keep the panel where the student is working, e.g. the check question after "Got it"
+    const el = selector && document.querySelector(`#cmap-detail ${selector}`);
+    if (!el) return;
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+    el.focus({ preventScroll: true });
+  },
+
   // --- graph helpers ------------------------------------------------------------------------------
   walk(id, next) {
     const seen = new Set(), todo = [id];
@@ -270,21 +314,26 @@ const ConceptMap = {
       }
       return vis;
     }
-    const vis = new Set(this.data.roots);
-    for (const r of this.expanded) this.walk(r, this.children).forEach((c) => vis.add(c));
+    // a node is on the canvas while an open path leads to it (shared nodes have several parents)
+    const vis = new Set(this.data.roots), todo = [...this.data.roots];
+    while (todo.length) {
+      const id = todo.pop();
+      if (!this.expanded.has(id)) continue;
+      for (const c of this.children[id] || []) if (!vis.has(c)) { vis.add(c); todo.push(c); }
+    }
     return vis;
   },
 
   edgeVisible(p, c, vis) {
     if (!vis.has(p) || !vis.has(c)) return false;
     if (this.filterTask) return true;
-    return !this.data.roots.includes(p) || this.expanded.has(p); // a folded topic draws no lines
+    return this.expanded.has(p); // a folded node draws no lines
   },
 
   pct(share) { return `${Math.round((share || 0) * 100)} %`; },
 
   status(n) {
-    const fold = this.data.roots.includes(n.id) && !this.filterTask
+    const fold = this.canFold(n.id)
       ? `${this.expanded.has(n.id) ? "▾" : "▸"} ${this.children[n.id].length} building blocks · ` : "";
     if (this.staff) { // the class on this node: how many are stuck here, or here and below
       const N = this.data.course.students;
@@ -294,16 +343,15 @@ const ConceptMap = {
       return fold + (n.students_below ? `${n.students_below} of ${N} stuck here or below` : "no gaps");
     }
     const p = n.progress;
-    const tone = this.tone(n);
-    if (tone === "practising") return fold + "Practising";
-    if (tone === "gap") return fold + "Needs another look – start here";
-    if (tone === "affected") return fold + `${plural(p.gaps, "place")} to look at below`;
-    if (tone === "mastered") return fold + "Understood";
-    return n.kind === "atom" ? "Not explored yet" : fold + `${p.mastered}/${p.total} understood`;
+    if (n.state === "gap") return fold + "Gap – start here";
+    if (n.state === "affected") return fold + `${plural(p.gaps, "gap")} below`;
+    if (n.state === "partly") return fold + "Partly understood";
+    if (n.state === "mastered") return fold + "Mastered";
+    return n.kind === "atom" ? "" : fold + `${p.mastered}/${p.total} mastered`;
   },
 
   tone(n) {
-    if (!this.staff) return n.state === "gap" && ["partly", "got_it"].includes(n.self_rating) ? "practising" : n.state;
+    if (!this.staff) return n.state;
     return n.students_with_gap ? "gap" : n.students_below ? "affected" : "unknown";
   },
 
@@ -440,54 +488,6 @@ const ConceptMap = {
     this.paint();
     this.renderLegend();
     this.renderCrumbs();
-    this.renderList();
-  },
-
-  // --- accessible alternative: the same map as a nested list (keyboard and screen readers) --------------
-  setList(on) {
-    this.listMode = on;
-    try { localStorage.setItem("cmap.list", on ? "1" : "0"); } catch { /* not remembered */ }
-    this.renderList();
-    if (on) document.querySelector("#cmap-list summary, #cmap-list button")?.focus();
-  },
-
-  listPill(n) {
-    if (this.staff) {
-      const N = this.data.course.students;
-      if (n.draft) return statusPill("draft");
-      if (n.students_with_gap) return statusPill("gap", `${n.students_with_gap} of ${N} need another look`);
-      if (n.students_below) return statusPill("possible", `${n.students_below} stuck below`);
-      return "";
-    }
-    const t = this.tone(n);
-    return statusPill({ gap: "gap", practising: "practising", affected: "possible", mastered: "understood", unknown: "unexplored" }[t] || "unexplored", CM_STATE[t]);
-  },
-
-  renderList() {
-    const box = document.getElementById("cmap-list");
-    const btn = document.getElementById("cmap-listbtn");
-    if (!box || !this.data) return;
-    const on = Boolean(this.listMode);
-    box.classList.toggle("hidden", !on);
-    document.getElementById("cmap-wrap").classList.toggle("om-listing", on);
-    if (btn) { btn.setAttribute("aria-pressed", String(on)); btn.innerHTML = on ? `${icon("map")}Map view` : `${icon("list")}List view`; }
-    if (!on) return;
-    const bar = document.querySelector("#cmap-wrap .om-bar-top");
-    box.style.top = `${Math.max(64, bar ? bar.offsetTop + bar.offsetHeight + 12 : 64)}px`;
-    const item = (id, seen, depth) => {
-      const n = this.byId[id];
-      if (!n || depth > 6) return "";
-      const kids = seen.has(id) ? [] : this.children[id].filter((c) => this.byId[c]);
-      const label = `<button class="om-li-btn ${this.selected === id ? "current" : ""}" data-list-open="${id}" aria-current="${this.selected === id}">
-          <span class="om-li-kind">${esc(CM_KIND[n.kind] || "")}</span><span class="om-li-title">${cmFmt(n.title)}</span></button>${this.listPill(n)}`;
-      if (!kids.length) return `<li class="om-li">${label}</li>`;
-      const next = new Set(seen).add(id);
-      const open = depth === 0 ? this.expanded.has(id) || this.data.roots.length < 4 : this.lineage(this.selected || -1)?.has(id);
-      return `<li class="om-li"><details ${open ? "open" : ""}><summary>${label}<span class="om-li-count small muted">${plural(kids.length, "building block")}</span></summary>
-        <ul>${kids.map((c) => item(c, next, depth + 1)).join("")}</ul></details></li>`;
-    };
-    box.innerHTML = `<p class="small muted om-list-intro">The knowledge map as a list: exam topics, then what they build on. Open a topic to see its building blocks; choose a name for details.</p>
-      <ul class="om-tree" aria-label="Knowledge map as a list">${this.data.roots.map((r) => item(r, new Set(), 0)).join("")}</ul>`;
   },
 
   wrap(text, max) {
@@ -519,16 +519,18 @@ const ConceptMap = {
   },
 
   // --- hover preview ------------------------------------------------------------------------------
-  showHover(id) {
+  showHover(id, { force = false } = {}) {
     const card = document.getElementById("cmap-hover");
-    if (!id || matchMedia("(hover: none)").matches) { this.hideHover(); return; }
+    clearTimeout(this.hoverT);
+    if (!id || (!force && matchMedia("(hover: none)").matches)) { this.hideHover(); return; }
     const n = this.byId[id], p = this.xy[id];
     if (!n || !p) return;
+    this.hoverId = id;
     const first = (n.description || "").split(/(?<=[.!?])\s/)[0];
     card.innerHTML = `<div class="t">${esc(n.title)}</div>
       <div class="row"><span class="pill cm-pill state-${this.tone(n)}">${this.staff ? (this.status(n) || "No gaps") : CM_STATE[n.state]}</span>
       ${n.self_rating ? `<span class="pill om-self">You: ${CM_RATING[n.self_rating]}</span>` : ""}</div>
-      ${first ? `<div class="d">${cmFmt(first)}</div>` : ""}<div class="h">Click for details</div>`;
+      ${first ? `<div class="d">${cmFmt(first)}</div>` : ""}<div class="h">Click here for details →</div>`;
     const sx = this.view.x + p.x * this.view.k, sy = this.view.y + p.y * this.view.k;
     const r = this.radius(n) * this.view.k;
     card.style.left = `${Math.max(8, sx - 20)}px`;
@@ -536,7 +538,13 @@ const ConceptMap = {
     card.classList.add("show");
   },
 
-  hideHover() { document.getElementById("cmap-hover")?.classList.remove("show"); },
+  hideHover(delay = 0) { // with a delay the pointer can still move from the node onto the card
+    clearTimeout(this.hoverT);
+    const hide = () => { document.getElementById("cmap-hover")?.classList.remove("show"); this.hoverId = null; };
+    if (delay) this.hoverT = setTimeout(hide, delay); else hide();
+  },
+
+  hoverShown() { return document.getElementById("cmap-hover")?.classList.contains("show"); },
 
   fit() { // whole map in view
     const svg = document.getElementById("cmap");
@@ -590,18 +598,42 @@ const ConceptMap = {
       tasks.map((t) => `<button class="om-chip ${this.filterTask === t.label ? "active" : ""}" data-task="${esc(t.label)}">${esc(t.label)}</button>`).join("");
   },
 
+  // Back to the start: every node grey ("Not tested yet"). Only this student's own states are removed.
+  async resetStates() {
+    if (!confirm("Reset your whole map? Every node goes back to \"Not tested yet\". Your ratings, proofs and notes on the nodes are removed. This cannot be undone.")) return;
+    try {
+      await api(`/courses/${this.courseId}/concept-map/reset`, { method: "POST" });
+      this.reset(); // closes the side panel
+      await this.load();
+      this.render();
+      toast("Your map is reset");
+      if (typeof Onboarding !== "undefined") Onboarding.afterReset(); // grey again: Delia asks what you can already do
+    } catch (e) { toast(e.message, "error"); }
+  },
+
   renderLegend() {
     const gaps = this.data.nodes.filter((n) => n.state === "gap").length;
     const jump = document.getElementById("cmap-jump");
     jump.classList.toggle("hidden", this.staff || !gaps);
     jump.textContent = gaps > 1 ? `Jump to my gaps (${gaps})` : "Jump to my gap";
+    // Reset only makes sense once something on the map has a state or a self-rating
+    const touched = this.data.nodes.some((n) => n.state !== "unknown" || n.self_rating);
+    document.getElementById("cmap-reset")?.classList.toggle("hidden", this.staff || !touched);
     const c = this.data.course;
-    document.getElementById("cmap-legend").innerHTML = this.staff
-      ? `<span class="small muted">${plural(c.students, "student")} · ${c.students_stuck} with at least one gap</span>
-         <span class="cm-legend state-gap"><i></i>Stuck here</span><span class="cm-legend state-affected"><i></i>Stuck below</span>
+    const summary = this.staff
+      ? `${plural(c.students, "student")} · ${c.students_stuck} with at least one gap`
+      : `${c.mastered} of ${c.total} mastered`;
+    const items = this.staff
+      ? `<span class="cm-legend state-gap"><i></i>Stuck here</span><span class="cm-legend state-affected"><i></i>Stuck below</span>
          <span class="cm-legend is-proposed"><i></i>New from students</span>${c.drafts ? `<span class="cm-legend is-draft"><i></i>Draft</span>` : ""}`
-      : `<span class="small muted">${c.mastered} of ${c.total} understood</span>` +
-        ["gap", "practising", "mastered", "unknown"].map((s) => `<span class="cm-legend state-${s}"><i></i>${CM_STATE[s]}</span>`).join("");
+      : ["gap", "affected", "partly", "mastered"].map((s) => `<span class="cm-legend state-${s}"><i></i>${CM_STATE[s]}</span>`).join("");
+    const progress = document.getElementById("cmap-progress");
+    if (progress) { // student bar: the progress stays visible, the legend sits behind (i)
+      progress.textContent = summary;
+      document.getElementById("cmap-legend").innerHTML = items;
+    } else {
+      document.getElementById("cmap-legend").innerHTML = `<span class="small muted">${summary}</span>${items}`;
+    }
   },
 
   jumpToGap() {
@@ -609,7 +641,7 @@ const ConceptMap = {
     if (!gaps.length) return;
     const id = gaps[this.gapCursor++ % gaps.length].id;
     this.filterTask = null;
-    this.ancestorsOf(id).filter((a) => this.data.roots.includes(a)).forEach((r) => this.expanded.add(r));
+    this.openTo(id);
     this.render();
     this.open(id);
   },
@@ -623,13 +655,20 @@ const ConceptMap = {
     const upload = (d.evidence || []).find((e) => e.source === "upload");
     const chats = (d.evidence || []).filter((e) => e.source !== "upload");
     const agent = this.staff ? null : d.state;
-    const showProof = d.check_question && d.state === "gap" && (d.self_rating === "got_it" || this.proving);
+    // after any estimate the check question is open (Delia asks for it); without one, a button offers it
+    const unproven = d.check_question && !d.proven;
+    const showProof = unproven && (d.self_rating || this.proving);
+    const [mood, says, nudge] = CM_DELIA[d.self_rating] || [];
+    const delia = !this.staff && mood && !d.proven && typeof Delia !== "undefined"
+      ? `<div class="om-delia"><div class="delia-stage" data-delia="${mood}">${Delia.svg(mood, { drawn: this.justRated, label: `Delia, ${mood}` })}</div>
+          <div class="om-delia-says">${esc(says)}${unproven ? ` <strong>${esc(nudge)}</strong>` : ""}</div></div>` : "";
+    this.justRated = false;
     document.getElementById("cmap-detail").innerHTML = `
       <div class="row between"><span class="small muted">${CM_KIND[d.kind]}</span>
         <button class="btn ghost icon-only small" data-close aria-label="Close">${icon("close")}</button></div>
       <h3 style="margin:4px 0 8px">${esc(d.title)}</h3>
       <div class="row om-status">
-        ${agent ? statusPill({ gap: "gap", practising: "practising", affected: "possible", mastered: "understood", unknown: "unexplored" }[this.tone(d)] || "unexplored", CM_STATE[this.tone(d)]) : ""}
+        ${agent ? `<span class="pill cm-pill state-${agent}">${CM_STATE[agent]}${agent === "mastered" && !d.proven ? " · not proven yet" : ""}</span>` : ""}
         ${d.self_rating ? `<span class="pill om-self">You: ${CM_RATING[d.self_rating]}</span>` : ""}
       </div>
 
@@ -651,7 +690,7 @@ const ConceptMap = {
             ${upload.confidence != null ? `<span class="muted">Agent confidence ${Math.round(upload.confidence * 100)} %</span>` : "<span></span>"}
             ${upload.task_id ? `<a id="om-analysis-link" href="/pages/analysis.html?task=${upload.task_id}">Analyse this task in detail →</a>` : ""}
           </div>` : ""}
-        ${chats.length ? `<ul class="small om-chatlist">${chats.map((c) => `<li><span class="muted">${c.source === "tutor chat" ? "You asked the tutor" : esc(c.source)}${c.at ? ` · ${fmtDate(c.at, { day: "numeric", month: "short" })}` : ""}:</span> ${cmFmt(c.text)}${c.confirmed ? ` <span class="muted">· you confirmed it</span>` : ""}</li>`).join("")}</ul>` : ""}
+        ${chats.length ? `<ul class="small om-chatlist">${chats.map((c) => `<li><span class="muted">${c.source === "tutor chat" ? "You asked the tutor" : c.source === "study pal" ? "You told Study Pal" : esc(c.source)}${c.at ? ` · ${fmtDate(c.at, { day: "numeric", month: "short" })}` : ""}:</span> ${cmFmt(c.text)}${c.confirmed ? ` <span class="muted">· you confirmed it</span>` : ""}</li>`).join("")}</ul>` : ""}
       </section>` : ""}
 
       ${this.staff ? "" : `
@@ -660,7 +699,8 @@ const ConceptMap = {
         <div class="segmented om-rate" role="group" aria-label="Your own estimate">
           ${Object.entries(CM_RATING).map(([k, v]) => `<button data-rate="${k}" class="${d.self_rating === k ? "active" : ""}">${v}</button>`).join("")}
         </div>
-        <div class="small muted" style="margin-top:6px">${d.state === "gap" && d.check_question ? "Your estimate does not close the gap – one right answer does." : "Your estimate helps you see where to look again."}</div>
+        <div class="small muted" style="margin-top:6px">${d.check_question ? "Your estimate colours the map. One right answer below proves it." : "Your estimate colours the map, so you see where to look again."}</div>
+        ${delia}
         ${showProof ? `
           <form class="cm-form" data-form="check">
             <label class="small"><strong>Show it in one question</strong></label>
@@ -668,12 +708,12 @@ const ConceptMap = {
             <input name="answer" autocomplete="off" placeholder="Your answer">
             <button class="btn small">Check</button>
             <div class="check-result"></div>
-          </form>` : d.check_question && d.state === "gap" ? `<button class="btn ghost small" data-prove style="margin-top:8px">Prove it with a question →</button>` : ""}
+          </form>` : unproven ? `<button class="btn ghost small" data-prove style="margin-top:8px">Prove it with a question →</button>` : ""}
         ${!d.check_question && practice ? `<button class="btn ghost small" data-go="${practice.id}" style="margin-top:8px">${practice.state === "gap" ? "Close your gap" : "Next open question"}: ${esc(practice.title)} →</button>` : ""}
       </section>`}
 
       <div class="row om-foot">
-        <button class="btn secondary small" data-explain="${esc(d.title)}">${icon("chat")}Explain this with Delia</button>
+        <button class="btn soft small" data-explain="${esc(d.title)}">✦ Explain this with the tutor</button>
       </div>
       ${others.length ? `<div class="small muted" style="margin-top:8px">Also needed for ${others.map((p) => `<button class="link" data-go="${p.id}">${esc(p.title)}</button>`).join(", ")}</div>` : ""}`;
   },
@@ -695,29 +735,34 @@ const ConceptMap = {
   async onDetailClick(ev) {
     if (ev.target.closest("[data-close]")) { this.reset(); return; }
     const chip = ev.target.closest(".source-chip");
-    if (chip) {
-      let highlight = [];
-      try { highlight = JSON.parse(chip.dataset.highlight || "[]"); } catch { /* ordinary source chips have no marks */ }
-      Slides.open(Number(chip.dataset.doc), Number(chip.dataset.page), highlight);
-      return;
-    }
+    if (chip) { openSource(Number(chip.dataset.doc), Number(chip.dataset.page)); return; }
     if (this.staff && await this.onStaffDetail(ev)) return;
     const rate = ev.target.closest("[data-rate]");
     if (rate) {
       const id = this.selected, rating = rate.dataset.rate;
-      await api(`/concepts/${id}/rate`, { method: "POST", body: { rating } });
-      this.byId[id].self_rating = rating;
-      this.detail.self_rating = rating;
+      const r = await api(`/concepts/${id}/rate`, { method: "POST", body: { rating } });
+      this.detail = { ...this.detail, self_rating: rating, state: r.state, proven: r.proven };
+      this.justRated = true; // Delia draws herself in once, on the click
+      await this.load(); // the topics above change too (a gap below, or none any more)
+      this.render();
+      const g = document.querySelector(`#cmap [data-node="${id}"]`);
+      if (rating === "got_it") {
+        // "Got it" covers everything below this node: those nodes light up too
+        const lit = [g, ...(r.also || []).map((n) => document.querySelector(`#cmap [data-node="${n}"]`))].filter(Boolean);
+        lit.forEach((el) => el.classList.add("just-mastered"));
+        setTimeout(() => lit.forEach((el) => el.classList.remove("just-mastered")), 1600);
+        if (r.also?.length) toast(`Also marked ${r.also.length} ${r.also.length === 1 ? "item" : "items"} below as Got it`);
+      }
       this.renderDetail(this.detail);
       this.linkAnalysis(this.detail);
-      this.render();
+      this.panelFocus(rating === "not_yet" ? null : ".cm-form input");
       return;
     }
     if (ev.target.closest("[data-prove]")) { this.proving = true; this.renderDetail(this.detail); return; }
     const go = ev.target.closest("[data-go]");
     if (go) {
       const id = Number(go.dataset.go);
-      this.ancestorsOf(id).filter((a) => this.data.roots.includes(a)).forEach((r) => this.expanded.add(r));
+      this.openTo(id);
       this.render();
       this.open(id);
       return;
@@ -747,9 +792,14 @@ const ConceptMap = {
         const g = document.querySelector(`#cmap [data-node="${id}"]`);
         g?.classList.add("just-mastered");
         setTimeout(() => g?.classList.remove("just-mastered"), 1600);
-        this.detail = { ...this.detail, state: r.state };
+        this.detail = { ...this.detail, state: r.state, proven: true };
         const status = document.querySelector("#cmap-detail .om-status .cm-pill");
-        if (status) { status.className = `pill cm-pill state-${r.state}`; status.textContent = `Agent: ${CM_STATE[r.state]}`; }
+        if (status) { status.className = `pill cm-pill state-${r.state}`; status.textContent = CM_STATE[r.state]; }
+        const stage = document.querySelector("#cmap-detail .om-delia");
+        if (stage && typeof Delia !== "undefined") {
+          Delia.mount(stage.querySelector(".delia-stage"), "done", { label: "Delia, done" });
+          stage.querySelector(".om-delia-says").textContent = "Proven! That one is really yours now.";
+        }
       }
     });
   },
@@ -762,7 +812,7 @@ const ConceptMap = {
     if (!this.staff) return;
     const c = this.data.course;
     el.innerHTML = `
-      <button class="btn small" data-staff="build">Build from knowledge base</button>
+      <button class="btn small" data-staff="build">✦ Build from knowledge base</button>
       <button class="btn secondary small" data-staff="topic">+ Exam topic</button>
       ${c.proposals ? `<button class="btn soft small" data-staff="proposals">Review new nodes (${c.proposals})</button>` : ""}
       ${c.drafts ? `<span class="om-sep"></span><span class="small muted">Draft: ${plural(c.drafts, "node")}</span>
@@ -795,8 +845,8 @@ const ConceptMap = {
 
   reveal(id) { // open the topics above a node and select it
     this.filterTask = null;
-    this.ancestorsOf(id).filter((a) => this.data.roots.includes(a)).forEach((r) => this.expanded.add(r));
-    if (this.data.roots.includes(id)) this.expanded.add(id);
+    this.openTo(id);
+    if (this.canFold(id)) this.expanded.add(id);
     this.render();
     this.open(id);
   },
@@ -830,9 +880,9 @@ const ConceptMap = {
         <button class="btn ghost icon-only small" data-close aria-label="Close">${icon("close")}</button></div>
       <h3 style="margin:4px 0 8px">${esc(d.title)}</h3>
       <div class="row om-status">
-        ${pr ? statusPill("draft", "New · proposed by the analysing agent") : ""}
-        ${c.draft ? statusPill("draft", "Draft · students do not see it yet") : ""}
-        ${!pr && !c.draft ? statusPill(c.students_with_gap ? "gap" : c.students_below ? "affected" : "unknown", c.students_with_gap ? "Students need another look here" : c.students_below ? "Needs attention below" : "No gaps reported") : ""}
+        ${pr ? `<span class="pill om-new">New · proposed by the analysing agent</span>` : ""}
+        ${c.draft ? `<span class="pill om-draft">Draft · students do not see it yet</span>` : ""}
+        ${!pr && !c.draft ? `<span class="pill cm-pill state-${this.tone(n)}">${c.students_with_gap ? "Students are stuck here" : c.students_below ? "Students are stuck below" : "No gaps reported"}</span>` : ""}
       </div>
 
       ${pr ? `
@@ -849,7 +899,14 @@ const ConceptMap = {
       </section>` : ""}
 
       <section class="om-sec">
-        <div class="om-label">Student pattern · ${plural(N, "student")}</div>
+        <div class="om-label">What it is</div>
+        <div class="om-explain">${cmFmt(ex.text || d.description || "")}</div>
+        ${ex.sources?.length ? `<div class="row" style="margin-top:8px">${sourceChips(ex.sources)}</div>` : ""}
+        ${n.exam?.length ? `<div class="small muted" style="margin-top:8px">Needed in ${n.exam.join(", ")}</div>` : ""}
+      </section>
+
+      <section class="om-sec">
+        <div class="om-label">Across the course · ${plural(N, "student")}</div>
         <div class="om-stat"><strong>${c.students_with_gap}</strong> of ${N} have a gap right here <span class="muted">(${this.pct(c.gap_share)})</span></div>
         ${bar(c.students_with_gap, "gap")}
         ${leaf ? "" : `<div class="om-stat"><strong>${c.students_below}</strong> of ${N} are stuck here or on something it builds on <span class="muted">(${this.pct(c.below_share)})</span></div>${bar(c.students_below, "below")}`}
@@ -871,20 +928,13 @@ const ConceptMap = {
       </section>` : ""}
 
       <section class="om-sec" data-coverage-sec>
-        <div class="om-label">Coverage in your material</div>
+        <div class="om-label">In your material</div>
         ${this.coverageHtml(d.coverage)}
       </section>
 
       <section class="om-sec">
-        <div class="om-label">Recommended action</div>
+        <div class="om-label">Clarification slides</div>
         ${this.slidesHtml(d)}
-      </section>
-
-      <section class="om-sec">
-        <div class="om-label">What it is</div>
-        <div class="om-explain">${cmFmt(ex.text || d.description || "")}</div>
-        ${ex.sources?.length ? `<div class="row" style="margin-top:8px">${sourceChips(ex.sources)}</div>` : ""}
-        ${n.exam?.length ? `<div class="small muted" style="margin-top:8px">Needed in ${n.exam.join(", ")}</div>` : ""}
       </section>
 
       <div class="row om-foot">
@@ -902,24 +952,25 @@ const ConceptMap = {
         <button class="btn secondary small" data-coverage>Check my material</button>`;
     }
     const verdict = {
-      covered: "Clearly explained",
-      partly: "Mentioned but insufficient",
-      not_covered: "No direct explanation found",
-      uncertain: "Uncertain – needs your review",
-    };
+      covered: ["ok", "Explained in your material"], partly: ["warn", "Partly covered"],
+      not_covered: ["gap", "Not explained in your material"], uncertain: ["", "Unclear: please review the passages"],
+    }[cov.overall] || ["", cov.overall];
     const levels = { direct: "Explains it", brief: "Only mentions it", related: "Related topic" };
     const passages = (cov.passages || []).map((p) => {
       const token = encodeURIComponent(getToken() || "");
-      const thumb = p.renderable ? `<button class="cov-thumb" data-doc="${p.document_id}" data-page="${p.page}" data-highlight="${esc(JSON.stringify(p.highlight || []))}" title="Open ${esc(p.label)}">
+      const thumb = p.renderable ? `<button class="cov-thumb" data-doc="${p.document_id}" data-page="${p.page}" title="Open ${esc(p.label)}">
           <img loading="lazy" src="${API_BASE}/documents/${p.document_id}/pages/${p.page}.png?token=${token}" alt="${esc(p.label)}">
           ${(p.highlight || []).map(([x0, y0, x1, y1]) => `<i style="left:${x0 * 100}%;top:${y0 * 100}%;width:${(x1 - x0) * 100}%;height:${(y1 - y0) * 100}%"></i>`).join("")}
         </button>` : "";
-      return `<li class="cov-p ${p.level}">${evidenceRow({
-        label: p.label, loc: p.heading, excerpt: p.excerpt, why: p.why, doc: p.document_id, page: p.page,
-        highlight: p.highlight || [], status: statusPill(p.level === "direct" ? "covered" : p.level === "brief" ? "partly" : "uncertain", levels[p.level] || p.level),
-      })}${thumb ? `<div class="cov-preview">${thumb}</div>` : ""}</li>`;
+      return `<li class="cov-p ${p.level}">
+        <div class="row between"><span class="badge ${p.level === "direct" ? "success" : p.level === "brief" ? "warn" : ""}">${levels[p.level] || p.level}</span>
+          <button class="link small" data-doc="${p.document_id}" data-page="${p.page}">${esc(p.label)}</button></div>
+        ${p.heading ? `<div class="small muted">${esc(p.heading)}</div>` : ""}
+        <blockquote class="cov-excerpt">${cmFmt(p.excerpt)}</blockquote>
+        ${thumb}
+        <div class="small muted">${esc(p.why)}</div></li>`;
     }).join("");
-    return `<div class="row" style="gap:8px;align-items:center">${statusPill(cov.overall, verdict[cov.overall] || cov.overall)}
+    return `<div class="row" style="gap:8px;align-items:center"><span class="pill cm-pill state-${verdict[0]}">${verdict[1]}</span>
         <button class="btn ghost small" data-coverage>Check again</button></div>
       ${cov.stale ? `<div class="small warn-text" style="margin-top:6px">Your knowledge base changed since this check.</div>` : ""}
       ${cov.summary ? `<p class="small" style="margin:8px 0 4px">${cmFmt(cov.summary)}</p>` : ""}
@@ -931,23 +982,10 @@ const ConceptMap = {
   slidesHtml(d) {
     const made = d.node_materials || [];
     const recommend = d.coverage && ["partly", "not_covered"].includes(d.coverage.overall);
-    const style = d.style || {};
-    const fidelity = {
-      template_native: "Template-native",
-      visually_derived: "Visually derived",
-      course_consistent: "Course-consistent",
-    }[style.fidelity] || "Course-consistent";
-    const next = !d.coverage
-      ? "First check what the uploaded material already covers."
-      : recommend
-        ? "A clarification draft is recommended for this student pattern."
-        : "Review the existing explanation before creating a clarification draft.";
-    return `<p class="small muted">${next}</p>
-      <div class="small" style="margin:8px 0">${statusPill(style.fidelity === "template_native" ? "approved" : "draft", fidelity)}
-        <span class="muted">${style.source_title ? `Style source: ${esc(style.source_title)}${style.layout_name ? ` · ${esc(style.layout_name)}` : ""}` : "No source deck selected"}</span></div>
+    return `<p class="small muted">${recommend ? "Recommended: the material does not fully explain it yet. " : ""}A short sequence for the lecture: the misconception, the missing step and a worked example, in your slides' style. You review it before students see anything.</p>
       ${made.length ? `<ul class="small cov-made">${made.map((m) => `<li><button class="link" data-open-material="${m.id}">${esc(m.title)}</button>
         <span class="badge ${m.status === "published" ? "success" : m.status === "rejected" ? "" : "warn"}">${m.status}</span> <span class="muted">${m.slides} slides</span></li>`).join("")}</ul>` : ""}
-      <button class="btn ${recommend ? "" : "secondary"} small" data-make-slides>Create clarification draft</button>`;
+      <button class="btn ${recommend ? "" : "secondary"} small" data-make-slides>✦ Create 2–3 clarification slides</button>`;
   },
 
   unselect() { // a tool panel takes the drawer: nothing is selected, the whole map is visible again
@@ -1039,8 +1077,8 @@ const ConceptMap = {
     if (this.data.nodes.length) document.getElementById("cmap-empty").textContent = "";
     // open the topics that got draft nodes, so the lecturer sees what is new
     this.data.nodes.filter((n) => n.draft).forEach((n) => {
-      if (this.data.roots.includes(n.id)) this.expanded.add(n.id);
-      this.ancestorsOf(n.id).filter((a) => this.data.roots.includes(a)).forEach((r) => this.expanded.add(r));
+      if (this.canFold(n.id)) this.expanded.add(n.id);
+      this.openTo(n.id);
     });
     this.render();
     if (this.panel === "build" || !this.panel) { this.panel = "build"; document.getElementById("cmap-detail").classList.add("open"); this.renderBuild(info); }
@@ -1068,8 +1106,7 @@ const ConceptMap = {
           const m = await api(`/concepts/${d.id}/slides`, { method: "POST" });
           d.node_materials = [...(d.node_materials || []), { id: m.id, title: m.title, status: m.status, slides: m.content.slides.length }];
           if (this.detail === d) this.renderStaffDetail(d);
-          toast("Clarification draft ready for review");
-          if (typeof Review !== "undefined") await Review.open(m.id);
+          toast("Draft ready: review it in the knowledge base");
         } catch (e) { toast(e.message, "error"); }
       });
       return true;
@@ -1077,12 +1114,7 @@ const ConceptMap = {
     const open = ev.target.closest("[data-open-material]");
     if (open && typeof Review !== "undefined") { Review.open(Number(open.dataset.openMaterial)); return true; }
     const src = ev.target.closest("[data-doc]");
-    if (src && typeof Slides !== "undefined") {
-      let highlight = [];
-      try { highlight = JSON.parse(src.dataset.highlight || "[]"); } catch { /* ordinary source */ }
-      Slides.open(Number(src.dataset.doc), Number(src.dataset.page), highlight);
-      return true;
-    }
+    if (src && typeof Slides !== "undefined") { Slides.open(Number(src.dataset.doc), Number(src.dataset.page)); return true; }
     if (ev.target.closest("[data-cancel]")) { this.editing = null; if (d && this.selected) { this.panel = "node"; this.renderStaffDetail(d); } else this.reset(); return true; }
     if (ev.target.closest("[data-edit]")) { this.editing = "edit"; this.renderStaffDetail(d); return true; }
     const add = ev.target.closest("[data-add]");

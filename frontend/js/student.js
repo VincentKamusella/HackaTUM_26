@@ -8,16 +8,17 @@ function openSource(docId, page) {
   const { user, course } = await requireCourse();
   const nav = [
     "Learn",
-    { view: "home", label: "Home", icon: "home" },
-    { view: "chat", label: "AI tutor", short: "Tutor", icon: "chat" },
-    { view: "exam", label: "Exam practice", short: "Practice", icon: "exam" },
-    { view: "map", label: "Knowledge map", short: "Map", icon: "map" },
-    { view: "board", label: "Problem board", short: "Board", icon: "board" },
+    { view: "chat", label: "AI tutor", icon: "chat" },
+    { view: "exam", label: "Exam practice", icon: "exam" },
+    { view: "map", label: "Knowledge map", icon: "map" },
+    { view: "board", label: "Problem board", icon: "board" },
   ];
   if (course.my_role !== "student") nav.push("Teaching", { href: "/pages/lecturer.html", label: "Staff dashboard", icon: "overview" });
   renderShell(user, course, nav);
 
   Tutor.init(course.id);
+  PalVoice.init(); // spoken Study Pal (needs an OpenAI key on the backend)
+  Onboarding.init(course.id, user.id); // an empty knowledge map: Delia asks once what the student can already do
   Slides.init();
   Voice.courseId = course.id;
   setupTutorVoice();
@@ -29,13 +30,11 @@ function openSource(docId, page) {
     onQuestion: (id) => { Router.show("board"); setTimeout(() => document.getElementById(`question-${id}`)?.scrollIntoView({ behavior: "smooth" }), 300); },
   });
 
-  Home.init(course, user);
-  Router.register("home", { title: "Home", subtitle: course.title, onShow: () => Home.load() });
   Router.register("chat", { title: "AI tutor", subtitle: "Answers only from your course material – with sources" });
   Router.register("exam", { title: "Exam practice", subtitle: "Course folders from your lecturer and your own private folders", onShow: () => Exam.loadList() });
   Router.register("map", { title: "Knowledge map", subtitle: "From exam topics down to the skill that is missing", onShow: (p) => ConceptMap.show(p) });
   Router.register("board", { title: "Problem board", subtitle: "Private questions and anonymous discussion", onShow: () => Board.load() });
-  Router.start("home");
+  Router.start("chat");
 
   connectSocket(course.id, (msg) => {
     if (msg.event === "tutor.map_note") Tutor.onMapNote(msg.data);

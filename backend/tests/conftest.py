@@ -13,6 +13,7 @@ os.environ["DATABASE_URL"] = f"{_server}/{TEST_DB}"
 os.environ["SEED_DEMO"] = "false"
 # Hermetic tests regardless of the local .env: deterministic offline mode, no mail, no LTI secret.
 os.environ["ANTHROPIC_API_KEY"] = ""
+os.environ["OPENAI_API_KEY"] = ""  # no real voice session and no real web research (web_research.lookup) in tests
 os.environ["LLM_PROVIDER"] = "offline"  # never call a real model from tests, even with AWS credentials in .env
 for _var in (
     "TUTOR_MODEL",
