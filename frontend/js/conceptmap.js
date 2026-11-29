@@ -804,7 +804,21 @@ const ConceptMap = {
       <section class="om-sec">
         <div class="om-label">What students got wrong · anonymous</div>
         <ul class="small om-chatlist">${c.examples.map((e) => `<li><span class="muted">${esc(e.source || "student")}:</span> ${cmFmt(e.text)}</li>`).join("")}</ul>
+      </section>` : c.examples_hidden ? `
+      <section class="om-sec">
+        <div class="om-label">What students got wrong · anonymous</div>
+        <div class="small muted">Examples are shown from 3 affected students on, so that no example points to a person.</div>
       </section>` : ""}
+
+      <section class="om-sec" data-coverage-sec>
+        <div class="om-label">In your material</div>
+        ${this.coverageHtml(d.coverage)}
+      </section>
+
+      <section class="om-sec">
+        <div class="om-label">Clarification slides</div>
+        ${this.slidesHtml(d)}
+      </section>
 
       <div class="row om-foot">
         <button class="btn secondary small" data-edit>Edit</button>
@@ -812,6 +826,49 @@ const ConceptMap = {
         <button class="btn ghost small" data-delete>Delete</button>
       </div>
       ${others.length ? `<div class="small muted" style="margin-top:8px">Also needed for ${others.map((p) => `<button class="link" data-go="${p.id}">${esc(p.title)}</button>`).join(", ")}</div>` : ""}`;
+  },
+
+  // --- staff: is this node explained in the material, and clarification slides for it ---------------------
+  coverageHtml(cov) {
+    if (!cov) {
+      return `<p class="small muted">Check whether your uploaded material already explains this, and where exactly.</p>
+        <button class="btn secondary small" data-coverage>Check my material</button>`;
+    }
+    const verdict = {
+      covered: ["ok", "Explained in your material"], partly: ["warn", "Partly covered"],
+      not_covered: ["gap", "Not explained in your material"], uncertain: ["", "Unclear: please review the passages"],
+    }[cov.overall] || ["", cov.overall];
+    const levels = { direct: "Explains it", brief: "Only mentions it", related: "Related topic" };
+    const passages = (cov.passages || []).map((p) => {
+      const token = encodeURIComponent(getToken() || "");
+      const thumb = p.renderable ? `<button class="cov-thumb" data-doc="${p.document_id}" data-page="${p.page}" title="Open ${esc(p.label)}">
+          <img loading="lazy" src="${API_BASE}/documents/${p.document_id}/pages/${p.page}.png?token=${token}" alt="${esc(p.label)}">
+          ${(p.highlight || []).map(([x0, y0, x1, y1]) => `<i style="left:${x0 * 100}%;top:${y0 * 100}%;width:${(x1 - x0) * 100}%;height:${(y1 - y0) * 100}%"></i>`).join("")}
+        </button>` : "";
+      return `<li class="cov-p ${p.level}">
+        <div class="row between"><span class="badge ${p.level === "direct" ? "success" : p.level === "brief" ? "warn" : ""}">${levels[p.level] || p.level}</span>
+          <button class="link small" data-doc="${p.document_id}" data-page="${p.page}">${esc(p.label)}</button></div>
+        ${p.heading ? `<div class="small muted">${esc(p.heading)}</div>` : ""}
+        <blockquote class="cov-excerpt">${cmFmt(p.excerpt)}</blockquote>
+        ${thumb}
+        <div class="small muted">${esc(p.why)}</div></li>`;
+    }).join("");
+    return `<div class="row" style="gap:8px;align-items:center"><span class="pill cm-pill state-${verdict[0]}">${verdict[1]}</span>
+        <button class="btn ghost small" data-coverage>Check again</button></div>
+      ${cov.stale ? `<div class="small warn-text" style="margin-top:6px">Your knowledge base changed since this check.</div>` : ""}
+      ${cov.summary ? `<p class="small" style="margin:8px 0 4px">${cmFmt(cov.summary)}</p>` : ""}
+      ${cov.missing ? `<p class="small"><strong>Missing:</strong> ${cmFmt(cov.missing)}</p>` : ""}
+      ${passages ? `<ul class="cov-list">${passages}</ul>` : `<p class="small muted">No passage of the knowledge base deals with it.</p>`}
+      ${cov.engine === "offline" ? `<div class="small muted">Estimated from matching terms (no model available).</div>` : ""}`;
+  },
+
+  slidesHtml(d) {
+    const made = d.node_materials || [];
+    const recommend = d.coverage && ["partly", "not_covered"].includes(d.coverage.overall);
+    return `<p class="small muted">${recommend ? "Recommended: the material does not fully explain it yet. " : ""}A short sequence for the lecture: the misconception, the missing step and a worked example, in your slides' style. You review it before students see anything.</p>
+      ${made.length ? `<ul class="small cov-made">${made.map((m) => `<li><button class="link" data-open-material="${m.id}">${esc(m.title)}</button>
+        <span class="badge ${m.status === "published" ? "success" : m.status === "rejected" ? "" : "warn"}">${m.status}</span> <span class="muted">${m.slides} slides</span></li>`).join("")}</ul>` : ""}
+      <button class="btn ${recommend ? "" : "secondary"} small" data-make-slides>✦ Create 2–3 clarification slides</button>`;
   },
 
   unselect() { // a tool panel takes the drawer: nothing is selected, the whole map is visible again
@@ -913,6 +970,34 @@ const ConceptMap = {
 
   async onStaffDetail(ev) {
     const d = this.detail;
+    const cov = ev.target.closest("[data-coverage]");
+    if (cov) {
+      await withBusy(cov, async () => {
+        cov.textContent = "Checking your material…";
+        try {
+          d.coverage = { ...(await api(`/concepts/${d.id}/coverage`, { method: "POST" })), stale: false };
+          if (this.detail === d) this.renderStaffDetail(d);
+        } catch (e) { toast(e.message, "error"); }
+      });
+      return true;
+    }
+    const make = ev.target.closest("[data-make-slides]");
+    if (make) {
+      await withBusy(make, async () => {
+        make.textContent = "The teaching assistant is drafting…";
+        try {
+          const m = await api(`/concepts/${d.id}/slides`, { method: "POST" });
+          d.node_materials = [...(d.node_materials || []), { id: m.id, title: m.title, status: m.status, slides: m.content.slides.length }];
+          if (this.detail === d) this.renderStaffDetail(d);
+          toast("Draft ready: review it in the knowledge base");
+        } catch (e) { toast(e.message, "error"); }
+      });
+      return true;
+    }
+    const open = ev.target.closest("[data-open-material]");
+    if (open && typeof Review !== "undefined") { Review.open(Number(open.dataset.openMaterial)); return true; }
+    const src = ev.target.closest("[data-doc]");
+    if (src && typeof Slides !== "undefined") { Slides.open(Number(src.dataset.doc), Number(src.dataset.page)); return true; }
     if (ev.target.closest("[data-cancel]")) { this.editing = null; if (d && this.selected) { this.panel = "node"; this.renderStaffDetail(d); } else this.reset(); return true; }
     if (ev.target.closest("[data-edit]")) { this.editing = "edit"; this.renderStaffDetail(d); return true; }
     const add = ev.target.closest("[data-add]");

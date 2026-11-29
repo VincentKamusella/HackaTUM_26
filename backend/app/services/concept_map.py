@@ -777,8 +777,28 @@ async def node_detail(
     item["self_rating"] = row.self_rating if row else None
     item["status"] = node.status
     if staff:
+        from app.services import node_coverage
+
         item["cohort"] = await cohort_detail(db, course.id, g, node)
+        item["coverage"] = await node_coverage.cached(db, course, node)
+        item["node_materials"] = await node_materials(db, course.id, node.id)
     return item
+
+
+async def node_materials(db: AsyncSession, course_id: int, node_id: int) -> list[dict]:
+    """Materials the teaching assistant made for this node (the node is recorded in the material's content)."""
+    from app.models import Material
+
+    rows = (
+        await db.scalars(
+            select(Material).where(Material.course_id == course_id, Material.kind == "slides").order_by(Material.id)
+        )
+    ).all()
+    return [
+        {"id": m.id, "title": m.title, "status": m.status, "slides": len(m.content.get("slides", []))}
+        for m in rows
+        if (m.content or {}).get("node_id") == node_id
+    ]
 
 
 async def cohort_detail(db: AsyncSession, course_id: int, g: Graph, node: ConceptNode) -> dict:
@@ -799,7 +819,12 @@ async def cohort_detail(db: AsyncSession, course_id: int, g: Graph, node: Concep
         if e.get("text"):
             examples.append({"source": src, "text": e["text"], "at": e.get("at")})
     out["sources"] = sources
-    out["examples"] = sorted(examples, key=lambda e: e.get("at") or "", reverse=True)[:6]
+    # privacy in small groups: with fewer than 3 affected students an example could point to a person
+    from app.services.node_coverage import MIN_GROUP
+
+    show = len(examples) >= MIN_GROUP
+    out["examples"] = sorted(examples, key=lambda e: e.get("at") or "", reverse=True)[:6] if show else []
+    out["examples_hidden"] = 0 < len(examples) < MIN_GROUP
     # the weakest building blocks below: where to start in the lecture
     below = [(cohort_node(g, klass, d)["students_with_gap"], g.nodes[d]) for d in g.descendants(node.id)]
     out["hotspots"] = [
@@ -872,7 +897,13 @@ async def explain_node(db: AsyncSession, course: Course, node: ConceptNode) -> d
     for h in used:
         if all((s["document_id"], s["page"]) != (h.document_id, h.page) for s in sources):
             sources.append({"document_id": h.document_id, "page": h.page, "label": h.label})
-    node.explanation = {"text": text, "sources": sources[:4], "engine": engine, "at": datetime.now(UTC).isoformat()}
+    node.explanation = {  # merged: the node also caches its coverage check here
+        **(node.explanation or {}),
+        "text": text,
+        "sources": sources[:4],
+        "engine": engine,
+        "at": datetime.now(UTC).isoformat(),
+    }
     await db.commit()
     return node.explanation
 

@@ -133,7 +133,7 @@ async function loadMaterials() {
       <div class="meta"><span class="badge primary">${KIND_NAMES[m.kind] || m.kind}</span>
         <span class="small muted">published ${fmtDate(m.reviewed_at, { dateStyle: "medium" })}</span></div>
       <h3>${esc(m.title)}</h3>
-      ${renderMaterialBody(m, accent, { showSolution: m.kind !== "slide" })}
+      ${renderMaterialBody(m, accent, { showSolution: !["slide", "slides"].includes(m.kind) })}
       <p class="small muted" style="margin-top:8px">Sources: ${sourceChips(m.sources)}</p>
       ${m.kind === "slide" ? `<a class="btn secondary small" href="${API_BASE}/materials/${m.id}/export.pptx?token=${getToken()}">Download PPTX</a>` : ""}
     </article>`).join("") : `<p class="empty">Nothing yet. When your lecturer approves material made from your questions, it shows up here.</p>`;

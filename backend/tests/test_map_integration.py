@@ -121,7 +121,9 @@ async def test_unknown_root_cause_grows_the_map_once_students_confirm(client, pr
     assert data["course"]["students"] >= 3 and data["course"]["proposals"] >= 1
     assert 0 < n["gap_share"] <= 1 and staff_nodes[parent["id"]]["students_below"] >= 1
     detail = (await client.get(f"/api/concepts/{note['node_id']}", headers=prof)).json()
-    assert detail["cohort"]["proposal"]["reason"] and detail["cohort"]["examples"][0]["text"].startswith("Why is 1/2")
+    assert detail["cohort"]["proposal"]["reason"]
+    # one affected student: no example is shown (it could point to a person), only that some exist
+    assert detail["cohort"]["examples"] == [] and detail["cohort"]["examples_hidden"] is True
     assert "anna" not in str(detail["cohort"]).lower()
 
     # ben's similar mistake points to the same node, not a second one; it counts once he confirms

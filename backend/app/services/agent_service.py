@@ -6,6 +6,7 @@ generate in the lecturer's style -> store as a draft for human review.
 
 import re
 from dataclasses import dataclass
+from typing import Literal
 
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -17,7 +18,7 @@ from app.services.embedding_service import tokenize
 from app.services.rag_service import Hit, retrieve
 
 # Rough manual effort a lecturer would spend, for the "time saved" display.
-MINUTES_SAVED = {"slide": 30, "exercise": 40, "faq": 10, "exam": 240, "tutorial": 60}
+MINUTES_SAVED = {"slide": 30, "slides": 60, "exercise": 40, "faq": 10, "exam": 240, "tutorial": 60}
 
 
 # --- structured outputs -------------------------------------------------------
@@ -109,7 +110,11 @@ async def build_context(db: AsyncSession, course: Course, cluster: Cluster | Non
                 await db.execute(
                     select(Chunk, Document)
                     .join(Document, Document.id == Chunk.document_id)
-                    .where(Chunk.document_id == cluster.document_id, Chunk.page == cluster.page, Document.in_knowledge_base.is_(True))
+                    .where(
+                        Chunk.document_id == cluster.document_id,
+                        Chunk.page == cluster.page,
+                        Document.in_knowledge_base.is_(True),
+                    )
                     .limit(1)
                 )
             ).first()
@@ -356,6 +361,127 @@ async def generate_material(
         content={**content, "engine": engine, "questions": ctx.questions[:10]},
         sources=sources,
         minutes_saved=MINUTES_SAVED.get(kind, 15),
+        created_by=created_by,
+    )
+    db.add(material)
+    await db.commit()
+    return material
+
+
+# --- clarification slides for a knowledge-map node (staff side panel of the map) ---------------------------
+
+
+class SequenceSlide(BaseModel):
+    purpose: Literal["misconception", "explanation", "example"] = Field(
+        description="misconception: what students get wrong and why it is tempting; explanation: the missing step; "
+        "example: a worked case in the lecture's notation"
+    )
+    title: str = Field(description="Slide title in the lecturer's style")
+    bullets: list[str] = Field(description="2-5 concise bullet points, lecture notation")
+    example: str = Field(description="A short worked example on this slide, or empty")
+    speaker_notes: str = Field(description="Notes for the lecturer for this slide")
+
+
+class SlidesDraft(BaseModel):
+    title: str = Field(description="A short title for the whole sequence")
+    builds_on: str = Field(description="The existing slide this sequence follows, e.g. 'Lecture 5, slide 9', or empty")
+    slides: list[SequenceSlide] = Field(
+        description="2 or 3 slides: misconception, explanation, then (optional) example"
+    )
+    source_refs: list[str] = Field(description="Refs of sources used, e.g. ['S1', 'S2']")
+
+
+def offline_slides(ctx: Context, node, coverage: dict | None) -> tuple[dict, list[dict]]:
+    """Three slides assembled from the node and the closest course lines."""
+    mistake = next((m.get("label", "") for m in node.misconceptions or [] if m.get("label")), "")
+    lines = [line for line, _ in _relevant_lines(ctx, 4)]
+    slides = [
+        {
+            "purpose": "misconception",
+            "title": f"A common mistake: {node.title}",
+            "bullets": [
+                b
+                for b in (
+                    mistake or f"Students get stuck on {node.title}.",
+                    "Why it seems plausible, and where it breaks",
+                )
+                if b
+            ],
+            "example": "",
+            "speaker_notes": "Name the mistake before explaining it.",
+        },
+        {
+            "purpose": "explanation",
+            "title": f"{node.title}: step by step",
+            "bullets": [node.description, *lines[:3]] if node.description else lines[:4] or [node.title],
+            "example": "",
+            "speaker_notes": (coverage or {}).get("missing", ""),
+        },
+    ]
+    content, _ = offline_slide(ctx)
+    if content.get("example"):
+        slides.append(
+            {
+                "purpose": "example",
+                "title": f"Example: {node.title}",
+                "bullets": [],
+                "example": content["example"],
+                "speaker_notes": "",
+            }
+        )
+    builds_on = next(
+        (p["label"] for p in (coverage or {}).get("passages", []) if p["level"] in ("direct", "brief")), ""
+    )
+    return {"title": f"Clarification: {node.title}", "builds_on": builds_on, "slides": slides}, [
+        h.source(f"S{i}") for i, h in enumerate(ctx.sources, 1)
+    ][:4]
+
+
+async def generate_node_slides(
+    db: AsyncSession, course: Course, node, *, coverage: dict | None, examples: list[str], created_by: int | None
+) -> Material:
+    """2-3 clarification slides for a map node, drafted for the lecturer's approval."""
+    mistake = "; ".join(m.get("label", "") for m in node.misconceptions or [] if m.get("label"))
+    ctx = await build_context(db, course, None, f"{node.title} {node.description or ''} {mistake}")
+    ctx.topic, ctx.questions = node.title, examples
+    found = (coverage or {}).get("passages", [])
+    existing = "\n".join(f"- [{p['level']}] {p['label']}: {p['excerpt']}" for p in found[:4])
+    content, sources, engine = await _draft(
+        ctx,
+        "slides",
+        "Create a short sequence of 2 or 3 slides that resolves exactly where students get stuck on this skill of "
+        "the course's knowledge map: slide 1 names the misconception (what students get wrong and why it is "
+        "tempting), slide 2 explains the missing step, slide 3 (optional) works one example in the lecture's "
+        "notation. Use only the course sources. If the material already covers part of it, build on that slide "
+        "(builds_on) instead of repeating it.\n"
+        f"SKILL: {node.title}\nDESCRIPTION: {node.description or '-'}\nTYPICAL MISTAKE: {mistake or '-'}\n"
+        + (f"WHAT THE MATERIAL ALREADY SAYS ({(coverage or {}).get('overall', '')}):\n{existing}\n" if existing else "")
+        + (f"WHAT IS MISSING: {coverage['missing']}\n" if coverage and coverage.get("missing") else "")
+        + (
+            "WHAT STUDENTS WROTE (anonymous):\n" + "\n".join(f"- {e[:200]}" for e in examples) + "\n"
+            if examples
+            else ""
+        )
+        + f"\nSOURCES:\n{ctx.source_block()}",
+        SlidesDraft,
+        lambda: offline_slides(ctx, node, coverage),
+        "high",
+    )
+    content["slides"] = [s for s in content.get("slides", []) if s.get("title")][:3]
+    material = Material(
+        course_id=course.id,
+        kind="slides",
+        title=(content.get("title") or f"Clarification: {node.title}")[:250],
+        content={
+            **content,
+            "engine": engine,
+            "node_id": node.id,
+            "node_title": node.title,
+            "coverage": (coverage or {}).get("overall"),
+            "questions": examples[:10],
+        },
+        sources=sources,
+        minutes_saved=MINUTES_SAVED["slides"],
         created_by=created_by,
     )
     db.add(material)

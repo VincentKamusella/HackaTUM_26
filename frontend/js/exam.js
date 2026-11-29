@@ -295,7 +295,7 @@ const Exam = {
         <div class="card">
           <div class="card-head"><h2 style="margin:0">${esc(m.title)}</h2>
             <span class="badge primary">${esc(KIND_NAMES[m.kind] || m.kind)}</span></div>
-          <div class="material-card">${renderMaterialBody(m, accent, { showSolution: m.kind !== "slide" })}
+          <div class="material-card">${renderMaterialBody(m, accent, { showSolution: !["slide", "slides"].includes(m.kind) })}
             ${(m.sources || []).length ? `<p class="small muted" style="margin-top:8px">Sources: ${sourceChips(m.sources)}</p>` : ""}</div>
         </div>`;
     } catch (e) { toast(e.message, "error"); }

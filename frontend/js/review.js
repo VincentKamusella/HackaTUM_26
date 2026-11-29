@@ -28,6 +28,15 @@ const Review = {
       <label>Bullet points (one per line)</label><textarea data-field="bullets" rows="6">${esc((c.bullets || []).join("\n"))}</textarea>
       <label>Example</label><textarea data-field="example" rows="2">${esc(c.example || "")}</textarea>
       <label>Speaker notes</label><textarea data-field="speaker_notes" rows="3">${esc(c.speaker_notes || "")}</textarea>`;
+    if (m.kind === "slides") return `
+      <label>Title of the sequence</label><input data-field="title" value="${esc(c.title || "")}">
+      ${(c.slides || []).map((s, i) => `<fieldset class="slide-edit" data-slide="${i}" data-purpose="${esc(s.purpose || "")}">
+        <legend>Slide ${i + 1} · ${esc(SLIDE_PURPOSE[s.purpose] || s.purpose || "")}</legend>
+        <label>Title</label><input data-s="title" value="${esc(s.title || "")}">
+        <label>Bullet points (one per line)</label><textarea data-s="bullets" rows="4">${esc((s.bullets || []).join("\n"))}</textarea>
+        <label>Example</label><textarea data-s="example" rows="2">${esc(s.example || "")}</textarea>
+        <label>Speaker notes</label><textarea data-s="speaker_notes" rows="2">${esc(s.speaker_notes || "")}</textarea>
+      </fieldset>`).join("")}`;
     if (m.kind === "exercise") return `
       <label>Title</label><input data-field="title" value="${esc(c.title)}">
       <label>Statement</label><textarea data-field="statement" rows="6">${esc(c.statement)}</textarea>
@@ -50,6 +59,12 @@ const Review = {
     });
     const hints = [...document.querySelectorAll("#kb-main [data-hint]")].map((el) => el.value);
     if (hints.length) content.hints = hints;
+    const slides = [...document.querySelectorAll("#kb-main [data-slide]")].map((fs) => {
+      const v = (k) => fs.querySelector(`[data-s="${k}"]`).value;
+      return { purpose: fs.dataset.purpose, title: v("title"), bullets: v("bullets").split("\n").map((t) => t.trim()).filter(Boolean),
+        example: v("example"), speaker_notes: v("speaker_notes") };
+    });
+    if (slides.length) content.slides = slides;
     return content;
   },
 
@@ -67,6 +82,7 @@ const Review = {
         · saves about ${m.minutes_saved} min</p>
       ${Knowledge.folderChips("material", m.id, m.status === "published")}
       <div class="${["exam", "tutorial"].includes(m.kind) ? "" : "grid grid-2"}" style="align-items:start">
+        ${m.kind === "slides" && m.content.node_title ? `<p class="small muted" style="grid-column:1/-1">Made for the knowledge-map node “${esc(m.content.node_title)}”${m.content.coverage ? ` (material: ${esc({ covered: "explained", partly: "partly covered", not_covered: "not explained", uncertain: "unclear" }[m.content.coverage] || m.content.coverage)})` : ""}.</p>` : ""}
         <div class="material-card">${renderMaterialBody(m, this.accent())}
           <p class="small muted" style="margin-top:8px">Sources: ${sourceChips(m.sources)}</p>
           ${(m.content.questions || []).length ? `<details class="small"><summary>Underlying questions and comments (${m.content.questions.length})</summary>
@@ -80,7 +96,7 @@ const Review = {
           <button class="btn ghost" data-act="reject">Reject</button>` : ""}
         ${m.status === "published" ? `<button class="btn secondary" data-act="unpublish">Unpublish</button>` : ""}
         ${m.status === "rejected" ? `<button class="btn secondary" data-act="publish">Publish anyway</button>` : ""}
-        ${["slide", "exercise", "faq", "exam", "tutorial"].includes(m.kind)
+        ${["slide", "slides", "exercise", "faq", "exam", "tutorial"].includes(m.kind)
           ? `<a class="btn secondary" href="${API_BASE}/materials/${m.id}/export.pptx?token=${getToken()}">Export as PPTX</a>` : ""}
         <button class="btn ghost" data-act="delete">Delete</button>
       </div>`;

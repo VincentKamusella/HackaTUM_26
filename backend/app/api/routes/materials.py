@@ -211,6 +211,7 @@ async def _notify_students(db, material: Material, lecturer: User) -> int:
     ).all()
     kind = {
         "slide": "a new explanatory slide",
+        "slides": "new clarification slides",
         "exercise": "a new exercise",
         "faq": "an FAQ entry",
         "exam": "a mock exam",

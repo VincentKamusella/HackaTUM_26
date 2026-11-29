@@ -1,6 +1,6 @@
 // Rendering of generated material (slides, exercises, FAQ), shared by lecturer and student pages.
 const BLOOM_NAMES = { remember: "Remember", understand: "Understand", apply: "Apply", analyze: "Analyse", evaluate: "Evaluate", create: "Create" };
-const KIND_NAMES = { slide: "Explanatory slide", exercise: "Exercise", faq: "FAQ", exam: "Mock exam", tutorial: "Tutorial sheet" };
+const KIND_NAMES = { slide: "Explanatory slide", slides: "Clarification slides", exercise: "Exercise", faq: "FAQ", exam: "Mock exam", tutorial: "Tutorial sheet" };
 
 function slidePreview(content, accent) {
   return `
@@ -11,8 +11,17 @@ function slidePreview(content, accent) {
     </div>`;
 }
 
+const SLIDE_PURPOSE = { misconception: "The misconception", explanation: "The missing step", example: "Worked example" };
+
 function renderMaterialBody(m, accent, { showSolution = true } = {}) {
   const c = m.content;
+  if (m.kind === "slides") { // a sequence of 2-3 slides made for a knowledge-map node
+    return `${c.builds_on ? `<p class="small muted">Follows ${esc(c.builds_on)}${c.node_title ? ` · for “${esc(c.node_title)}”` : ""}</p>` : ""}
+      ${(c.slides || []).map((s, i) => `<div class="slide-seq">
+        <div class="small muted">${i + 1} / ${c.slides.length} · ${esc(SLIDE_PURPOSE[s.purpose] || s.purpose || "")}</div>
+        ${slidePreview(s, accent)}
+        ${s.speaker_notes && showSolution ? `<details class="small"><summary>Speaker notes</summary>${md(s.speaker_notes)}</details>` : ""}</div>`).join("")}`;
+  }
   if (m.kind === "slide") {
     return slidePreview(c, accent) +
       (c.speaker_notes && showSolution ? `<details class="small"><summary>Speaker notes</summary>${md(c.speaker_notes)}</details>` : "");

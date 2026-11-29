@@ -438,3 +438,16 @@
 .mn-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--primary); animation: mn-blink 1.2s ease-in-out infinite; }
 @keyframes mn-blink { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .mn-dot { animation: none; } }
+
+/* knowledge map, staff: where the material explains a node, and clarification slides for it */
+.cov-list { list-style: none; padding: 0; margin: 8px 0 0; display: flex; flex-direction: column; gap: 10px; }
+.cov-p { padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.cov-p.direct { border-left: 3px solid var(--accent); }
+.cov-p.brief { border-left: 3px solid var(--warn); }
+.cov-excerpt { margin: 6px 0; padding: 6px 10px; border-left: 3px solid var(--border); background: var(--surface-2); border-radius: 0 6px 6px 0; font-size: 13px; }
+.cov-thumb { position: relative; display: block; width: 100%; padding: 0; margin: 6px 0; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; background: #fff; cursor: zoom-in; }
+.cov-thumb img { display: block; width: 100%; height: auto; }
+.cov-thumb i { position: absolute; background: rgba(255, 214, 10, .45); outline: 2px solid rgba(230, 160, 0, .8); border-radius: 2px; pointer-events: none; }
+.cov-made { margin: 6px 0 10px; padding-left: 18px; }
+.cov-made li { margin-bottom: 4px; }
+.warn-text { color: var(--warn); }

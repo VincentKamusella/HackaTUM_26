@@ -226,3 +226,39 @@ async def remove_node(node_id: int, user: CurrentUser, db: DB):
         return await map_builder.delete_node(db, course, node)
     except ValueError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
+
+# --- staff: is this node already explained in the material, and clarification slides for it -----------------
+
+
+async def _staff_node(db: DB, user: CurrentUser, node_id: int):
+    node = await db.get(ConceptNode, node_id)
+    if not node:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Node not found")
+    return node, await course_access(db, user, node.course_id, staff=True)
+
+
+@router.post("/concepts/{node_id}/coverage", dependencies=[rate_limit("node-coverage", 20)])
+async def check_coverage(node_id: int, user: CurrentUser, db: DB):
+    """Staff: judge where the knowledge base explains this node (direct / brief / related), with exact locations."""
+    from app.services import node_coverage
+
+    node, course = await _staff_node(db, user, node_id)
+    return await node_coverage.check(db, course, node)
+
+
+@router.post("/concepts/{node_id}/slides", status_code=201, dependencies=[rate_limit("generate", 10)])
+async def create_slides(node_id: int, user: CurrentUser, db: DB):
+    """Staff: a draft of 2-3 clarification slides for this node; students see it only once it is approved."""
+    from app.core.events import hub
+    from app.schemas import MaterialOut
+    from app.services import agent_service, node_coverage
+
+    node, course = await _staff_node(db, user, node_id)
+    coverage = await node_coverage.cached(db, course, node)
+    examples = await node_coverage.student_examples(db, node)
+    material = await agent_service.generate_node_slides(
+        db, course, node, coverage=coverage, examples=examples, created_by=user.id
+    )
+    await hub.broadcast(course.id, "material.updated", {"id": material.id}, staff_only=True)
+    return MaterialOut.model_validate(material)

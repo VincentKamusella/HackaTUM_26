@@ -78,6 +78,19 @@ def material_to_pptx(material: Material, course: Course, template: Document | No
             accent,
             from_template,
         )
+    elif material.kind == "slides":  # a sequence: misconception -> explanation -> example
+        for i, slide in enumerate(c.get("slides", [])):
+            lines = list(slide.get("bullets", []))
+            if slide.get("example"):
+                lines.append(f"Example: {slide['example']}")
+            notes = [slide.get("speaker_notes", "")]
+            if i == 0 and c.get("builds_on"):
+                notes.append(f"Follows {c['builds_on']}.")
+            if i == len(c.get("slides", [])) - 1:
+                notes.append(sources)
+            _add_slide(
+                prs, slide.get("title", material.title), lines, "\n\n".join(filter(None, notes)), accent, from_template
+            )
     elif material.kind == "exercise":
         _add_slide(
             prs, c.get("title", material.title), c.get("statement", "").splitlines(), sources, accent, from_template
