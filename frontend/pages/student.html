@@ -6,11 +6,11 @@
   <title>Delta</title>
   <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/css/style.css">
-  <link rel="stylesheet" href="/css/student.css?v=map3">
+  <link rel="stylesheet" href="/css/student.css?v=ink1">
   <link rel="stylesheet" href="/css/lecturer.css">
   <link rel="stylesheet" href="/vendor/katex/katex.min.css">
   <link rel="stylesheet" href="/css/delia.css">
-  <link rel="stylesheet" href="/css/tutor.css">
+  <link rel="stylesheet" href="/css/tutor.css?v=ink1">
 </head>
 <body class="app">
   <aside class="sidebar" id="sidebar"></aside>
@@ -24,6 +24,11 @@
     </header>
 
     <main class="content">
+      <!-- Home: one next step, where to continue, the source behind it, a quiet line of progress -->
+      <section class="view" id="view-home">
+        <div class="home" id="home-feed"></div>
+      </section>
+
       <!-- Tutor chat with slide side panel -->
       <section class="view" id="view-chat">
         <div class="tutor-app" id="tutor-app">
@@ -56,7 +61,8 @@
               <button type="button" class="tbtn tmain-open" id="tchat-new-head" aria-label="New chat" title="New chat">
                 <svg class="icon" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
               <div class="tmain-title" id="tchat-title" title="Double-click to rename">New chat</div>
-              <div class="segmented mode-switch" id="chat-mode" role="group" aria-label="Chatbot mode"></div>
+              <button type="button" class="tbtn ctx-toggle" id="ctx-toggle" aria-controls="tctx" aria-expanded="false" title="Sources and map context">
+                <svg class="icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg><span>Sources</span></button>
               <button type="button" class="tbtn" id="tchat-head-menu" aria-label="Chat options" title="Chat options">
                 <svg class="icon" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg></button>
               <button class="hidden" id="voice-mode" aria-hidden="true" tabindex="-1">Voice</button>
@@ -69,6 +75,11 @@
             <!-- setup a mode needs before its first turn (Study Pal: topic and depth), built from the mode list -->
             <form class="mode-setup hidden" id="mode-setup" aria-label="Start Study Pal"></form>
             <datalist id="topic-list"></datalist>
+            <div class="composer-bar">
+              <div class="segmented mode-switch" id="chat-mode" role="group" aria-label="Chatbot mode"></div>
+              <span class="spacer"></span>
+              <span id="agent-line" class="agent-line" aria-live="polite"></span>
+            </div>
             <form id="chat-form" class="composer">
               <input type="file" id="chat-file" accept="image/jpeg,image/png,image/webp,image/gif,application/pdf" multiple hidden>
               <button type="button" class="btn secondary icon-only" id="chat-attach" title="Attach photos or PDFs" aria-label="Attach photos or PDFs"><svg class="icon" viewBox="0 0 24 24"><path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg></button>
@@ -78,6 +89,16 @@
               <button type="button" class="btn ghost hidden" id="chat-end" title="End this Study Pal round and see your summary">End</button>
             </form>
           </section>
+          <!-- supporting panel: the sources, check and map context behind the selected answer -->
+          <aside class="tctx" id="tctx" aria-label="Sources and map context">
+            <div class="tctx-head">
+              <span class="eyebrow">Context</span>
+              <span class="tctx-for small muted" id="tctx-for"></span>
+              <button type="button" class="tbtn" id="tctx-close" aria-label="Close the context panel" title="Close">
+                <svg class="icon" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+            </div>
+            <div class="tctx-body" id="tctx-body"></div>
+          </aside>
         </div>
       </section>
 
@@ -100,6 +121,7 @@
           </div>
           <div class="om-bar om-bar-right">
             <div id="cmap-legend" class="row"></div>
+            <button class="btn ghost small" id="cmap-listbtn" aria-pressed="false" aria-controls="cmap-list">List view</button>
             <button class="btn small hidden" id="cmap-jump">Jump to my gap</button>
           </div>
           <div class="om-zoom" id="cmap-zoom">
@@ -116,6 +138,7 @@
           <p class="om-empty" id="cmap-empty"></p>
           <p class="om-hint small muted">Click a topic to open it · scroll to move · pinch to zoom</p>
           <svg class="om-svg" id="cmap" role="img" aria-label="Knowledge map: exam topics, concepts and skills, connected"></svg>
+          <div class="om-list hidden" id="cmap-list"></div>
           <aside class="om-drawer" id="cmap-detail" aria-label="Details"></aside>
         </div>
       </section>
@@ -188,12 +211,13 @@
   <script src="/js/slides.js"></script>
   <script src="/js/delia.js"></script>
   <script src="/js/tutor-chats.js?v=1"></script>
-  <script src="/js/tutor.js?v=chats4"></script>
+  <script src="/js/tutor.js?v=ink1"></script>
   <script src="/js/folders.js?v=1"></script>
-  <script src="/js/exam.js?v=folders1"></script>
-  <script src="/js/conceptmap.js?v=staff1"></script>
+  <script src="/js/exam.js?v=ink1"></script>
+  <script src="/js/conceptmap.js?v=ink1"></script>
   <script src="/js/board.js"></script>
   <script src="/js/notifications.js"></script>
-  <script src="/js/student.js?v=map1"></script>
+  <script src="/js/home.js?v=ink1"></script>
+  <script src="/js/student.js?v=ink1"></script>
 </body>
 </html>

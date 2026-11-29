@@ -3,7 +3,8 @@
 // the side panel (explanation from the course material, why the agent thinks it is missing, self-assessment).
 // Staff get the same map with the class on it: share of students stuck per node, nodes the analysing agent
 // proposed, the draft built from the knowledge base, and the tools to edit, confirm and publish.
-const CM_STATE = { gap: "Gap", affected: "Gap further down", mastered: "Mastered", unknown: "Not tested yet" };
+// learning signals, never judgements (StatusPill vocabulary in ui.js)
+const CM_STATE = { gap: "Needs another look", practising: "Practising", affected: "Gap further down", mastered: "Understood", unknown: "Not explored yet" };
 const CM_KIND = { topic: "Exam topic", concept: "Concept", atom: "Atomic skill" };
 const CM_RATING = { not_yet: "Not yet", partly: "Partly", got_it: "Got it" };
 // Text with formulas (Q_net, ∮ dU, c₁²/2): subscripts, fractions and Greek via KaTeX; plain escaping as fallback.
@@ -103,6 +104,12 @@ const ConceptMap = {
       if (b) { if (b.dataset.go === "root") this.reset(); else this.open(Number(b.dataset.go)); }
     });
     document.getElementById("cmap-jump").addEventListener("click", () => this.jumpToGap());
+    document.getElementById("cmap-listbtn")?.addEventListener("click", () => this.setList(!this.listMode));
+    document.getElementById("cmap-list")?.addEventListener("click", (ev) => {
+      const b = ev.target.closest("[data-list-open]");
+      if (b) this.open(Number(b.dataset.listOpen));
+    });
+    try { this.listMode = localStorage.getItem("cmap.list") === "1"; } catch { this.listMode = false; }
     document.getElementById("cmap-staff")?.addEventListener("click", (ev) => this.onStaffBar(ev));
     document.getElementById("cmap-detail").addEventListener("click", (ev) => this.onDetailClick(ev));
     document.getElementById("cmap-detail").addEventListener("submit", (ev) => this.onSubmit(ev));
@@ -190,6 +197,11 @@ const ConceptMap = {
     this.selected = id;
     this.proving = false;
     this.paint();
+    document.querySelectorAll("#cmap-list [data-list-open]").forEach((b) => {
+      const on = Number(b.dataset.listOpen) === id;
+      b.classList.toggle("current", on);
+      b.setAttribute("aria-current", String(on));
+    });
     this.keepVisible(id);
     this.persist();
     const drawer = document.getElementById("cmap-detail");
@@ -282,14 +294,16 @@ const ConceptMap = {
       return fold + (n.students_below ? `${n.students_below} of ${N} stuck here or below` : "no gaps");
     }
     const p = n.progress;
-    if (n.state === "gap") return fold + "Gap – start here";
-    if (n.state === "affected") return fold + `${plural(p.gaps, "gap")} below`;
-    if (n.state === "mastered") return fold + "Mastered";
-    return n.kind === "atom" ? "" : fold + `${p.mastered}/${p.total} mastered`;
+    const tone = this.tone(n);
+    if (tone === "practising") return fold + "Practising";
+    if (tone === "gap") return fold + "Needs another look – start here";
+    if (tone === "affected") return fold + `${plural(p.gaps, "place")} to look at below`;
+    if (tone === "mastered") return fold + "Understood";
+    return n.kind === "atom" ? "Not explored yet" : fold + `${p.mastered}/${p.total} understood`;
   },
 
   tone(n) {
-    if (!this.staff) return n.state;
+    if (!this.staff) return n.state === "gap" && ["partly", "got_it"].includes(n.self_rating) ? "practising" : n.state;
     return n.students_with_gap ? "gap" : n.students_below ? "affected" : "unknown";
   },
 
@@ -426,6 +440,54 @@ const ConceptMap = {
     this.paint();
     this.renderLegend();
     this.renderCrumbs();
+    this.renderList();
+  },
+
+  // --- accessible alternative: the same map as a nested list (keyboard and screen readers) --------------
+  setList(on) {
+    this.listMode = on;
+    try { localStorage.setItem("cmap.list", on ? "1" : "0"); } catch { /* not remembered */ }
+    this.renderList();
+    if (on) document.querySelector("#cmap-list summary, #cmap-list button")?.focus();
+  },
+
+  listPill(n) {
+    if (this.staff) {
+      const N = this.data.course.students;
+      if (n.draft) return statusPill("draft");
+      if (n.students_with_gap) return statusPill("gap", `${n.students_with_gap} of ${N} need another look`);
+      if (n.students_below) return statusPill("possible", `${n.students_below} stuck below`);
+      return "";
+    }
+    const t = this.tone(n);
+    return statusPill({ gap: "gap", practising: "practising", affected: "possible", mastered: "understood", unknown: "unexplored" }[t] || "unexplored", CM_STATE[t]);
+  },
+
+  renderList() {
+    const box = document.getElementById("cmap-list");
+    const btn = document.getElementById("cmap-listbtn");
+    if (!box || !this.data) return;
+    const on = Boolean(this.listMode);
+    box.classList.toggle("hidden", !on);
+    document.getElementById("cmap-wrap").classList.toggle("om-listing", on);
+    if (btn) { btn.setAttribute("aria-pressed", String(on)); btn.innerHTML = on ? `${icon("map")}Map view` : `${icon("list")}List view`; }
+    if (!on) return;
+    const bar = document.querySelector("#cmap-wrap .om-bar-top");
+    box.style.top = `${Math.max(64, bar ? bar.offsetTop + bar.offsetHeight + 12 : 64)}px`;
+    const item = (id, seen, depth) => {
+      const n = this.byId[id];
+      if (!n || depth > 6) return "";
+      const kids = seen.has(id) ? [] : this.children[id].filter((c) => this.byId[c]);
+      const label = `<button class="om-li-btn ${this.selected === id ? "current" : ""}" data-list-open="${id}" aria-current="${this.selected === id}">
+          <span class="om-li-kind">${esc(CM_KIND[n.kind] || "")}</span><span class="om-li-title">${cmFmt(n.title)}</span></button>${this.listPill(n)}`;
+      if (!kids.length) return `<li class="om-li">${label}</li>`;
+      const next = new Set(seen).add(id);
+      const open = depth === 0 ? this.expanded.has(id) || this.data.roots.length < 4 : this.lineage(this.selected || -1)?.has(id);
+      return `<li class="om-li"><details ${open ? "open" : ""}><summary>${label}<span class="om-li-count small muted">${plural(kids.length, "building block")}</span></summary>
+        <ul>${kids.map((c) => item(c, next, depth + 1)).join("")}</ul></details></li>`;
+    };
+    box.innerHTML = `<p class="small muted om-list-intro">The knowledge map as a list: exam topics, then what they build on. Open a topic to see its building blocks; choose a name for details.</p>
+      <ul class="om-tree" aria-label="Knowledge map as a list">${this.data.roots.map((r) => item(r, new Set(), 0)).join("")}</ul>`;
   },
 
   wrap(text, max) {
@@ -538,8 +600,8 @@ const ConceptMap = {
       ? `<span class="small muted">${plural(c.students, "student")} · ${c.students_stuck} with at least one gap</span>
          <span class="cm-legend state-gap"><i></i>Stuck here</span><span class="cm-legend state-affected"><i></i>Stuck below</span>
          <span class="cm-legend is-proposed"><i></i>New from students</span>${c.drafts ? `<span class="cm-legend is-draft"><i></i>Draft</span>` : ""}`
-      : `<span class="small muted">${c.mastered} of ${c.total} mastered</span>` +
-        ["gap", "affected", "mastered"].map((s) => `<span class="cm-legend state-${s}"><i></i>${CM_STATE[s]}</span>`).join("");
+      : `<span class="small muted">${c.mastered} of ${c.total} understood</span>` +
+        ["gap", "practising", "mastered", "unknown"].map((s) => `<span class="cm-legend state-${s}"><i></i>${CM_STATE[s]}</span>`).join("");
   },
 
   jumpToGap() {
@@ -567,7 +629,7 @@ const ConceptMap = {
         <button class="btn ghost icon-only small" data-close aria-label="Close">${icon("close")}</button></div>
       <h3 style="margin:4px 0 8px">${esc(d.title)}</h3>
       <div class="row om-status">
-        ${agent ? `<span class="pill cm-pill state-${agent}">Agent: ${CM_STATE[agent]}</span>` : ""}
+        ${agent ? statusPill({ gap: "gap", practising: "practising", affected: "possible", mastered: "understood", unknown: "unexplored" }[this.tone(d)] || "unexplored", CM_STATE[this.tone(d)]) : ""}
         ${d.self_rating ? `<span class="pill om-self">You: ${CM_RATING[d.self_rating]}</span>` : ""}
       </div>
 
@@ -611,7 +673,7 @@ const ConceptMap = {
       </section>`}
 
       <div class="row om-foot">
-        <button class="btn soft small" data-explain="${esc(d.title)}">✦ Explain this with the tutor</button>
+        <button class="btn secondary small" data-explain="${esc(d.title)}">${icon("chat")}Explain this with Delia</button>
       </div>
       ${others.length ? `<div class="small muted" style="margin-top:8px">Also needed for ${others.map((p) => `<button class="link" data-go="${p.id}">${esc(p.title)}</button>`).join(", ")}</div>` : ""}`;
   },
@@ -695,7 +757,7 @@ const ConceptMap = {
     if (!this.staff) return;
     const c = this.data.course;
     el.innerHTML = `
-      <button class="btn small" data-staff="build">✦ Build from knowledge base</button>
+      <button class="btn small" data-staff="build">Build from knowledge base</button>
       <button class="btn secondary small" data-staff="topic">+ Exam topic</button>
       ${c.proposals ? `<button class="btn soft small" data-staff="proposals">Review new nodes (${c.proposals})</button>` : ""}
       ${c.drafts ? `<span class="om-sep"></span><span class="small muted">Draft: ${plural(c.drafts, "node")}</span>

@@ -26,9 +26,12 @@ const Tutor = {
       this.listening(input.value.trim().length > 0);
     });
     input.addEventListener("blur", () => this.listening(false));
+    input.addEventListener("focus", () => { if (this.mode === "tutor" && !this.busy && !this.openCheck) this.setAgent("idle"); });
     document.getElementById("chat").addEventListener("click", (ev) => this.onClick(ev));
     this.setupFiles();
     this.setupModes();
+    this.setupContext();
+    this.setAgent("idle");
 
     // chat list (tutor-chats.js): new, collapse; everything else lives in ChatList
     for (const id of ["tchat-new", "tchat-new-top", "tchat-new-head"]) {
@@ -104,6 +107,8 @@ const Tutor = {
     if (session !== this.session) return; // the student switched chats meanwhile
     const chat = document.getElementById("chat");
     chat.innerHTML = history.length ? "" : this.welcomeHtml();
+    this.ctxEl = null;
+    this.renderContext();
     let lastQuestion = "";
     history.forEach((m) => {
       if (m.role === "user") lastQuestion = m.content;
@@ -171,6 +176,7 @@ const Tutor = {
     const welcome = document.querySelector("#chat .welcome");
     if (welcome) welcome.outerHTML = this.welcomeHtml();
     this.renderSetup();
+    if (!this.busy) this.setAgent(pal ? "listen" : "idle", pal ? (this.palActive ? "Study Pal is listening: keep explaining." : "Pick a topic, then explain it in your own words.") : undefined);
   },
 
   renderSetup() {
@@ -233,6 +239,7 @@ const Tutor = {
     const pending = this.render({ role: "assistant", content: "", sources: [], meta: {} });
     pending.innerHTML = `<span class="typing"><i></i><i></i><i></i></span> <span class="muted small">Study Pal is thinking about your explanation…</span>`;
     this.avatar(pending, "think");
+    this.setAgent("think", "Thinking about your explanation…");
     try {
       const reply = await api(`/courses/${this.courseId}/tutor/ask`, {
         method: "POST", body: { question: explanation, session: this.session, mode: "study_pal" },
@@ -243,6 +250,7 @@ const Tutor = {
         asked.insertAdjacentHTML("beforeend", this.toolsHtml("user"));
       }
       this.render(reply);
+      this.setAgent("listen", "Study Pal is listening: keep explaining.");
       ChatList.load().then(() => this.refreshTitle()).catch(() => {});
       if (reply.meta.state === "wrap_up") await this.endPal();
       return reply;
@@ -301,10 +309,10 @@ const Tutor = {
       const v = meta.verification;
       const badges = [
         meta.homework_mode ? `<span class="badge warn">Homework mode: hints only</span>` : "",
-        meta.research_used ? `<span class="badge primary" title="Deeper explanation prepared by the research agent – only from the lecture">✦ Research note</span>` : "",
-        meta.focus ? `<span class="badge warn" title="${esc(meta.focus)}">📌 Your focus topic</span>` : "",
+        meta.research_used ? `<span class="badge primary" title="Deeper explanation prepared by the research agent – only from the lecture">Research note</span>` : "",
+        meta.focus ? `<span class="badge warn" title="${esc(meta.focus)}">Your focus topic</span>` : "",
         this.verifyBadge(meta),
-        meta.covered === false && meta.engine === "llm" ? `<span class="badge" title="The uploaded course material does not cover this. Delia explained it from general knowledge: it may not be exam-relevant, and the lecture may use other notation.">Not from your course material</span>` : "",
+        meta.covered === false && meta.engine === "llm" ? `<span class="status caution" title="The uploaded course material does not cover this. Delia explained it from general knowledge: it may not be exam-relevant, and the lecture may use other notation.">${icon("help")}Not from your course material</span>` : "",
         meta.engine === "offline" ? `<span class="badge" title="No API key: answer assembled directly from the slides">Offline</span>` : "",
         meta.attachments_read === false ? `<span class="badge warn" title="Photos can only be read with Claude; PDFs through their text">Attachment not read</span>` : "",
       ].join("");
@@ -312,24 +320,26 @@ const Tutor = {
       const answered = covered || meta.engine === "llm"; // with a model every question gets a real answer
       const actions = answered && question && !meta.homework_mode ? `
         <div class="actions">
-          ${meta.style !== "deeper" ? `<button class="btn soft" data-again="deeper" title="Detailed explanation from the research agent">✦ Go deeper</button>` : ""}
+          ${meta.style !== "deeper" ? `<button class="btn secondary" data-again="deeper" title="Detailed explanation from the research agent">Go deeper</button>` : ""}
           ${meta.style !== "simple" ? `<button class="btn secondary" data-again="simple">Simpler</button>` : ""}
           ${meta.style !== "example" ? `<button class="btn secondary" data-again="example">Show an example</button>` : ""}
-          ${meta.topic && this.modeInfo("study_pal") ? `<button class="btn soft" data-handoff="${esc(meta.topic)}" title="Test your understanding: explain it to Study Pal">🎓 Explain it back</button>` : ""}
-          ${typeof Voice !== "undefined" && Voice.canSpeak ? `<button class="btn ghost" data-speak title="Read aloud">🔊</button>` : ""}
+          ${meta.topic && this.modeInfo("study_pal") ? `<button class="btn secondary" data-handoff="${esc(meta.topic)}" title="Test your understanding: explain it to Study Pal">Explain it back</button>` : ""}
+          ${typeof Voice !== "undefined" && Voice.canSpeak ? `<button class="btn ghost" data-speak title="Read aloud" aria-label="Read aloud">Read aloud</button>` : ""}
         </div>` : "";
       const forward = !covered && question
-        ? `<div class="actions"><button class="btn soft" data-forward="${esc(question)}">🔒 Ask the teaching team privately</button></div>` : "";
+        ? `<div class="actions"><button class="btn secondary" data-forward="${esc(question)}">${icon("lock")}Ask the teaching team privately</button></div>` : "";
       el.innerHTML = `${md(m.content)}<div class="meta">${sourceChips(m.sources)}${badges}</div>${this.mapNoteHtml(meta.map_note, meta.map_note_pending)}${actions}${forward}${m.id ? this.toolsHtml("assistant", meta.feedback) : ""}`;
       if (m.id && meta.map_note_pending) this.awaitMapNote(m.id);
       if (m.id && meta.verification_pending) this.awaitVerification(m.id);
       el.dataset.text = m.content;
       el.dataset.question = question;
+      el._m = m;
       // Delia's face follows the answer: unsure when the material does not cover it, explaining on follow-ups
       this.avatar(el, !answered ? "unsure" : ["deeper", "example", "simple"].includes(meta.style) ? "explain" : "idle");
     }
     chat.appendChild(el);
     if (m.role === "assistant" && m.id && m.meta?.gap_check) this.showCheck(el, m.id, m.meta.gap_check);
+    if (m.role === "assistant" && m.id) this.selectContext(el, { quiet: true });
     chat.scrollTop = chat.scrollHeight;
     // only the newest answer can be regenerated
     chat.querySelectorAll("[data-regen]").forEach((b, i, all) => { b.hidden = i < all.length - 1; });
@@ -386,6 +396,7 @@ const Tutor = {
         el.insertAdjacentHTML("beforeend", `<div class="partial"></div>`);
         body = el.querySelector(":scope > .partial");
         this.avatar(el, "explain");
+        this.setAgent("explain", "Writing the answer from your slides…");
       }
       body.innerHTML = md(el._partial);
       const chat = document.getElementById("chat");
@@ -396,14 +407,14 @@ const Tutor = {
   // --- the answer check runs after the answer is shown --------------------------------------------------------
   verifyBadge(meta) {
     if (meta.verification_pending) {
-      return `<span class="badge checking" data-verify title="A second agent is checking the cited statements against the slides">Checking…</span>`;
+      return `<span class="status neutral checking" data-verify title="A second agent is checking the cited statements against the slides">${icon("refresh")}Checking against the slides…</span>`;
     }
     const v = meta.verification;
     if (!v) return "";
     const corrected = meta.corrected_after_check ? " · corrected" : "";
     return v.supported
-      ? `<span class="badge success" data-verify title="A second agent checked the answer against the sources">✓ Verified</span>`
-      : `<span class="badge warn" data-verify title="${esc((v.unsupported_claims || []).join("; "))}">Partly unverified${corrected}</span>`;
+      ? `<span class="status resolved" data-verify title="A second agent checked the answer against the sources">${icon("check")}Checked against the slides</span>`
+      : `<span class="status caution" data-verify title="${esc((v.unsupported_claims || []).join("; "))}">${icon("help")}Partly unverified${corrected}</span>`;
   },
 
   awaitVerification(id, tries = 0) {
@@ -427,11 +438,15 @@ const Tutor = {
     if (corrected || message.meta.corrected_after_check) {
       const fresh = this.render(message, el.dataset.question || ""); // re-render with the corrected text, in place
       el.replaceWith(fresh);
+      this.selectContext(fresh, { quiet: true });
       return;
     }
     const badge = el.querySelector("[data-verify]");
     const html = this.verifyBadge(message.meta);
     if (badge) badge.outerHTML = html || "";
+    el._m = { ...(el._m || {}), ...message };
+    if (this.ctxEl === el) this.renderContext();
+    if (el === this.lastAnswer() && !this.openCheck && !this.busy) this.agentAfter(message);
   },
 
   // --- Delia's check question: a suspected gap is tested before anything is filed -------------------------------
@@ -442,7 +457,7 @@ const Tutor = {
     const fmt = (t) => (typeof cmFmt === "function" ? cmFmt(t) : esc(t));
     return `<div class="delia-check ${open ? "open" : "done"}" data-check-for="${id}" role="note" aria-label="Delia's check question">
       <div class="dc-av">${this.hasDelia() ? Delia.svg(open ? "listen" : "idle", { still: !open, label: "Delia" }) : ""}</div>
-      <div class="dc-bubble"><div class="dc-label">Quick check${done ? ` · ${done}` : ""}</div>
+      <div class="dc-bubble"><div class="dc-label">${open ? "Want to check one part of this idea?" : `Quick check${done ? ` · ${done}` : ""}`}</div>
         <div class="dc-q">${fmt(check.question)}</div>
         ${open ? `<div class="dc-foot small muted">Just answer in the chat. <button type="button" class="linklike" data-check-skip="${id}">Skip</button></div>` : ""}
       </div></div>`;
@@ -452,12 +467,15 @@ const Tutor = {
     document.querySelector(`#chat [data-check-for="${id}"]`)?.remove();
     msgEl.insertAdjacentHTML("afterend", this.checkHtml(id, check));
     this.setCheckOpen(check.status === "asked" ? id : null);
+    if (check.status === "asked" && msgEl === this.lastAnswer()) this.setAgent("found", "One quick question about a part of this idea.");
+    if (this.ctxEl === msgEl) this.renderContext();
     const chat = document.getElementById("chat");
     if (chat.scrollHeight - chat.scrollTop - chat.clientHeight < 260) chat.scrollTop = chat.scrollHeight;
   },
 
   setCheckOpen(id) {
     this.openCheck = id;
+    if (this.ctxEl) this.renderContext();
     const input = document.getElementById("chat-input");
     if (this.mode !== "tutor") return;
     input.placeholder = id ? "Answer Delia's question (or ask something else)…" : (this.modeInfo("tutor")?.placeholder || "Ask Delia anything about the lecture…");
@@ -478,6 +496,7 @@ const Tutor = {
     try {
       await api(`/courses/${this.courseId}/tutor/messages/${id}/gap-check`, { method: "POST", body: { action: "skip" } });
       this.closeCheck("skipped");
+      this.setAgent("idle", "Okay, skipped. Nothing is noted.");
     } catch (e) { toast(e.message, "error"); }
   },
 
@@ -491,10 +510,13 @@ const Tutor = {
     if (m.id) el.dataset.id = m.id;
     const mark = { correct: "✓", partly: "◐", wrong: "✗" }[fb.verdict] || "";
     const actions = fb.verdict === "wrong" && meta.topic && this.modeInfo("study_pal")
-      ? `<div class="actions"><button class="btn soft" data-handoff="${esc(meta.topic)}" title="Work through it by explaining it to Study Pal">🎓 Explain it back</button></div>` : "";
-    el.innerHTML = `<div class="dc-label">Quick check ${mark}</div>${md(m.content)}${this.mapNoteHtml(meta.map_note, false)}${actions}`;
+      ? `<div class="actions"><button class="btn secondary" data-handoff="${esc(meta.topic)}" title="Work through it by explaining it to Study Pal">Explain it back</button></div>` : "";
+    const pill = { correct: statusPill("understood", "That holds"), partly: statusPill("practising", "Almost"), wrong: statusPill("gap", "Worth another look") }[fb.verdict] || "";
+    el.innerHTML = `<div class="dc-label">Quick check <span class="sr-only">${mark}</span></div><div class="dc-verdict">${pill}</div>${md(m.content)}${this.mapNoteHtml(meta.map_note, false)}${actions}`;
     el.dataset.text = m.content;
-    this.avatar(el, fb.verdict === "correct" ? "done" : fb.verdict === "wrong" ? "found" : "explain");
+    this.avatar(el, fb.verdict === "correct" ? "done" : fb.verdict === "wrong" ? "explain" : "explain");
+    this.setAgent(fb.verdict === "correct" ? "done" : "explain",
+      fb.verdict === "correct" ? "Gap closed: that part holds." : fb.verdict === "partly" ? "Almost there: one more look at the missing step." : "Here is the idea again, on your example.");
     chat.appendChild(el);
     chat.scrollTop = chat.scrollHeight;
     return el;
@@ -539,6 +561,8 @@ const Tutor = {
     if (old) old.outerHTML = html;
     else if (html) (msg.querySelector(".meta") || msg).insertAdjacentHTML("afterend", html);
     if (note) document.getElementById("chat").scrollTop += 80;
+    if (msg._m) msg._m = { ...msg._m, meta: { ...msg._m.meta, map_note: note, map_note_pending: false, gap_check: check || msg._m.meta.gap_check } };
+    if (this.ctxEl === msg) this.renderContext();
   },
 
   awaitMapNote(id, tries = 0) {
@@ -639,6 +663,8 @@ const Tutor = {
 
   onClick(ev) {
     if (ev.target.closest("[data-note]")) { this.noteTool(ev); return; }
+    const answer = ev.target.closest(".msg.assistant[data-id]");
+    if (answer && !ev.target.closest("button, a, input, textarea")) { this.selectContext(answer, { open: true }); return; }
     const skip = ev.target.closest("[data-check-skip]");
     if (skip) { this.skipCheck(Number(skip.dataset.checkSkip)); return; }
     if (ev.target.closest(".mtool")) { this.messageTool(ev); return; }
@@ -673,10 +699,12 @@ const Tutor = {
       localFiles: files.map((f) => ({ name: f.name, type: f.type, url: f.url })),
     });
     const pending = this.render({ role: "assistant", content: "", sources: [], meta: {} });
-    pending.innerHTML = `<span class="typing"><i></i><i></i><i></i></span> <span class="muted small">${
-      style === "deeper" ? "The research agent is preparing a deeper explanation…"
-        : this.openCheck ? "Delia is reading your answer…" : "Delia is searching the course material…"}</span>`;
+    const doing = style === "deeper" ? "The research agent is preparing a deeper explanation…"
+      : this.openCheck ? "Reading your answer to the check question…" : "Searching your course material…";
+    pending.innerHTML = `<span class="typing"><i></i><i></i><i></i></span> <span class="muted small">${doing}</span>`;
     this.avatar(pending, "think");
+    this.busy = true;
+    this.setAgent("think", doing);
     try {
       let reply;
       if (files.length) {
@@ -694,7 +722,9 @@ const Tutor = {
         asked.dataset.id = reply.meta.question_id;
         asked.insertAdjacentHTML("beforeend", this.toolsHtml("user"));
       }
+      this.busy = false;
       this.render(reply, question);
+      if (!reply.meta?.check_feedback && !this.openCheck) this.agentAfter(reply);
       // a new chat gets its title from the first question; the list moves it to the top
       const folder = this.pendingFolder;
       this.pendingFolder = null;
@@ -703,6 +733,8 @@ const Tutor = {
       return reply;
     } catch (e) {
       pending.remove();
+      this.busy = false;
+      this.setAgent("unsure", "That did not work. Try again.");
       toast(e.message, "error");
       return null;
     }
@@ -778,6 +810,149 @@ const Tutor = {
     return link ? `<a class="msg-file" href="${esc(url)}" target="_blank" rel="noopener" title="${esc(f.name)}">${body}</a>` : `<span class="msg-file">${body}</span>`;
   },
 
+  // --- agent state: Delia plus one plain line of what is really happening (composer bar) -------------------------
+  AGENT_TEXT: {
+    idle: "Ready when you are.",
+    listen: "Reading along…",
+    think: "Searching your course material…",
+    explain: "Explaining…",
+    found: "Found a possible issue: one quick question.",
+    done: "Gap closed.",
+    unsure: "Not sure: check the sources or ask the teaching team.",
+  },
+
+  setAgent(state, text) {
+    const el = document.getElementById("agent-line");
+    if (!el) return;
+    const line = text || this.AGENT_TEXT[state] || "";
+    if (el.dataset.state === state && el.dataset.text === line) return;
+    el.dataset.state = state;
+    el.dataset.text = line;
+    el.innerHTML = agentState(state, line, { still: state === "idle" });
+  },
+
+  // after an answer: what the agents did with it
+  agentAfter(m) {
+    const meta = m.meta || {};
+    if (meta.covered === false) return this.setAgent("unsure", meta.engine === "llm" ? "Not in your course material: answered from general knowledge." : "Not in your course material.");
+    if (meta.verification_pending) return this.setAgent("think", "A second agent is checking the answer against the slides…");
+    if (meta.verification && !meta.verification.supported) return this.setAgent("unsure", "Part of this could not be checked against the slides.");
+    if (meta.verification) return this.setAgent("idle", "Checked against your slides.");
+    this.setAgent("idle");
+  },
+
+  lastAnswer() {
+    const all = document.querySelectorAll("#chat .msg.assistant[data-id]");
+    return all[all.length - 1] || null;
+  },
+
+  // --- supporting panel: sources, answer check, related concept, possible gap ------------------------------------
+  setupContext() {
+    const app = document.getElementById("tutor-app");
+    const pref = this.pref("tutor.ctx");
+    this.ctxWanted = pref === null ? window.matchMedia("(min-width: 1360px)").matches : pref === "1";
+    document.getElementById("ctx-toggle").addEventListener("click", () => this.toggleContext());
+    document.getElementById("tctx-close").addEventListener("click", () => this.toggleContext(false));
+    document.getElementById("tctx").addEventListener("click", (ev) => this.onContextClick(ev));
+    document.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape" && app.classList.contains("ctx-open") && !Slides.isOpen() && window.matchMedia("(max-width: 1279px)").matches) this.toggleContext(false);
+    });
+    this.applyContext();
+  },
+
+  toggleContext(on) {
+    this.ctxWanted = on === undefined ? !this.ctxWanted : on;
+    this.pref("tutor.ctx", this.ctxWanted ? "1" : "0");
+    this.applyContext();
+    if (this.ctxWanted) document.getElementById("tctx-close").focus();
+    else document.getElementById("ctx-toggle").focus();
+  },
+
+  applyContext() {
+    const open = Boolean(this.ctxWanted);
+    document.getElementById("tutor-app").classList.toggle("ctx-open", open);
+    const t = document.getElementById("ctx-toggle");
+    t.setAttribute("aria-expanded", String(open));
+    t.classList.toggle("on", open);
+  },
+
+  selectContext(el, { quiet = false, open = false } = {}) {
+    document.querySelectorAll("#chat .msg.ctx-selected").forEach((x) => x.classList.remove("ctx-selected"));
+    this.ctxEl = el;
+    el.classList.add("ctx-selected");
+    this.renderContext();
+    if (open && !this.ctxWanted) this.toggleContext(true);
+    if (!quiet) el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  },
+
+  renderContext() {
+    const body = document.getElementById("tctx-body");
+    const forEl = document.getElementById("tctx-for");
+    const dot = document.getElementById("ctx-toggle");
+    const el = this.ctxEl && this.ctxEl.isConnected ? this.ctxEl : null;
+    const m = el?._m;
+    if (!m) {
+      forEl.textContent = "";
+      dot.dataset.count = "";
+      body.innerHTML = emptyState("Sources appear here", "Ask a question: the slides behind Delia's answer, the answer check and your map context show up here.");
+      return;
+    }
+    const meta = m.meta || {};
+    const latest = el === this.lastAnswer();
+    forEl.textContent = latest ? "Latest answer" : "Selected answer";
+    const token = encodeURIComponent(getToken() || "");
+    const sources = m.sources || [];
+    dot.dataset.count = sources.length || "";
+    const first = sources[0];
+    const thumb = first ? `<button type="button" class="tctx-thumb" data-doc="${first.document_id}" data-page="${first.page}" title="Open ${esc(first.label)}">
+        <img loading="lazy" alt="${esc(first.heading || first.label)}" src="${API_BASE}/documents/${first.document_id}/pages/${first.page}.png?token=${token}" onerror="this.parentElement.remove()"></button>` : "";
+    const srcHtml = sources.length
+      ? thumb + sources.map((s) => evidenceRow({ label: s.heading || s.label, loc: s.label, excerpt: (s.snippet || "").slice(0, 220), doc: s.document_id, page: s.page })).join("")
+      : meta.covered === false
+        ? `<p class="small">${statusPill("uncertain", "Not in your course material")}</p><p class="small muted">Delia answered from general knowledge. It may not be exam-relevant, and your lecture may use other notation.</p>
+           ${el.dataset.question ? `<button type="button" class="btn secondary small" data-ctx-forward>${icon("lock")}Ask the teaching team privately</button>` : ""}`
+        : `<p class="small muted">No slide was cited for this answer.</p>`;
+    const v = meta.verification;
+    const check = meta.verification_pending ? agentState("think", "A second agent is checking the answer against the slides…")
+      : v ? (v.supported ? `${statusPill("understood", "Checked against the slides")}<p class="small muted">Every cited statement was found on the slides.</p>`
+        : `${statusPill("uncertain", "Partly unverified")}<ul class="small">${(v.unsupported_claims || []).slice(0, 3).map((c) => `<li>${esc(c)}</li>`).join("")}</ul><p class="small muted">Open the source and check these points yourself.</p>`)
+      : `<p class="small muted">${meta.engine === "offline" ? "Assembled directly from the slides (offline mode)." : "No check for this answer."}</p>`;
+    const fmt = (t) => (typeof cmFmt === "function" ? cmFmt(t) : esc(t));
+    const note = meta.map_note;
+    const concept = note && note.status !== "rejected"
+      ? `<div class="tctx-path">${note.path.map((p) => `<span>${fmt(p.title)}</span>`).join(`<span class="sep">›</span>`)}</div>
+         ${note.node_id ? `<button type="button" class="btn secondary small" data-ctx-map="${note.node_id}">${icon("map")}Open on my map</button>` : ""}`
+      : meta.map_note_pending ? agentState("think", "Looking for this on your knowledge map…")
+      : meta.topic ? `<p class="small"><strong>${fmt(meta.topic)}</strong></p><button type="button" class="btn ghost small" data-ctx-map="">${icon("map")}Open the knowledge map</button>`
+      : `<p class="small muted">No map concept linked to this answer.</p>`;
+    const gc = meta.gap_check;
+    const gapOpen = gc && gc.status === "asked" && this.openCheck === m.id;
+    const gap = gapOpen
+      ? `<p class="small">Want to check one part of this idea?</p><div class="tctx-q">${fmt(gc.question)}</div>
+         <div class="row"><button type="button" class="btn small" data-ctx-answer>Answer in the chat</button><button type="button" class="btn ghost small" data-ctx-skip="${m.id}">Skip</button></div>
+         <p class="tiny muted">Nothing is noted anywhere unless a second signal confirms it.</p>`
+      : note && note.status === "confirmed" ? `${statusPill("gap")}<p class="small">${fmt(note.statement)}</p><p class="tiny muted">It stays open until you close it with one check question.</p>`
+      : gc && ["passed"].includes(gc.status) ? statusPill("understood", "Checked: that part holds")
+      : `<p class="small muted">Nothing to check here.</p>`;
+    body.innerHTML = `
+      <section class="tctx-sec"><h3 class="eyebrow">Lecture sources</h3>${srcHtml}</section>
+      <section class="tctx-sec"><h3 class="eyebrow">Answer check</h3>${check}</section>
+      <section class="tctx-sec"><h3 class="eyebrow">Related concept</h3>${concept}</section>
+      <section class="tctx-sec"><h3 class="eyebrow">Possible gap</h3>${gap}</section>`;
+  },
+
+  onContextClick(ev) {
+    const src = ev.target.closest("[data-doc]");
+    if (src) { Slides.open(Number(src.dataset.doc), Number(src.dataset.page)); return; }
+    const map = ev.target.closest("[data-ctx-map]");
+    if (map) { Router.show("map", map.dataset.ctxMap ? { focus: Number(map.dataset.ctxMap) } : {}); return; }
+    if (ev.target.closest("[data-ctx-answer]")) { document.getElementById("chat-input").focus(); return; }
+    const skip = ev.target.closest("[data-ctx-skip]");
+    if (skip) { this.skipCheck(Number(skip.dataset.ctxSkip)); return; }
+    const fwd = ev.target.closest("[data-ctx-forward]");
+    if (fwd && this.ctxEl) this.forward(this.ctxEl.dataset.question, fwd);
+  },
+
   hasDelia() { return typeof Delia !== "undefined"; },
 
   // Avatar beside an assistant bubble; only the newest one animates.
@@ -799,6 +974,7 @@ const Tutor = {
     const avs = document.querySelectorAll("#chat .delia-av, #chat .delia-hero");
     const target = avs[avs.length - 1];
     if (!target) return;
+    if (!this.busy && this.mode === "tutor" && !this.openCheck) this.setAgent(on ? "listen" : "idle");
     const want = on ? "listen" : target.dataset.delia || "idle";
     const svg = target.querySelector("svg.d");
     if (!svg || svg.classList.contains(`s-${want}`)) return;

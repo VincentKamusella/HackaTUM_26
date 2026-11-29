@@ -1,6 +1,6 @@
 @import url("https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@700;800&display=swap");
 /* Delia, the tutor's mascot (js/delia.js). Ink follows the page text colour; the seal stays red. */
-.d { --k: var(--text, #141210); --red: #c8102e; overflow: visible; }
+.d { --k: var(--text, #141210); --red: var(--signal, #d51f3f); overflow: visible; }
 .d .ink { stroke: var(--k); fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .d .dot { fill: var(--k); }
 .d .red { fill: var(--red); }

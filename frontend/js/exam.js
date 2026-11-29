@@ -35,8 +35,7 @@ const Exam = {
   placeholder() {
     this.view = null;
     document.getElementById("exam-main").innerHTML =
-      `<div class="card empty">${icon("exam")}Choose a task from a folder on the left. You answer subtask by subtask and get feedback like in a real correction.
-        <div class="small muted" style="margin-top:6px">Under <strong>My folders</strong> you keep your own files – only you see them.</div></div>`;
+      `<div class="card">${emptyState("Pick a task to practise", "Choose a task from a folder. You answer subtask by subtask and get feedback like in a real correction. Under My folders you keep your own files: only you see them.")}</div>`;
   },
 
   allFolders() { return [...this.folders.course, ...this.folders.mine]; },
@@ -315,46 +314,57 @@ const Exam = {
 
   render() {
     const t = this.current;
-    const scored = t.parts.some((p) => p.feedback);
+    const checked = t.parts.filter((p) => p.feedback).length;
     const r = t.readiness;
+    const TONE = { ready: "understood", shaky: "practising", missing: "gap", unknown: "unexplored" };
     const el = document.getElementById("exam-main");
     el.innerHTML = `
-      <div class="card">
-        <div class="card-head">
-          <div><h2 style="margin:0">Task ${t.number}: ${esc(t.title)}</h2>
-            <div class="small muted">Old exam · ${t.points} points · ${plural(t.parts.length, "subtask")}
-              <button class="source-chip" data-doc="${t.source.document_id}" data-page="${t.source.page}">${icon("slides")}Original page</button></div></div>
-          ${scored ? `<span class="score-ring">${t.score}<small>/ ${t.points} pts</small></span>` : ""}
-        </div>
-        <div class="need-box">
-          <div class="row between"><strong>What you need for this task</strong>
-            <span class="small muted">checked by the analysing agent against your progress</span></div>
-          ${r.topics.map((topic) => `
-            <div class="need-topic">
-              <span><span class="pill status-${topic.status}">${TOPIC_STATUS_LABELS[topic.status] || topic.status}</span> ${esc(topic.name)}
-                ${topic.problems.length ? `<span class="small muted"> – ${esc(topic.problems[0])}</span>` : ""}</span>
-              <span class="row">
-                <button class="source-chip" data-doc="${topic.document_id}" data-page="${topic.page}">${icon("slides")}${esc(topic.label)}</button>
-                ${topic.status !== "ready" ? `<button class="btn soft small" data-explain="${esc(topic.name)}">✦ Explain</button>` : ""}
-              </span>
-            </div>`).join("")}
-        </div>
+      <article class="card task-card">
+        <header class="task-head">
+          <div class="task-meta"><span class="eyebrow">Old exam · ${t.points} points · ${plural(t.parts.length, "subtask")}</span>
+            <button class="source-chip" data-doc="${t.source.document_id}" data-page="${t.source.page}">${icon("eye")}View original</button></div>
+          <h2 class="display task-title">Task ${t.number}: ${esc(t.title)}</h2>
+          <div class="task-progress" aria-label="${checked} of ${t.parts.length} subtasks checked">
+            <div class="meter"><span style="width:${(100 * checked) / t.parts.length}%"></span></div>
+            <span class="small muted">${checked} of ${t.parts.length} checked${checked ? ` · ${t.score} of ${t.points} points` : ""}</span>
+          </div>
+          ${r.topics.length ? `<div class="need-chips" aria-label="What this task needs">
+            <span class="small muted">Needs</span>
+            ${r.topics.map((topic) => `<button class="need-chip" data-doc="${topic.document_id}" data-page="${topic.page}"
+                title="${esc([TOPIC_STATUS_LABELS[topic.status] || topic.status, topic.label, ...topic.problems].join(" · "))}">
+                ${statusPill(TONE[topic.status] || "unexplored", topic.name)}</button>`).join("")}
+            <button class="btn ghost small" data-act="open-map">${icon("map")}Map view</button>
+          </div>` : ""}
+        </header>
         ${t.preamble ? `<div class="given"><strong>Given:</strong> ${esc(t.preamble)}</div>` : ""}
-        ${t.parts.map((p) => this.partHtml(p)).join("")}
-        <div class="row" style="margin-top:12px">
+        ${t.parts.map((p, i) => this.partHtml(p, t.parts[i + 1])).join("")}
+        <div class="action-footer">
           <button class="btn" data-act="check-all">Check all answers</button>
-          <span class="small muted">Feedback never reveals the official solution – unlock it per subtask after trying.</span>
+          <span class="next">Feedback never reveals the official solution: unlock it per subtask after trying.</span>
         </div>
-      </div>
+      </article>
       ${this.uploadHtml()}`;
+  },
+
+  // after feedback: exactly one next action
+  nextAction(p, next) {
+    const fb = p.feedback;
+    if (!fb) return "";
+    if (fb.verdict === "correct") {
+      return next ? `<button class="btn small" data-act="goto" data-label="${next.label}">Continue with ${next.label})</button><span class="next">That holds.</span>`
+        : `<button class="btn small" data-act="open-map">See it on your knowledge map</button><span class="next">Last subtask done.</span>`;
+    }
+    if (fb.gap) return `<button class="btn small" data-act="open-map">Practise the prerequisite</button><span class="next">It is on your knowledge map now.</span>`;
+    if (p.hints_left) return `<button class="btn small" data-act="hint" data-label="${p.label}">Take hint ${p.hints.length + 1} of ${p.hints.length + p.hints_left}</button><span class="next">Then try again.</span>`;
+    return `<button class="btn small" data-act="goto" data-label="${p.label}">Retry this subtask</button><span class="next">All hints used.</span>`;
   },
 
   uploadHtml() {
     const t = this.current, samples = this.samples[t.id] || [];
     return `
-      <div class="card diag-card" style="margin-top:16px">
-        <div class="card-head"><div><h3 style="margin:0">Solved it on paper? Upload your solution</h3>
-          <div class="small muted">The AI finds the wrong step and follows it down the knowledge map to the skill that is actually missing.</div></div></div>
+      <details class="card diag-card" style="margin-top:16px" ${this.diagnosis ? "open" : ""}>
+        <summary class="card-head"><div><h3 style="margin:0">Solved it on paper? Upload your solution</h3>
+          <div class="small muted">Delia finds the wrong step and follows it down the knowledge map to the skill that is actually missing.</div></div></summary>
         <div class="row">
           <label class="small">Subtask <select id="diag-label"><option value="">whole task</option>
             ${t.parts.map((p) => `<option value="${p.label}">${p.label})</option>`).join("")}</select></label>
@@ -367,7 +377,7 @@ const Exam = {
             `<button class="btn ghost small" data-act="sample" data-sample="${i}">${esc(s.label)}</button>`).join("")}` : ""}
         </div>
         <div id="diag-result">${this.diagnosis ? this.diagnosisHtml(this.diagnosis) : ""}</div>
-      </div>`;
+      </details>`;
   },
 
   diagnosisHtml(d) {
@@ -393,30 +403,33 @@ const Exam = {
           <a class="btn secondary small" href="/pages/analysis.html?task=${this.current ? this.current.id : ""}" title="Step-by-step explanation on your example, verified and animated">Explain & animate</a></div>` : ""}`;
   },
 
-  partHtml(p) {
+  partHtml(p, next) {
     const fb = p.feedback;
+    const total = p.hints.length + p.hints_left;
+    const pill = fb ? { correct: statusPill("understood", VERDICT_LABELS.correct), partial: statusPill("practising", VERDICT_LABELS.partial), wrong: statusPill("gap", VERDICT_LABELS.wrong) }[fb.verdict] : "";
     return `
-      <div class="part" data-part="${p.label}">
+      <section class="part" data-part="${p.label}">
         <div class="part-head">
           <div><span class="part-label">${p.label}</span>${esc(p.text)}</div>
-          <span class="badge">${p.points} pts</span>
+          <span class="evidence-loc">${p.points} pts</span>
         </div>
-        <textarea data-answer="${p.label}" placeholder="Your answer – write down your steps like in the exam…">${esc(p.answer || "")}</textarea>
+        <textarea data-answer="${p.label}" aria-label="Your answer to ${p.label})" placeholder="Your answer – write down your steps like in the exam…">${esc(p.answer || "")}</textarea>
         ${fb ? `<div class="feedback ${fb.verdict}">
-            <div class="row between"><strong>${VERDICT_LABELS[fb.verdict]}</strong><strong>${fb.achieved} / ${fb.points} pts</strong></div>
+            <div class="row between">${pill}<strong class="mono small">${fb.achieved} / ${fb.points} pts</strong></div>
             <div>${esc(fb.feedback)}</div>
-            ${fb.gap ? `<div class="small" style="margin-top:4px">🎯 Added to your focus: ${esc(fb.gap)}</div>` : ""}
+            ${fb.gap ? `<div class="small" style="margin-top:4px">Added to your focus: ${esc(fb.gap)}</div>` : ""}
           </div>` : ""}
-        ${p.hints.length ? `<div class="hints">${p.hints.map((h, i) => `<div class="hint"><strong>Hint ${i + 1}:</strong> ${esc(h.replace(/^[^:]+:\s*/, ""))}</div>`).join("")}</div>` : ""}
+        ${p.hints.length ? `<ol class="hints">${p.hints.map((h, i) => `<li class="hint"><span class="eyebrow">Hint ${i + 1} of ${total}</span> ${esc(h.replace(/^[^:]+:\s*/, ""))}</li>`).join("")}</ol>` : ""}
         ${p.solution ? `<div class="solution"><strong>Official solution:</strong> ${esc(p.solution)}</div>` : ""}
-        <div class="row" style="margin-top:10px">
+        ${fb ? `<div class="action-footer part-next">${this.nextAction(p, next)}</div>` : ""}
+        <div class="row part-tools">
           <button class="btn secondary small" data-act="check" data-label="${p.label}">Check</button>
-          <button class="btn ghost small" data-act="hint" data-label="${p.label}" ${p.hints_left ? "" : "disabled"}>💡 Hint (${p.hints_left} left)</button>
+          <button class="btn ghost small" data-act="hint" data-label="${p.label}" ${p.hints_left ? "" : "disabled"}>${p.hints_left ? `Hint ${p.hints.length + 1} of ${total}` : "No hints left"}</button>
           <button class="btn ghost small" data-act="solution" data-label="${p.label}" ${p.solution || (!fb && p.hints_left) ? "disabled" : ""}
             title="Available after checking an answer or using all hints">Show official solution</button>
-          ${typeof Voice !== "undefined" && Voice.canListen ? `<button class="btn ghost small mic" data-act="dictate" data-label="${p.label}">🎤 Dictate</button>` : ""}
+          ${typeof Voice !== "undefined" && Voice.canListen ? `<button class="btn ghost small mic" data-act="dictate" data-label="${p.label}">${icon("mic")}Dictate</button>` : ""}
         </div>
-      </div>`;
+      </section>`;
   },
 
   answers(label) {
@@ -428,7 +441,7 @@ const Exam = {
   },
 
   async onClick(ev) {
-    const chip = ev.target.closest(".source-chip");
+    const chip = ev.target.closest(".source-chip, .need-chip");
     if (chip) { openSource(Number(chip.dataset.doc), Number(chip.dataset.page)); return; }
     const explain = ev.target.closest("[data-explain]");
     if (explain) { Router.show("chat"); Tutor.send(`Explain ${explain.dataset.explain} again`, "deeper"); return; }
@@ -443,6 +456,13 @@ const Exam = {
       return;
     }
     if (b.dataset.act === "show-map") { Router.show("map", { focus: Number(b.dataset.node) }); return; }
+    if (b.dataset.act === "open-map") { Router.show("map"); return; }
+    if (b.dataset.act === "goto") {
+      const area = document.querySelector(`#exam-main [data-answer="${label}"]`);
+      area?.scrollIntoView({ block: "center", behavior: "smooth" });
+      area?.focus({ preventScroll: true });
+      return;
+    }
     if (b.dataset.act === "diagnose") {
       const form = new FormData();
       const file = document.getElementById("diag-file").files[0];

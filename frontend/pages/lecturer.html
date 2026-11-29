@@ -125,6 +125,7 @@
           </div>
           <div class="om-bar om-bar-right">
             <div id="cmap-legend" class="row"></div>
+            <button class="btn ghost small" id="cmap-listbtn" aria-pressed="false" aria-controls="cmap-list">List view</button>
             <button class="btn small hidden" id="cmap-jump">Jump</button>
           </div>
           <div class="om-zoom" id="cmap-zoom">
@@ -141,6 +142,7 @@
           <p class="om-empty" id="cmap-empty"></p>
           <p class="om-hint small muted">Click a topic to open it · scroll to move · pinch to zoom</p>
           <svg class="om-svg" id="cmap" role="img" aria-label="Knowledge map of the course with the share of students stuck on each node"></svg>
+          <div class="om-list hidden" id="cmap-list"></div>
           <aside class="om-drawer" id="cmap-detail" aria-label="Details"></aside>
         </div>
       </section>
@@ -186,7 +188,7 @@
   <script src="/vendor/katex/katex.min.js"></script>
   <script src="/js/mathfmt.js"></script>
   <script src="/js/slides.js"></script>
-  <script src="/js/conceptmap.js?v=staff1"></script>
+  <script src="/js/conceptmap.js?v=ink1"></script>
   <script src="/js/auth.js"></script>
   <script src="/js/folders.js?v=1"></script>
   <script src="/js/materials.js"></script>

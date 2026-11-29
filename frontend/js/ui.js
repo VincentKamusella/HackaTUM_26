@@ -8,9 +8,11 @@ function esc(value) {
 function mathSegments(text) {
   const parts = [];
   if (typeof katex === "undefined") return { text, parts };
-  const out = text.replace(/\$\$([^$]+?)\$\$|\$([^$\n]+?)\$/g, (m, block, inline) => {
+  // $$…$$ and \[…\] are display math, $…$ and \(…\) inline (models use both conventions)
+  const out = text.replace(/\$\$([^$]+?)\$\$|\\\[([\s\S]+?)\\\]|\$([^$\n]+?)\$|\\\(([\s\S]+?)\\\)/g, (m, block, block2, inline, inline2) => {
     try {
-      parts.push(katex.renderToString((block || inline).trim(), { displayMode: Boolean(block), throwOnError: true }));
+      const tex = (block || block2 || inline || inline2).trim();
+      parts.push(katex.renderToString(tex, { displayMode: Boolean(block || block2), throwOnError: true }));
       return `\u0000M${parts.length - 1}\u0000`;
     } catch { return m; }
   });
@@ -121,9 +123,76 @@ const ICONS = {
   search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
   flag: '<path d="M4 22V4"/><path d="M4 4h12l-2 4 2 4H4"/>',
+  circle: '<circle cx="12" cy="12" r="8"/>',
+  help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6"/><path d="M12 17h.01"/>',
+  refresh: '<path d="M20 11a8 8 0 0 0-14.7-4.3L3 9"/><path d="M3 4v5h5"/><path d="M4 13a8 8 0 0 0 14.7 4.3L21 15"/><path d="M21 20v-5h-5"/>',
+  half: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" stroke="none"/>',
+  minus: '<circle cx="12" cy="12" r="8"/><path d="M8 12h8"/>',
+  edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+  eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+  arrow: '<path d="M5 12h14"/><path d="m13 6 6 6-6 6"/>',
+  list: '<path d="M8 6h13M8 12h13M8 18h13"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
+  panel: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>',
+  more: '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>',
 };
 function icon(name, cls = "icon") {
   return `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ""}</svg>`;
+}
+
+// ---- Ink components (css/style.css) --------------------------------------------------------------------------
+// The Delta mark: an ink Δ on the red seal.
+function brandMark() {
+  return `<span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5.2 19.2 Q9 11.5 12 4.6 Q15 11.5 18.8 19 Q12 20.5 4.8 19.2" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>`;
+}
+
+// StatusPill: one vocabulary for learning signals, coverage and review states. Tone + icon + label, never colour alone.
+// Learning signals never judge: "needs another look", "possible gap", "understood".
+const STATUS = {
+  unexplored: ["neutral", "circle", "Not explored yet"],
+  unknown: ["neutral", "circle", "Not explored yet"],
+  possible: ["caution", "help", "Possible gap"],
+  affected: ["caution", "help", "Possible gap"],
+  gap: ["attention", "flag", "Needs another look"],
+  practising: ["progress", "refresh", "Practising"],
+  shaky: ["progress", "refresh", "Practising"],
+  understood: ["resolved", "check", "Understood"],
+  mastered: ["resolved", "check", "Understood"],
+  ready: ["resolved", "check", "Understood"],
+  covered: ["resolved", "check", "Clearly explained"],
+  partly: ["caution", "half", "Mentioned, not explained"],
+  not_covered: ["attention", "minus", "No direct explanation found"],
+  uncertain: ["neutral", "help", "Uncertain – needs your review"],
+  draft: ["neutral", "edit", "Draft"],
+  approved: ["progress", "check", "Approved"],
+  published: ["resolved", "check", "Published"],
+  rejected: ["neutral", "close", "Rejected"],
+  open: ["attention", "flag", "Open"],
+  addressed: ["resolved", "check", "Addressed"],
+  checking: ["neutral", "refresh", "Checking…"],
+};
+function statusPill(state, label) {
+  const [tone, ic, text] = STATUS[state] || ["neutral", "circle", state];
+  return `<span class="status ${tone}" data-state="${esc(state)}">${icon(ic)}${esc(label || text)}</span>`;
+}
+
+// AgentState: Delia plus one plain-language line of what she is really doing.
+function agentState(state, text, { still = false } = {}) {
+  const fig = typeof Delia !== "undefined" ? `<span class="d-wrap">${Delia.svg(state, { still, label: `Delia: ${text}` })}</span>` : "";
+  return `<span class="agent-state" data-delia="${esc(state)}">${fig}<span>${esc(text)}</span></span>`;
+}
+
+// EvidenceRow: a source, the decisive words, why it matters, and "View source".
+function evidenceRow({ label, loc = "", excerpt = "", why = "", doc, page, status = "" }) {
+  const open = doc ? `<button class="source-chip" data-doc="${doc}" data-page="${page || 1}">${icon("eye")}View source</button>` : "";
+  return `<div class="evidence"><div class="evidence-head">${status}<strong class="small">${esc(label)}</strong>
+      ${loc ? `<span class="evidence-loc">${esc(loc)}</span>` : ""}<span class="spacer"></span>${open}</div>
+    ${excerpt ? `<blockquote>${esc(excerpt)}</blockquote>` : ""}${why ? `<div class="why">${esc(why)}</div>` : ""}</div>`;
+}
+
+// Empty state: a quiet Delia, a serif line, one sentence.
+function emptyState(title, text = "", state = "idle") {
+  const fig = typeof Delia !== "undefined" ? `<div class="d-wrap">${Delia.svg(state, { still: true, label: "Delia" })}</div>` : "";
+  return `<div class="empty-state">${fig}<h3>${esc(title)}</h3>${text ? `<p>${esc(text)}</p>` : ""}</div>`;
 }
 
 // Hash-based view router for the single-page apps (student and staff).
@@ -140,7 +209,7 @@ const Router = {
   show(name, params = {}) {
     if (!this.views[name]) name = Object.keys(this.views)[0];
     document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${name}`));
-    document.querySelectorAll(".nav-item[data-view]").forEach((n) => n.classList.toggle("active", n.dataset.view === name));
+    document.querySelectorAll(".nav-item[data-view], .bottom-nav [data-view]").forEach((n) => n.classList.toggle("active", n.dataset.view === name));
     const t = this.titles[name] || {};
     document.getElementById("view-title").textContent = t.title || "";
     document.getElementById("view-subtitle").textContent = t.subtitle || "";
