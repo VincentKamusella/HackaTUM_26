@@ -21,10 +21,6 @@ class AnswerIn(BaseModel):
     answer: str = Field(min_length=1, max_length=2000)
 
 
-class ReflectIn(BaseModel):
-    text: str = Field(min_length=1, max_length=1000)
-
-
 async def _node(db: DB, user: CurrentUser, node_id: int) -> tuple[ConceptNode, object]:
     node = await db.get(ConceptNode, node_id)
     if not node:
@@ -116,20 +112,6 @@ async def rate(node_id: int, body: RateIn, user: CurrentUser, db: DB):
     """The student's own estimate; it never changes the agent's state (only a check question does)."""
     node, course = await _node(db, user, node_id)
     return await cm.rate_node(db, course, user.id, node, body.rating)
-
-
-@router.post("/concepts/{node_id}/reflect")
-async def reflect(node_id: int, body: ReflectIn, user: CurrentUser, db: DB):
-    node, course = await _node(db, user, node_id)
-    await cm.reflect(db, course, user.id, node, body.text)
-    return {"ok": True}
-
-
-@router.post("/courses/{course_id}/concept-map/import")
-async def import_map(course_id: int, spec: cm.MapSpec, user: CurrentUser, db: DB):
-    """Staff: replace the map with a validated spec (e.g. edited by hand)."""
-    course = await course_access(db, user, course_id, staff=True)
-    return {"nodes": await cm.load_spec(db, course, spec, source="lecturer")}
 
 
 @router.post("/courses/{course_id}/concept-map/research", dependencies=[rate_limit("concept-research", 3)])

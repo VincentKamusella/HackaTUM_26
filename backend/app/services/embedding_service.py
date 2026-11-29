@@ -353,10 +353,6 @@ def embed(text: str, weights: dict[str, float] | None = None) -> list[float]:
     return vec.tolist()
 
 
-def embed_many(texts: list[str]) -> list[list[float]]:
-    return [embed(t) for t in texts]
-
-
 def cosine(a, b) -> float:
     a, b = np.asarray(a, dtype=np.float32), np.asarray(b, dtype=np.float32)
     denom = float(np.linalg.norm(a) * np.linalg.norm(b))

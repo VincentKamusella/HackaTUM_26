@@ -143,17 +143,6 @@ async def delete_chat(course_id: int, session: str, user: CurrentUser, db: DB):
     await db.commit()
 
 
-@router.post("/sessions/archive-all")
-async def archive_all(course_id: int, user: CurrentUser, db: DB):
-    await course_access(db, user, course_id)
-    sessions = (await db.scalars(select(TutorMessage.session).where(*_mine(course_id, user.id)).distinct())).all()
-    for session in sessions:
-        row = await _setting(db, course_id, user.id, session)
-        row.archived, row.pinned = True, False
-    await db.commit()
-    return {"archived": len(sessions)}
-
-
 # --- folders ------------------------------------------------------------------------------------------------
 
 

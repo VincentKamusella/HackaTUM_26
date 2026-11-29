@@ -208,15 +208,6 @@ class Graph:
                     todo.append(c)
         return seen
 
-    def ancestors(self, start: int) -> set[int]:
-        seen, todo = set(), [start]
-        while todo:
-            for p in self.parents[todo.pop()]:
-                if p not in seen:
-                    seen.add(p)
-                    todo.append(p)
-        return seen
-
     def path_down(self, starts: list[int], target: int) -> list[int]:
         """Shortest path from one of `starts` down to `target` (inclusive); the topic chain shown to the student."""
         for s in starts:
@@ -763,15 +754,6 @@ def analyst_resolve_stmt(user_id: int, course_id: int, topic: str):
         .where(StudentProblem.user_id == user_id, StudentProblem.course_id == course_id, StudentProblem.topic == topic)
         .values(status="resolved")
     )
-
-
-async def reflect(db: AsyncSession, course: Course, user_id: int, node: ConceptNode, text: str) -> None:
-    row = await db.scalar(select(ConceptState).where(ConceptState.user_id == user_id, ConceptState.node_id == node.id))
-    if row is None:
-        row = ConceptState(user_id=user_id, course_id=course.id, node_id=node.id, evidence=[])
-        db.add(row)
-    row.reflection = text[:1000]
-    await db.commit()
 
 
 async def node_detail(

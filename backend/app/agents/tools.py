@@ -47,10 +47,6 @@ def source_block(pairs: list[tuple[str, Hit]]) -> str:
     return "\n\n".join(f"[{ref}] ({h.label} – {h.heading})\n{h.text}" for ref, h in pairs) or "(no matching material)"
 
 
-def cited_sources(ctx: RunContext, refs: set[str]) -> list[dict]:
-    return [h.source(f"S{i}") for i, h in enumerate(sources(ctx), 1) if f"S{i}" in refs]
-
-
 async def page_hit(ctx: RunContext, document_id: int, page: int) -> Hit | None:
     row = (
         await ctx.db.execute(

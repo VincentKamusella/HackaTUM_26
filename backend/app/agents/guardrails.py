@@ -5,7 +5,7 @@ import re
 from app.agents.harness import RunContext
 from app.agents.tools import sources
 from app.services.embedding_service import tokenize
-from app.services.rag_service import Hit, lexical_verification
+from app.services.rag_service import Hit
 
 _REF = re.compile(r"\[(S\d+)\]")
 # Formula-like snippets: function applications such as OPT(i, w), Θ(n log n), d(v) or equations with "=".
@@ -58,5 +58,3 @@ def unknown_vocabulary(text: str, vocabulary: set[str]) -> float:
     return sum(t not in vocabulary for t in tokens) / len(tokens)
 
 
-def verification_lines(ctx: RunContext, answer: str) -> dict:
-    return lexical_verification(sources(ctx), answer)

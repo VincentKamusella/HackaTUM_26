@@ -11,7 +11,7 @@ cp .env.example .env            # optional: AWS Bedrock credentials (or ANTHROPI
 docker compose up --build -d    # dev: docker-compose.override.yml adds live code mounts + auto-reload
 ```
 
-For the public deployment (Vercel frontend, Railway backend) see [DEPLOY.md](DEPLOY.md).
+For the public deployment (Vercel frontend, Railway backend) see *Deployment* in [README.md](README.md#8-architecture): `vercel.json`, `backend/railway.json` and the environment variables.
 
 For a production-like run without the dev override: `docker compose -f docker-compose.yml up --build -d`.
 
@@ -207,7 +207,7 @@ Offline, the diagnosis matches the typed steps against the typical mistakes stor
 
 ## The chatbot: one agent, two modes (iterations 33–34)
 
-There is one chatbot with one harness (`backend/app/agents/chatbot.py`, specified in [chatbot_harness.md](chatbot_harness.md)). The harness holds the shared principles, the agent identity `chatbot` (model `TUTOR_MODEL`), the trace and the mode registry. Each mode registers only what differs:
+There is one chatbot with one harness (`backend/app/agents/chatbot.py`, specified in [AI_Tutor_Harness.md](AI_Tutor_Harness.md)). The harness holds the shared principles, the agent identity `chatbot` (model `TUTOR_MODEL`), the trace and the mode registry. Each mode registers only what differs:
 
 | Mode | Module | Adds |
 |---|---|---|
@@ -230,7 +230,7 @@ There is one chatbot with one harness (`backend/app/agents/chatbot.py`, specifie
 - voice replies (mic input works)
 - knowledge-map state updates from Study Pal
 - the oral exam simulator (orphaned since the Study view was removed)
-- the tutor-mode behaviours from chatbot_harness.md A5 (diagnose first, calculation tool, exam stress)
+- the chat-mode behaviours from AI_Tutor_Harness.md A5 (diagnose first, calculation tool, exam stress)
 
 ## Agent layer
 
@@ -261,8 +261,7 @@ backend/app/api/routes/concepts.py    GET  /courses/{id}/concept-map            
                                       GET  /courses/{id}/concept-map/samples    demo solutions per task
                                       GET  /concepts/{id}                       detail, path, check question
                                       POST /exam-tasks/{id}/diagnose            text | photo | PDF
-                                      POST /concepts/{id}/check, /reflect, /rate (self-rating: not_yet | partly | got_it)
-                                      POST /courses/{id}/concept-map/import     staff, MapSpec JSON
+                                      POST /concepts/{id}/check, /rate (self-rating: not_yet | partly | got_it)
                                       POST /courses/{id}/concept-map/research   staff, ResearchBundle -> draft map (Claude)
                                       POST /courses/{id}/concept-map/approve    draft becomes visible to students
                                       POST/GET /courses/{id}/concept-map/build  staff: draft from the knowledge base (+ instructions); job state

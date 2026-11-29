@@ -52,14 +52,6 @@ class DocumentKind(StrEnum):
     other = "other"
 
 
-class MaterialKind(StrEnum):
-    slide = "slide"
-    exercise = "exercise"
-    exam = "exam"
-    faq = "faq"
-    tutorial = "tutorial"
-
-
 class MaterialStatus(StrEnum):
     draft = "draft"
     published = "published"
