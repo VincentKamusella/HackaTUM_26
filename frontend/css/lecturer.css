@@ -14,13 +14,6 @@
   --seq-1: #ebe8e1; --seq-2: #ded8d0; --seq-3: #c7bbaf; --seq-4: #ab776d; --seq-5: #8f473f; --seq-6: #6e2628;
   --grid: var(--border);
 }
-@media (prefers-color-scheme: dark) {
-  .viz-root {
-    --series-1: var(--primary); --series-2: var(--signal);
-    --seq-1: #2a2b31; --seq-2: #3c3437; --seq-3: #53403f; --seq-4: #73423e; --seq-5: #984743; --seq-6: #c05a58;
-    --grid: var(--border);
-  }
-}
 
 /* Overview begins with decisions, then reveals statistics and charts. */
 .attention-queue { margin-bottom: 20px; padding: 2px 0 18px; border-bottom: 2px solid var(--ink); }
@@ -55,9 +48,6 @@ table.data th, table.data td { text-align: left; padding: 4px 6px; border-bottom
 .heat-cell[data-level="4"] { background: var(--seq-4); color: #fff; }
 .heat-cell[data-level="5"] { background: var(--seq-5); color: #fff; }
 .heat-cell[data-level="6"] { background: var(--seq-6); color: #fff; }
-@media (prefers-color-scheme: dark) {
-  .heat-cell[data-level="5"], .heat-cell[data-level="6"] { color: #10141f; }
-}
 .heat-scale { display: flex; gap: 2px; align-items: center; font-size: 12px; color: var(--muted); margin-top: 8px; }
 .heat-scale span.sw { width: 18px; height: 10px; border-radius: 2px; display: inline-block; }
 @media (max-width: 640px) { .heat-row { grid-template-columns: 1fr; } }

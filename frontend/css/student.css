@@ -168,7 +168,6 @@
 .kmap-node[data-level="3"] text, .kmap-node[data-level="4"] text, .kmap-node[data-level="5"] text, .kmap-node[data-level="6"] text { fill: #fff; }
 .kmap-node.foundation rect { stroke: var(--warn); stroke-width: 3; }
 .kmap-node:hover rect { stroke: var(--primary); }
-@media (prefers-color-scheme: dark) { .kmap-node[data-level="5"] text, .kmap-node[data-level="6"] text { fill: #10141f; } }
 .material-card .meta { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
 
 /* --- concept map: full-page open map ------------------------------------------------------ */

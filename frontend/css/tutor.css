@@ -11,7 +11,7 @@
 .tutor-app.collapsed.ctx-open { grid-template-columns: 0 minmax(0, 1fr) var(--panel-w); }
 
 /* chat list */
-.tchats { background: var(--surface-2); border-right: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.tchats { background: var(--surface); border-right: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .tutor-app.collapsed .tchats { border-right: 0; }
 .tchats-head { display: flex; justify-content: space-between; align-items: center; padding: 10px 10px 4px; }
 .tbtn { display: inline-grid; place-items: center; width: 38px; height: 38px; border: 0; border-radius: 10px; background: transparent; color: var(--muted); cursor: pointer; }
