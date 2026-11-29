@@ -109,6 +109,16 @@ const Tutor = {
       if (m.role === "user") lastQuestion = m.content;
       this.render(m, lastQuestion);
     });
+    // only a check on the chat's latest answer is still open; older unanswered ones were passed by
+    const lastAnswer = [...history].reverse().find((m) => m.role === "assistant");
+    const open = lastAnswer?.meta?.gap_check?.status === "asked" ? lastAnswer.id : null;
+    chat.querySelectorAll(".delia-check.open").forEach((b) => {
+      if (Number(b.dataset.checkFor) === open) return;
+      b.classList.replace("open", "done");
+      b.querySelector(".dc-foot")?.remove();
+      b.querySelector(".dc-label").textContent = "Quick check · skipped";
+    });
+    this.setCheckOpen(open);
     // the chat continues in the mode of its last turn while a Study Pal round is still running
     const last = history[history.length - 1];
     this.palActive = Boolean(last && last.mode === "study_pal" && last.meta.state !== "ended");
@@ -275,6 +285,7 @@ const Tutor = {
 
   render(m, question = "") {
     if (m.mode === "study_pal" && m.role === "assistant") return this.renderPal(m);
+    if (m.role === "assistant" && m.meta?.check_feedback) return this.renderCheckFeedback(m);
     const chat = document.getElementById("chat");
     chat.querySelector(".welcome")?.remove();
     const el = document.createElement("div");
@@ -318,6 +329,7 @@ const Tutor = {
       this.avatar(el, !answered ? "unsure" : ["deeper", "example", "simple"].includes(meta.style) ? "explain" : "idle");
     }
     chat.appendChild(el);
+    if (m.role === "assistant" && m.id && m.meta?.gap_check) this.showCheck(el, m.id, m.meta.gap_check);
     chat.scrollTop = chat.scrollHeight;
     // only the newest answer can be regenerated
     chat.querySelectorAll("[data-regen]").forEach((b, i, all) => { b.hidden = i < all.length - 1; });
@@ -422,6 +434,72 @@ const Tutor = {
     if (badge) badge.outerHTML = html || "";
   },
 
+  // --- Delia's check question: a suspected gap is tested before anything is filed -------------------------------
+  // The bubble appears under the answer; the student just answers in the chat. A wrong answer files the gap.
+  checkHtml(id, check) {
+    const open = check.status === "asked";
+    const done = { passed: "answered", partial: "answered", failed: "answered", skipped: "skipped" }[check.status] || "";
+    const fmt = (t) => (typeof cmFmt === "function" ? cmFmt(t) : esc(t));
+    return `<div class="delia-check ${open ? "open" : "done"}" data-check-for="${id}" role="note" aria-label="Delia's check question">
+      <div class="dc-av">${this.hasDelia() ? Delia.svg(open ? "listen" : "idle", { still: !open, label: "Delia" }) : ""}</div>
+      <div class="dc-bubble"><div class="dc-label">Quick check${done ? ` · ${done}` : ""}</div>
+        <div class="dc-q">${fmt(check.question)}</div>
+        ${open ? `<div class="dc-foot small muted">Just answer in the chat. <button type="button" class="linklike" data-check-skip="${id}">Skip</button></div>` : ""}
+      </div></div>`;
+  },
+
+  showCheck(msgEl, id, check) {
+    document.querySelector(`#chat [data-check-for="${id}"]`)?.remove();
+    msgEl.insertAdjacentHTML("afterend", this.checkHtml(id, check));
+    this.setCheckOpen(check.status === "asked" ? id : null);
+    const chat = document.getElementById("chat");
+    if (chat.scrollHeight - chat.scrollTop - chat.clientHeight < 260) chat.scrollTop = chat.scrollHeight;
+  },
+
+  setCheckOpen(id) {
+    this.openCheck = id;
+    const input = document.getElementById("chat-input");
+    if (this.mode !== "tutor") return;
+    input.placeholder = id ? "Answer Delia's question (or ask something else)…" : (this.modeInfo("tutor")?.placeholder || "Ask Delia anything about the lecture…");
+  },
+
+  closeCheck(status) {
+    if (!this.openCheck) return;
+    const bubble = document.querySelector(`#chat [data-check-for="${this.openCheck}"]`);
+    if (bubble) {
+      bubble.classList.replace("open", "done");
+      bubble.querySelector(".dc-foot")?.remove();
+      bubble.querySelector(".dc-label").textContent = `Quick check · ${status}`;
+    }
+    this.setCheckOpen(null);
+  },
+
+  async skipCheck(id) {
+    try {
+      await api(`/courses/${this.courseId}/tutor/messages/${id}/gap-check`, { method: "POST", body: { action: "skip" } });
+      this.closeCheck("skipped");
+    } catch (e) { toast(e.message, "error"); }
+  },
+
+  renderCheckFeedback(m) {
+    const chat = document.getElementById("chat");
+    const meta = m.meta || {};
+    const fb = meta.check_feedback;
+    if (this.openCheck) this.closeCheck("answered");
+    const el = document.createElement("div");
+    el.className = `msg assistant delia-feedback ${fb.verdict}`;
+    if (m.id) el.dataset.id = m.id;
+    const mark = { correct: "✓", partly: "◐", wrong: "✗" }[fb.verdict] || "";
+    const actions = fb.verdict === "wrong" && meta.topic && this.modeInfo("study_pal")
+      ? `<div class="actions"><button class="btn soft" data-handoff="${esc(meta.topic)}" title="Work through it by explaining it to Study Pal">🎓 Explain it back</button></div>` : "";
+    el.innerHTML = `<div class="dc-label">Quick check ${mark}</div>${md(m.content)}${this.mapNoteHtml(meta.map_note, false)}${actions}`;
+    el.dataset.text = m.content;
+    this.avatar(el, fb.verdict === "correct" ? "done" : fb.verdict === "wrong" ? "found" : "explain");
+    chat.appendChild(el);
+    chat.scrollTop = chat.scrollHeight;
+    return el;
+  },
+
   // --- knowledge map note: what the analysing agent filed after this answer, with the student's say ---------
   mapNoteHtml(note, pending) {
     if (!note) {
@@ -432,7 +510,7 @@ const Tutor = {
     const show = `<button type="button" class="btn ghost small" data-note="show">Show on my map →</button>`;
     let body, actions;
     if (note.status === "rejected") {
-      body = `<div class="mn-text muted">Okay – I took “${fmt(note.title)}” off your knowledge map again.</div>`;
+      body = `<div class="mn-text muted">Okay – I won't note “${fmt(note.title)}” on your knowledge map.</div>`;
       actions = "";
     } else if (note.status === "confirmed") {
       body = `<div class="mn-text">${fmt(note.statement)}</div><div class="mn-where">On your map: ${path}</div>
@@ -440,10 +518,10 @@ const Tutor = {
       actions = show;
     } else {
       body = `<div class="mn-text">${fmt(note.statement)}</div>
-        <div class="mn-where">${note.known ? "This is still open on your knowledge map:" : note.created ? "This was not on the knowledge map yet. I added it for you under" : "I put it on your knowledge map under"} ${path}</div>`;
+        <div class="mn-where">${note.known ? "This is already open on your knowledge map:" : note.created ? "It is not on the knowledge map yet. If that's right, I'll add it for you under" : "If that's right, I'll note it on your knowledge map under"} ${path}</div>`;
       actions = `<span class="small muted">Is that right?</span>
         <button type="button" class="btn small" data-note="right">Yes, that's it</button>
-        <button type="button" class="btn secondary small" data-note="wrong">No, not really</button>${show}`;
+        <button type="button" class="btn secondary small" data-note="wrong">No, not really</button>${note.node_id ? show : ""}`;
     }
     return `<div class="map-note ${note.status}" data-map-note data-node="${note.node_id}">
       <div class="mn-head"><svg class="icon" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="6" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M7.4 11 16.6 7M7.4 13l9.2 4"/></svg>Knowledge map${note.proposed && note.status !== "rejected" ? `<span class="badge">new node</span>` : ""}</div>
@@ -451,10 +529,11 @@ const Tutor = {
   },
 
   // the analysis runs after the answer; the note arrives over the WebSocket (or by asking once more)
-  onMapNote({ message_id, note }) {
+  onMapNote({ message_id, note, check }) {
     const msg = document.querySelector(`#chat .msg[data-id="${message_id}"]`);
     if (!msg) return;
     clearTimeout(this.noteTimers?.[message_id]);
+    if (check) this.showCheck(msg, message_id, check);
     const html = this.mapNoteHtml(note, false);
     const old = msg.querySelector("[data-map-note]");
     if (old) old.outerHTML = html;
@@ -468,7 +547,7 @@ const Tutor = {
     this.noteTimers[id] = setTimeout(async () => {
       try {
         const m = await api(`/courses/${this.courseId}/tutor/messages/${id}`);
-        if (m.meta.map_note || !m.meta.map_note_pending || tries >= 4) { this.onMapNote({ message_id: id, note: m.meta.map_note || null }); return; }
+        if (m.meta.map_note || !m.meta.map_note_pending || tries >= 4) { this.onMapNote({ message_id: id, note: m.meta.map_note || null, check: m.meta.gap_check || null }); return; }
       } catch { this.onMapNote({ message_id: id, note: null }); return; }
       this.awaitMapNote(id, tries + 1);
     }, 6000);
@@ -482,7 +561,7 @@ const Tutor = {
     await withBusy(b, async () => {
       const note = await api(`/courses/${this.courseId}/tutor/messages/${msg.dataset.id}/map-note`, { method: "POST", body: { verdict: b.dataset.note } });
       card.outerHTML = this.mapNoteHtml(note, false);
-      toast(note.status === "confirmed" ? "Noted on your knowledge map" : "Removed from your knowledge map");
+      toast(note.status === "confirmed" ? "Noted on your knowledge map" : "Okay, not noted");
     });
     return true;
   },
@@ -560,6 +639,8 @@ const Tutor = {
 
   onClick(ev) {
     if (ev.target.closest("[data-note]")) { this.noteTool(ev); return; }
+    const skip = ev.target.closest("[data-check-skip]");
+    if (skip) { this.skipCheck(Number(skip.dataset.checkSkip)); return; }
     if (ev.target.closest(".mtool")) { this.messageTool(ev); return; }
     const chip = ev.target.closest(".source-chip");
     if (chip) { Slides.open(Number(chip.dataset.doc), Number(chip.dataset.page)); return; }
@@ -593,7 +674,8 @@ const Tutor = {
     });
     const pending = this.render({ role: "assistant", content: "", sources: [], meta: {} });
     pending.innerHTML = `<span class="typing"><i></i><i></i><i></i></span> <span class="muted small">${
-      style === "deeper" ? "The research agent is preparing a deeper explanation…" : "Delia is searching the course material…"}</span>`;
+      style === "deeper" ? "The research agent is preparing a deeper explanation…"
+        : this.openCheck ? "Delia is reading your answer…" : "Delia is searching the course material…"}</span>`;
     this.avatar(pending, "think");
     try {
       let reply;

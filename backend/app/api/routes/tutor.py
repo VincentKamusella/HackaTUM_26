@@ -18,7 +18,7 @@ from app.api.routes.documents import user_from_header_or_query
 from app.core.ratelimit import rate_limit
 from app.models import TutorMessage, User
 from app.schemas import SearchHit, StudyPalEnd, StudyPalStart, TutorAsk, TutorMessageOut
-from app.services import map_notes, verification
+from app.services import gap_checks, map_notes, verification
 from app.services.document_processor import storage_root
 from app.services.rag_service import retrieve
 
@@ -173,6 +173,13 @@ async def _ask(db, user, course_id: int, body: TutorAsk, attachments: list[dict]
     )
     db.add(question)
     await db.flush()
+    asked = await gap_checks.pending(db, course_id, user.id, body.session) if not attachments else None
+    if asked is not None:  # Delia's check question is open: this message is probably the answer
+        feedback = await gap_checks.answer(db, course, user.id, body.session, asked, body.question)
+        if feedback is not None:
+            feedback.meta = {**feedback.meta, "question_id": question.id, "check_of": asked.id}
+            await db.commit()
+            return feedback
     reply = await answer_and_add(
         db, user, course, body.session, body.question, body.style, body.persona, attachments, history, on_text
     )

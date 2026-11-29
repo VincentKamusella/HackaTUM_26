@@ -14,6 +14,7 @@ import asyncio
 import logging
 import re
 from datetime import UTC, datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
@@ -29,16 +30,22 @@ from app.services.exercise_service import lexical_grade
 log = logging.getLogger(__name__)
 
 MAX_EVIDENCE = 8
+# Offline only an explicit statement of not understanding counts. A plain "why/how does X work?" is curiosity:
+# asking is what the tutor is for, and treating it as a gap would flood the student's focus and the staff overview.
 CONFUSION = re.compile(
-    r"\b(why|how|difference|differ|vs\.?|versus|confus\w*|don'?t (get|understand)|do not (get|understand)|"
-    r"not sure|stuck|lost|mean|wrong|unclear|when do i)\b",
+    r"\b(confus\w*|don'?t (get|understand)|do not (get|understand)|not sure (how|why|what)|stuck|lost|"
+    r"unclear|makes no sense|still (don'?t|wrong)|keep getting|verstehe .* nicht)\b",
     re.I,
 )
-MISCONCEPTION = re.compile(r"\b(i thought|isn'?t it|always|never|so .* is|therefore|doesn'?t that mean)\b", re.I)
+MISCONCEPTION = re.compile(r"\b(i thought|isn'?t it|doesn'?t that mean)\b", re.I)
+SIGNALS = ("none", "stated_confusion", "wrong_claim", "contradiction", "asked_again_after_explanation")
 
 
 class Observation(BaseModel):
-    is_problem: bool = Field(description="True if the question reveals a knowledge gap or misconception")
+    signal: Literal["none", "stated_confusion", "wrong_claim", "contradiction", "asked_again_after_explanation"] = (
+        Field(default="none", description="Which kind of evidence the student's own words give")
+    )
+    is_problem: bool = Field(description="True only if `signal` is not none and shows a real gap or misconception")
     kind: str = Field(description="gap (something is missing) or misconception (something is believed wrongly)")
     description: str = Field(
         description="One sentence on what exactly the student does not understand yet. No names, no greeting."
@@ -46,10 +53,18 @@ class Observation(BaseModel):
 
 
 SYSTEM = (
-    "You are the analysing agent of a learning platform. From a student's question to the course tutor you "
-    "infer what the student does not understand yet about the lecture topic. Be specific and factual, describe "
-    "the gap in terms of the lecture (e.g. 'does not see why Θ(n·W) is only pseudo-polynomial'). Mere curiosity "
-    "without a gap is not a problem. Never include names or personal data. Answer in English."
+    "You are the analysing agent of a learning platform. You read a student's message to the course tutor (with "
+    "the recent conversation) and decide whether it shows that the student does not understand something about "
+    "the lecture topic. Be conservative: a false 'you don't understand this' costs more than a missed one.\n"
+    "- Asking is not a gap. A question about how, why or when something works, or a request for an example or "
+    "a simpler explanation, is curiosity or normal learning: signal none, is_problem false.\n"
+    "- Harmless imprecise wording that does not change the meaning is not a gap.\n"
+    "- Only these count as evidence (signal): stated_confusion (the student says they do not understand, are "
+    "stuck or confused), wrong_claim (the student states something that is wrong for this course), "
+    "contradiction (the student contradicts what they or the lecture said), asked_again_after_explanation (the "
+    "same point comes up again after the tutor already explained it in this conversation).\n"
+    "- If there is evidence, describe the gap specifically in terms of the lecture (e.g. 'does not see why "
+    "Θ(n·W) is only pseudo-polynomial'). Never include names or personal data. Answer in English."
 )
 
 
@@ -67,6 +82,17 @@ async def _no_personal_data(ctx: RunContext, obs: Observation) -> GuardrailResul
     )
 
 
+async def _needs_evidence(_: RunContext, obs: Observation) -> GuardrailResult:
+    """No gap without evidence in the student's own words: a plain question never becomes a stored problem."""
+    if not obs.is_problem or obs.signal in SIGNALS[1:]:
+        return GuardrailResult(True, f"signal {obs.signal}")
+    return GuardrailResult(
+        False,
+        f"is_problem without evidence (signal {obs.signal!r}): not recorded",
+        obs.model_copy(update={"is_problem": False}),
+    )
+
+
 async def _valid_kind(_: RunContext, obs: Observation) -> GuardrailResult:
     if obs.kind in ("gap", "misconception"):
         return GuardrailResult(True, "kind is gap or misconception")
@@ -80,6 +106,9 @@ SPEC = AgentSpec(
     system=SYSTEM,
     tools=[GET_MY_PROBLEMS, GET_STUDENT_EVIDENCE, SEARCH_LECTURE],
     guardrails=[
+        Guardrail(
+            "needs_evidence", "A gap needs evidence in the student's words, not just a question.", _needs_evidence
+        ),
         Guardrail("no_personal_data", "Problem descriptions never contain names.", _no_personal_data),
         Guardrail("valid_kind", "Problems are classified as gap or misconception.", _valid_kind),
     ],
@@ -89,10 +118,19 @@ SPEC = AgentSpec(
 
 
 def offline_observation(question: str, known: bool) -> Observation:
-    """Heuristic: confusion words or asking again about the same topic indicate a real problem."""
-    kind = "misconception" if MISCONCEPTION.search(question) else "gap"
-    is_problem = bool(CONFUSION.search(question)) or known
-    return Observation(is_problem=is_problem, kind=kind, description=f'Asked: "{question.strip()[:160]}"')
+    """Heuristic: only an explicit statement of confusion or of a wrong belief counts (`known` alone does not)."""
+    if MISCONCEPTION.search(question):
+        return Observation(
+            signal="wrong_claim",
+            is_problem=True,
+            kind="misconception",
+            description=f'Asked: "{question.strip()[:160]}"',
+        )
+    if CONFUSION.search(question):
+        return Observation(
+            signal="stated_confusion", is_problem=True, kind="gap", description=f'Asked: "{question.strip()[:160]}"'
+        )
+    return Observation(signal="none", is_problem=False, kind="gap", description="")
 
 
 async def record(
@@ -107,8 +145,13 @@ async def record(
     evidence: str,
     refs: list[dict],
     weight: float = 0.1,
+    status: str = "open",
 ) -> StudentProblem:
-    """Create or update the student's problem on a topic; more evidence raises the severity."""
+    """Create or update the student's problem on a topic; more evidence raises the severity.
+
+    status "candidate": a private, unconfirmed suspicion. It counts nowhere (every view reads "open" only) until
+    a second signal confirms it; a candidate never downgrades a problem that is already open.
+    """
     problem = await db.scalar(
         select(StudentProblem).where(
             StudentProblem.user_id == user_id,
@@ -128,6 +171,7 @@ async def record(
             description=description,
             evidence=[item],
             severity=round(min(1.0, 0.4 + weight), 2),
+            status=status,
             refs=refs[:2],
             first_seen=now,
             last_seen=now,
@@ -136,7 +180,8 @@ async def record(
     else:
         problem.evidence = [*problem.evidence, item][-MAX_EVIDENCE:]
         problem.severity = round(min(1.0, problem.severity + weight), 2)
-        problem.status = "open"
+        if status == "open" or problem.status != "open":
+            problem.status = status
         problem.last_seen = now
         if description and not description.startswith("Asked:"):
             problem.description = description  # a precise diagnosis replaces the raw question
@@ -145,7 +190,13 @@ async def record(
 
 
 async def observe_question(
-    db: AsyncSession, course: Course, user_id: int, question: str, topic: str, refs: list[dict]
+    db: AsyncSession,
+    course: Course,
+    user_id: int,
+    question: str,
+    topic: str,
+    refs: list[dict],
+    history: list[tuple[str, str]] | None = None,
 ) -> StudentProblem | None:
     """After a tutor turn: did the question reveal a gap? Record it on the student's topic."""
     known = bool(
@@ -163,7 +214,13 @@ async def observe_question(
         SPEC,
         ctx,
         task="observe_question",
-        prompt=f"LECTURE TOPIC: {topic}\nSTUDENT QUESTION: {question}\n"
+        prompt=f"LECTURE TOPIC: {topic}\n"
+        + (
+            "RECENT CONVERSATION:\n" + "\n".join(f"{role}: {text[:500]}" for role, text in history[-4:]) + "\n"
+            if history
+            else ""
+        )
+        + f"STUDENT MESSAGE: {question}\n"
         f"The student {'already had' if known else 'has no'} open problem on this topic.",
         output=Observation,
         offline=lambda _: _offline_observation(question, known),
@@ -192,7 +249,9 @@ async def _offline_observation(question: str, known: bool) -> Observation:
     return offline_observation(question, known)
 
 
-def observe_in_background(course_id: int, user_id: int, question: str, topic: str, refs: list[dict]) -> None:
+def observe_in_background(
+    course_id: int, user_id: int, question: str, topic: str, refs: list[dict], history: list | None = None
+) -> None:
     """With a model the observation costs a call: run it after the answer was sent."""
 
     async def job() -> None:
@@ -201,18 +260,26 @@ def observe_in_background(course_id: int, user_id: int, question: str, topic: st
         async with SessionLocal() as db:
             course = await db.get(Course, course_id)
             try:
-                await observe_question(db, course, user_id, question, topic, refs)
+                await observe_question(db, course, user_id, question, topic, refs, history)
             except Exception:  # never let analytics break anything
                 log.exception("analyst observation failed")
 
     asyncio.get_running_loop().create_task(job())
 
 
-async def observe(db: AsyncSession, course: Course, user_id: int, question: str, topic: str, refs: list[dict]) -> None:
+async def observe(
+    db: AsyncSession,
+    course: Course,
+    user_id: int,
+    question: str,
+    topic: str,
+    refs: list[dict],
+    history: list[tuple[str, str]] | None = None,
+) -> None:
     if llm.enabled():
-        observe_in_background(course.id, user_id, question, topic, refs)
+        observe_in_background(course.id, user_id, question, topic, refs, history)
     else:
-        await observe_question(db, course, user_id, question, topic, refs)
+        await observe_question(db, course, user_id, question, topic, refs, history)
 
 
 # --- personal focus and the anonymous staff overview ---------------------------------------------------------

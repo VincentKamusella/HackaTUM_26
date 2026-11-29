@@ -6,7 +6,7 @@ from app.agents.harness import AgentSpec, Guardrail, GuardrailResult, RunContext
 from app.agents.research import Idea, ResearchDraft
 from app.agents.tools import SEARCH_LECTURE, register
 from app.database.connection import SessionLocal
-from app.models import AgentRun, Course
+from app.models import AgentRun, Course, User
 from app.services.rag_service import retrieve
 
 
@@ -87,19 +87,50 @@ async def test_research_note_is_lecture_faithful():
 
 
 def test_offline_observation_heuristics():
-    assert analyst.offline_observation("Why is Dijkstra wrong with negative edges?", False).is_problem
-    assert analyst.offline_observation("I thought Quicksort is always n log n", False).kind == "misconception"
-    assert not analyst.offline_observation("Bellman-Ford", False).is_problem
-    assert analyst.offline_observation("Bellman-Ford", True).is_problem  # asked again about an open topic
+    """Only stated confusion or a stated wrong belief counts; a plain question is curiosity, not a gap."""
+    for curious in (
+        "Why is Dijkstra wrong with negative edges?",
+        "How does the master theorem work?",
+        "What is the difference between BFS and DFS?",
+        "Can you give an example for knapsack?",
+    ):
+        assert not analyst.offline_observation(curious, False).is_problem, curious
+    confused = analyst.offline_observation("I don't understand why Dijkstra fails with negative edges", False)
+    assert confused.is_problem and confused.signal == "stated_confusion" and confused.kind == "gap"
+    wrong = analyst.offline_observation("I thought Quicksort is always n log n", False)
+    assert wrong.is_problem and wrong.kind == "misconception" and wrong.signal == "wrong_claim"
+    assert not analyst.offline_observation("Bellman-Ford", True).is_problem  # asking again alone is no evidence
 
 
 async def test_problems_are_private_and_overview_is_anonymous(client, student, student2, prof, course_id):
-    await client.post(
-        f"/api/courses/{course_id}/tutor/ask",
-        headers=student2,
-        json={"question": "Why does Quicksort need a good pivot?", "session": "agents"},
-    )
+    async with SessionLocal() as db:  # a confirmed problem (how it gets confirmed: test_gap_checks)
+        uid = await db.scalar(select(User.id).where(User.username == "ben"))
+        await analyst.record(
+            db,
+            user_id=uid,
+            course_id=course_id,
+            topic="Quicksort",
+            kind="gap",
+            description="Does not see why a bad pivot leads to O(n²).",
+            source="tutor chat",
+            evidence="I don't understand why Quicksort needs a good pivot",
+            refs=[],
+        )
+        await analyst.record(
+            db,
+            user_id=uid,
+            course_id=course_id,
+            topic="Quicksort",
+            kind="misconception",
+            description="Unconfirmed suspicion",
+            source="tutor chat",
+            evidence="…",
+            refs=[],
+            status="candidate",
+        )
+        await db.commit()
     mine = (await client.get(f"/api/courses/{course_id}/me/problems", headers=student2)).json()
+    assert all(p["description"] != "Unconfirmed suspicion" for p in mine)  # candidates count nowhere
     problem = next(p for p in mine if p["topic"] == "Quicksort")
     assert problem["evidence"][0]["source"] == "tutor chat"
     others = (await client.get(f"/api/courses/{course_id}/me/problems", headers=student)).json()
@@ -123,9 +154,14 @@ async def test_agent_internals_are_not_exposed(client, student, prof, course_id)
         assert (
             await client.get(f"/api/courses/{course_id}/research", params={"topic": "Quicksort"}, headers=headers)
         ).status_code == 404
+    await client.post(
+        f"/api/courses/{course_id}/tutor/ask",
+        headers=student,
+        json={"question": "What is the master theorem?", "session": "internals"},
+    )
     async with SessionLocal() as db:  # traces are still written for debugging
         agents = set((await db.scalars(select(AgentRun.agent))).all())
-        assert {"chatbot", "analyst"} <= agents
+        assert "chatbot" in agents
 
 
 async def test_claude_tool_loop_executes_tools_and_returns_parsed_output(monkeypatch):
@@ -166,3 +202,23 @@ async def test_claude_tool_loop_executes_tools_and_returns_parsed_output(monkeyp
         assert requests[0]["tools"][0]["name"] == "search_lecture" and requests[0]["output_format"] is Out
         assert ctx.steps[0]["tool"] == "search_lecture"
         await db.rollback()
+
+
+async def test_model_gap_without_evidence_is_not_recorded(client, course_id, fake_claude):
+    """Even if the model calls a curious question a gap, the needs_evidence guardrail stops it being stored."""
+    from app.agents.analyst import Observation
+
+    fake_claude(
+        lambda spec, prompt, output: (
+            Observation(signal="none", is_problem=True, kind="gap", description="Does not see why X")
+            if output is Observation
+            else None
+        )
+    )
+    async with SessionLocal() as db:
+        course = await db.get(Course, course_id)
+        user = await db.scalar(select(User).where(User.username == "chris"))
+        problem = await analyst.observe_question(db, course, user.id, "How does Bellman-Ford work?", "Bellman-Ford", [])
+        assert problem is None
+        run = await db.scalar(select(AgentRun).where(AgentRun.task == "observe_question").order_by(AgentRun.id.desc()))
+        assert any(g["name"] == "needs_evidence" and not g["passed"] for g in run.guardrails)

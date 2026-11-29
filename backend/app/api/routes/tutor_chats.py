@@ -14,7 +14,7 @@ from app.core.ratelimit import rate_limit
 from app.models import TutorMessage
 from app.models.tutor_chat import TutorChat, TutorFolder
 from app.schemas import TutorMessageOut
-from app.services import map_notes
+from app.services import gap_checks, map_notes
 
 router = APIRouter(prefix="/courses/{course_id}/tutor", tags=["tutor chats"])
 TITLE_CHARS = 60
@@ -316,6 +316,23 @@ async def map_note(course_id: int, message_id: int, body: MapNoteIn, user: Curre
         return await map_notes.decide(db, course, user.id, m, body.verdict)
     except LookupError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+class CheckIn(BaseModel):
+    action: Literal["skip"]
+
+
+@router.post("/messages/{message_id}/gap-check")
+async def gap_check(course_id: int, message_id: int, body: CheckIn, user: CurrentUser, db: DB):
+    """Skip Delia's check question: the suspicion stays private and may still be confirmed by a second signal."""
+    await course_access(db, user, course_id)
+    m = await _own_message(db, course_id, user.id, message_id)
+    try:
+        check = await gap_checks.skip(m)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    await db.commit()
+    return check
 
 
 @router.get("/messages/{message_id}", response_model=TutorMessageOut)

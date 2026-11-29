@@ -21,7 +21,7 @@ import re
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agents import analyst, chatbot, harness, research
+from app.agents import chatbot, harness, research
 from app.agents.guardrails import strip_invalid_refs, valid_refs
 from app.agents.harness import Guardrail, GuardrailResult, RunContext
 from app.agents.tools import (
@@ -57,8 +57,7 @@ from app.services.verification import Verification  # noqa: F401  (the check's o
 PERSONAS = {
     "tutor": {
         "label": "Tutor",
-        "prompt": "Act as a patient tutor: explain the principle, then ask one short check question so the "
-        "student thinks along.",
+        "prompt": "Act as a patient tutor: explain the principle step by step so the student can follow along.",
         "intro": "Good question! Here is what the lecture says:",
     },
     "friend": {
@@ -217,6 +216,7 @@ def system_prompt(course: Course, homework: bool, style: str, persona: str, comp
         "For course topics use the lecture's notation "
         f"({', '.join(profile.get('notation', [])) or 'as in the sources'}).",
         "If the student has an open problem on this topic, address exactly that gap.",
+        "Do not end with a quiz or check question for the student. When it helps, Delia asks one separately.",
     ]
     if homework:
         rules.append(
@@ -322,7 +322,7 @@ async def _offline(ctx: RunContext, question: str, style: str, persona: str) -> 
 
     if persona == "tutor":
         parts.append(
-            f'**Check yourself:** how would you explain "{hits[0].heading}" to a fellow student in one sentence?'
+            f"**Key idea:** {(_lines(hits[0]) or [hits[0].heading])[0]} [{_ref(ctx, hits[0])}]"
         )
     elif persona == "friend":
         parts.append("If it doesn't click yet, try *Simpler* or *Example* – shall we take another angle?")
@@ -568,9 +568,6 @@ async def answer(
             "run_id": result.run_id,
             "attachments_read": bool(attachments),
         }
-    if observe and user_id and topic and not homework:
-        refs = [{"document_id": topic_hit.document_id, "page": topic_hit.page}]
-        await analyst.observe(db, course, user_id, question, topic, refs)
     return {
         "verify_later": ctx.data.get("verify_later"),
         "answer": out.answer,

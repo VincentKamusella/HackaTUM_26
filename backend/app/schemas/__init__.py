@@ -142,6 +142,10 @@ class TutorMessageOut(ORM):
     def _hide_private_state(self):
         if self.mode == "study_pal":
             self.meta = public_study_pal_meta(self.meta)
+        elif (self.meta or {}).get("gap_check"):  # Delia's check: never the model answer or the hypothesis
+            check = self.meta["gap_check"]
+            public = {k: check[k] for k in ("status", "question", "title", "verdict", "topic") if k in check}
+            self.meta = {**self.meta, "gap_check": public}
         return self
 
 

@@ -33,41 +33,34 @@ async def test_plain_question_is_not_a_gap(client, course_id):
     assert "map_note" not in reply["meta"]
 
 
-async def test_tutor_chat_files_a_gap_and_the_student_can_take_it_back(client, course_id):
+async def test_tutor_chat_files_a_gap_only_on_a_second_signal(client, course_id):
+    """A node without a check question: the first confusion is a private candidate, the second one files it."""
     chris = await login(client, "chris")
-    reply = await _ask(client, chris, course_id, "I don't understand edge relaxation, I am stuck")
-    note = reply["meta"]["map_note"]
-    assert note["title"] == "Edge relaxation" and note["status"] == "pending" and not note["proposed"]
+    first = await _ask(client, chris, course_id, "I don't understand edge relaxation, I am stuck")
+    assert "map_note" not in first["meta"] and "gap_check" not in first["meta"]  # no question to ask: just noted
+    _, nodes = await _map(client, chris, course_id)
+    relax = next(n for n in nodes.values() if n["title"] == "Edge relaxation")
+    assert relax["state"] == "unknown"  # a suspicion changes nothing visible
+
+    again = await _ask(client, chris, course_id, "Still confused about edge relaxation")
+    note = again["meta"]["map_note"]
+    assert note["status"] == "confirmed" and note["title"] == "Edge relaxation" and note["node_id"] == relax["id"]
     assert note["path"][-1]["id"] == note["node_id"] and len(note["path"]) >= 2
     _, nodes = await _map(client, chris, course_id)
-    assert nodes[note["node_id"]]["state"] == "gap"
-    detail = (await client.get(f"/api/concepts/{note['node_id']}", headers=chris)).json()
-    assert detail["state"] == "gap"
+    assert nodes[relax["id"]]["state"] == "gap"
+    async with SessionLocal() as db:  # clean up for the other tests
+        from app.models import ConceptState, StudentProblem
 
-    # "Not really": the entry is taken back, the map is clean again
-    url = f"/api/courses/{course_id}/tutor/messages/{reply['id']}/map-note"
-    res = await client.post(url, headers=chris, json={"verdict": "wrong"})
-    assert res.status_code == 200 and res.json()["status"] == "rejected"
-    _, nodes = await _map(client, chris, course_id)
-    assert nodes[note["node_id"]]["state"] == "unknown"
-    again = (await client.get(f"/api/courses/{course_id}/tutor/messages/{reply['id']}", headers=chris)).json()
-    assert again["meta"]["map_note"]["status"] == "rejected"
-
-    # "That's right": the gap stays and the answer is remembered
-    reply = await _ask(client, chris, course_id, "Still confused about edge relaxation")
-    url = f"/api/courses/{course_id}/tutor/messages/{reply['id']}/map-note"
-    assert (await client.post(url, headers=chris, json={"verdict": "right"})).json()["status"] == "confirmed"
-    _, nodes = await _map(client, chris, course_id)
-    assert nodes[note["node_id"]]["state"] == "gap"
-    # clean up for the other tests: close it again
-    await client.post(url.replace("/map-note", "/map-note"), headers=chris, json={"verdict": "wrong"})
-    async with SessionLocal() as db:
-        from app.models import ConceptState
-
-        row = await db.scalar(select(ConceptState).where(ConceptState.node_id == note["node_id"]))
-        if row is not None:
-            await db.delete(row)
-            await db.commit()
+        for model in (ConceptState, StudentProblem):
+            for row in (
+                await db.scalars(
+                    select(model).where(
+                        model.user_id == (await db.scalar(select(User.id).where(User.username == "chris")))
+                    )
+                )
+            ).all():
+                await db.delete(row)
+        await db.commit()
 
 
 async def _place(username: str, cid: int, placement: map_notes.Placement, question: str) -> tuple[int, dict | None]:
@@ -83,12 +76,14 @@ async def _place(username: str, cid: int, placement: map_notes.Placement, questi
         return msg.id, note
 
 
-async def test_unknown_root_cause_grows_the_map_for_one_student_only(client, prof):
+async def test_unknown_root_cause_grows_the_map_once_students_confirm(client, prof):
     cid = await _thermo_id()
-    anna, ben = await login(client, "anna"), await login(client, "ben")
+    anna, ben, chris = await login(client, "anna"), await login(client, "ben"), await login(client, "chris")
     before, _ = await _map(client, anna, cid)
+    staff_before, _ = await _map(client, prof, cid)
     parent = next(n for n in before["nodes"] if n["kind"] == "concept")
     fractions = map_notes.Placement(
+        signal="wrong_claim",
         is_gap=True,
         statement="You multiplied the numerators but added the denominators.",
         new_node=map_notes.NewNode(
@@ -101,9 +96,19 @@ async def test_unknown_root_cause_grows_the_map_for_one_student_only(client, pro
         confidence=0.85,
     )
     msg_id, note = await _place("anna", cid, fractions, "Why is 1/2 times 3/4 not 3/6?")
-    assert note["proposed"] and note["created"] and note["title"] == "Multiplying two fractions"
+    assert note["proposed"] and note["created"] and note["node_id"] is None
+    assert note["title"] == "Multiplying two fractions" and note["path"][-1] == {"id": None, "title": note["title"]}
 
-    # anna sees the new node as her gap, ben does not see it at all
+    # only a hypothesis so far: no node, nothing for staff to review
+    _, anna_nodes = await _map(client, anna, cid)
+    assert len(anna_nodes) == len(before["nodes"])
+    staff, _ = await _map(client, prof, cid)
+    assert staff["course"]["proposals"] == staff_before["course"]["proposals"]
+
+    # anna confirms: the proposed node appears for her (as her gap), not for ben
+    url = f"/api/courses/{cid}/tutor/messages/{msg_id}/map-note"
+    note = (await client.post(url, headers=anna, json={"verdict": "right"})).json()
+    assert note["status"] == "confirmed" and note["node_id"] and note["counted"]
     _, anna_nodes = await _map(client, anna, cid)
     assert anna_nodes[note["node_id"]]["state"] == "gap" and anna_nodes[note["node_id"]]["status"] == "proposed"
     _, ben_nodes = await _map(client, ben, cid)
@@ -119,34 +124,37 @@ async def test_unknown_root_cause_grows_the_map_for_one_student_only(client, pro
     assert detail["cohort"]["proposal"]["reason"] and detail["cohort"]["examples"][0]["text"].startswith("Why is 1/2")
     assert "anna" not in str(detail["cohort"]).lower()
 
-    # the node exists in the background: ben's similar mistake lands on the same node, not on a second one
+    # ben's similar mistake points to the same node, not a second one; it counts once he confirms
     same = fractions.model_copy(
         update={"new_node": fractions.new_node.model_copy(update={"title": "Multiplying fractions"})}
     )
-    _, ben_note = await _place("ben", cid, same, "2/3 * 1/5 = 3/8?")
+    ben_msg, ben_note = await _place("ben", cid, same, "2/3 * 1/5 = 3/8?")
     assert ben_note["node_id"] == note["node_id"] and not ben_note["created"]
+    _, staff_nodes = await _map(client, prof, cid)
+    assert staff_nodes[note["node_id"]]["evidence_count"] == 1  # unconfirmed: not counted yet
+    url = f"/api/courses/{cid}/tutor/messages/{ben_msg}/map-note"
+    assert (await client.post(url, headers=ben, json={"verdict": "right"})).json()["status"] == "confirmed"
     _, ben_nodes = await _map(client, ben, cid)
     assert ben_nodes[note["node_id"]]["state"] == "gap"
     _, staff_nodes = await _map(client, prof, cid)
-    assert (
-        staff_nodes[note["node_id"]]["students_with_gap"] == 2 and staff_nodes[note["node_id"]]["evidence_count"] == 2
-    )
+    assert staff_nodes[note["node_id"]]["students_with_gap"] == 2
+    assert staff_nodes[note["node_id"]]["evidence_count"] == 2
 
-    # anna says "not really": her entry goes, the proposal stays for ben
-    url = f"/api/courses/{cid}/tutor/messages/{msg_id}/map-note"
-    assert (await client.post(url, headers=anna, json={"verdict": "wrong"})).json()["status"] == "rejected"
-    _, anna_nodes = await _map(client, anna, cid)
-    assert note["node_id"] not in anna_nodes
+    # chris gets the same guess but says "not really": nothing changes anywhere
+    chris_msg, _ = await _place("chris", cid, same, "is 1/2 * 1/3 = 2/5?")
+    url = f"/api/courses/{cid}/tutor/messages/{chris_msg}/map-note"
+    assert (await client.post(url, headers=chris, json={"verdict": "wrong"})).json()["status"] == "rejected"
     _, staff_nodes = await _map(client, prof, cid)
-    assert staff_nodes[note["node_id"]]["students_with_gap"] == 1
+    assert staff_nodes[note["node_id"]]["students_with_gap"] == 2
+    assert staff_nodes[note["node_id"]]["evidence_count"] == 2
 
     # the lecturer confirms it: now it is part of the map for everyone
     res = await client.post(
         f"/api/courses/{cid}/concept-proposals/{note['node_id']}", headers=prof, json={"action": "confirm"}
     )
     assert res.status_code == 200
-    _, anna_nodes = await _map(client, anna, cid)
-    assert anna_nodes[note["node_id"]]["state"] == "unknown"
+    _, ben_nodes = await _map(client, ben, cid)
+    assert note["node_id"] in ben_nodes and ben_nodes[note["node_id"]]["status"] == "confirmed"
     async with SessionLocal() as db:  # leave the seeded map as it was
         await db.delete(await db.get(ConceptNode, note["node_id"]))
         await db.commit()

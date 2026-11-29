@@ -52,7 +52,7 @@ async def test_personas_change_the_framing(client, student2, course_id):
     tutor = await ask(client, student2, course_id, q, persona="tutor")
     friend = await ask(client, student2, course_id, q, persona="friend")
     strict = await ask(client, student2, course_id, q, persona="strict")
-    assert "Check yourself" in tutor["content"]
+    assert "Key idea" in tutor["content"] and "?" not in tutor["content"].split("**Key idea:**")[1]
     assert "together" in friend["content"]
     assert "Exact notation" in strict["content"] and "T(n)" in strict["content"]
     assert {m["meta"]["persona"] for m in (tutor, friend, strict)} == {"tutor", "friend", "strict"}
@@ -74,12 +74,22 @@ async def test_example_style_uses_exam_task(client, student2, course_id):
 
 
 async def test_tracked_problem_personalises_answer(client, student, course_id):
-    first = await ask(client, student, course_id, "Why is the knapsack running time pseudo-polynomial?")
-    assert first["meta"]["focus"] is None
+    """Curiosity stores nothing; confusion gets Delia's check; a wrong answer files the gap; the tutor then
+    addresses it ("Your focus")."""
+    s = {"session": "focus-flow"}
+    first = await ask(client, student, course_id, "Why is the knapsack running time pseudo-polynomial?", **s)
+    assert first["meta"]["focus"] is None and "gap_check" not in first["meta"]
+    stuck = await ask(client, student, course_id, "I don't understand the pseudo-polynomial running time", **s)
+    assert stuck["meta"]["gap_check"]["status"] == "asked"
     problems = (await client.get(f"/api/courses/{course_id}/me/problems", headers=student)).json()
-    assert any(p["topic"] == "Knapsack: running time" for p in problems)  # the analysing agent noticed
+    assert not any(p["topic"] == "Knapsack: running time" for p in problems)  # still only a private suspicion
 
-    again = await ask(client, student, course_id, "I still don't get what pseudo-polynomial means for knapsack")
+    wrong = await ask(client, student, course_id, "it is polynomial in n and W so it is fine", **s)
+    assert wrong["meta"]["check_feedback"]["verdict"] == "wrong"
+    problems = (await client.get(f"/api/courses/{course_id}/me/problems", headers=student)).json()
+    assert any(p["topic"] == "Knapsack: running time" for p in problems)  # confirmed: now it counts
+
+    again = await ask(client, student, course_id, "Why is knapsack pseudo-polynomial again?", **s)
     assert again["meta"]["focus"] and "Your focus" in again["content"]
 
 
@@ -133,7 +143,9 @@ async def test_claude_path_uses_verifier_correction(client, student, course_id, 
         )
 
     monkeypatch.setattr(llm, "structured", verifier)
-    msg = await ask(client, student, course_id, "Why does Dijkstra not work with negative edges?")
+    msg = await ask(
+        client, student, course_id, "Why does Dijkstra not work with negative edges?", session="verify-correction"
+    )
     assert calls[0]["agent"] == "chatbot" and "back those statements with their source" in calls[0]["system"]
     assert "Persona: Act as a patient tutor" in calls[0]["system"]
     # the student gets the answer at once; the check runs in the background and corrects it afterwards
